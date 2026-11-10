@@ -7,8 +7,7 @@ import java.time.Instant
 @Table(
     name = "sleep_sessions",
     indexes = [
-        Index(name = "idx_sleep_session_user_start", columnList = "user_id, start_at"),
-        Index(name = "idx_sleep_session_user_end", columnList = "user_id, end_at")
+        Index(name = "idx_sleep_session_user_start", columnList = "user_id, start_at")
     ]
 )
 class SleepSessionEntity(

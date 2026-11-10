@@ -1,5 +1,7 @@
 package com.soundsleeper.app.dto_new.request
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties
+
 data class PubSubPushEnvelope(
     val message: PubSubMessage,
     val subscription: String? = null,
@@ -11,6 +13,12 @@ data class PubSubMessage(
     val publishTime: String? = null,
 )
 
+// Google Play가 보내는 실제 알림에는 여기서 다루지 않는 testNotification,
+// oneTimeProductNotification, voidedPurchaseNotification 필드도 섞여 온다.
+// ignoreUnknown 없이는 그런 알림마다 역직렬화가 통째로 실패해 subscriptionNotification이
+// 와도 처리를 못 하는 게 아니라, 애초에 파싱 단계에서 막혀 RtdnWebhookController가
+// "파싱 불가 페이로드"로 오인하고 조용히 무시해버린다.
+@JsonIgnoreProperties(ignoreUnknown = true)
 data class DeveloperNotification(
     val version: String? = null,
     val packageName: String? = null,

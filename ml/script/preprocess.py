@@ -1,22 +1,18 @@
-"""전처리 공용 모듈 — 채널 레이아웃, 에포크 특징, 멜스펙토그램, 정규화 통계, Kotlin parity.
+"""채널 레이아웃 · 에포크 특징 · 자세 보정 · 정규화 통계 · Kotlin parity.
 
-무거운 의존성(mne, tensorflow)이 전혀 없습니다 — numpy/scipy만 씁니다. 이렇게 분리한 이유는
-옛 channels.py/compute_stats.py/validate_labels.py/epoch_features.py/feature_dataset.py와
-동일합니다: build_dataset_hybrid.py(mne 필요)나 model.py/train.py(tensorflow 필요)를 설치하지
-않고도 채널 계산·통계 검사·Kotlin parity를 돌릴 수 있어야 합니다. 또한 여기 있는 계산 중
-상당수는 Kotlin(SleepFeatureBuilder.kt, 그리고 향후 오디오 멜스펙토그램 계산)에 **같은 식으로
-구현되어야 하는** 것들이라, parity fixture를 만들고 비교하기 쉽도록 한 파일에 모아둡니다.
+numpy/scipy 만 쓴다(tensorflow·mne 없음). 이 파일의 계산 상당수는 Kotlin
+(`SleepFeatureBuilder.kt`)에 **같은 식으로** 구현돼야 하므로 한 곳에 모아 두고,
+parity fixture 로 양쪽을 대조한다.
 
-이 파일은 기존 6개 파일(channels.py, epoch_features.py, compute_stats.py,
-export_parity_fixture.py, feature_dataset.py의 비-TF 부분, build_features.py)을 합친 것입니다.
+입력 설계(이전과 달라진 점):
+  분기 A `X` = (에포크, 1500, 4)  원시 가속도 x/y/z + tilt       → Multi-Scale CNN
+  분기 B `S` = (에포크, 19)       에포크당 상수인 스칼라 특징     → Dense
+이전에는 스칼라 3개를 1500번 복제해 7채널에 섞어 넣었다(실측: 에포크 내 상수 비율 100%,
+입력 텐서의 43%가 중복). 스칼라는 스칼라로 넣는다.
 
-신규: 오디오(마이크) 멜스펙토그램 계산(audio_epoch_to_melspec)을 추가했습니다. APSAA/AI-Hub
-오디오(비지도 디노이징 사전학습용) 및 향후 폰 마이크 입력을 학습/추론에 쓰기 위한 전처리입니다.
-tf.signal 대신 numpy로
-직접 구현한 이유는 (a) 이 파일이 TF-free여야 한다는 기존 제약을 지키기 위해서이고, (b) 안드로이드
-쪽 SensorBridge.kt가 이미 자체 FFT(fftInPlace)와 Hann 윈도우를 손으로 구현해 두었으므로, 같은
-방식(완전한 복소 FFT + Hann 윈도우 + Nyquist까지의 전력 스펙트�럼)으로 맞추면 Kotlin 이식이
-가장 쉽기 때문입니다.
+모든 스칼라 특징은 **인과적(causal)** 이다 — 과거 에포크만 본다. 앱은 스트리밍으로 현재
+에포크를 예측하므로 미래 창을 쓰면 학습/서빙이 어긋난다. (`심장 박동 변동성` 논문 p.32 는
+"이후 창"의 변동성(A_STD)이 중요도 1위라고 보고하지만, 그 값은 실시간으로 존재하지 않는다.)
 """
 import argparse
 import re
@@ -24,12 +20,8 @@ from pathlib import Path
 
 import numpy as np
 
-# ============================================================
-# 0. 경로
-# ============================================================
-# 💡 cwd(현재 작업 디렉토리)가 로컬/Colab에서 다를 수 있어 cwd에 의존하지 않도록 이 파일
-# (ml/script/preprocess.py) 자신의 위치를 기준으로 ml/ 폴더를 찾습니다.
 BASE_DIR = Path(__file__).resolve().parent.parent
+DATA_DIR = BASE_DIR / "data"
 REPO_ROOT = BASE_DIR.parent
 CLASSIFIER_KT = (
     REPO_ROOT / "shared" / "src" / "androidMain" / "kotlin" / "com" / "soundsleeper" / "app"
@@ -40,149 +32,331 @@ PARITY_FIXTURE_OUT = (
     / "util" / "ParityFixture.kt"
 )
 
-EDF_SUBJECTS = BASE_DIR / "data" / "sleep_edf" / "subjects"
-BID_SUBJECTS = BASE_DIR / "data" / "bidsleep" / "subjects"
-SA_SUBJECTS = BASE_DIR / "data" / "sleep_accel" / "subjects"
-# PSG-Audio는 더 이상 쓰지 않습니다(오디오+실제 라벨 데이터가 전혀 없어져 audio_core 스테이지
-# 자체가 삭제됨). 오디오 정규화 통계는 라벨이 필요 없으므로 APSAA/AI-Hub(비지도)로 계산합니다.
-APSAA_SUBJECTS = BASE_DIR / "data" / "apsaa" / "subjects"
-AIHUB_SUBJECTS = BASE_DIR / "data" / "aihub_selfsleep" / "subjects"
+SA_SUBJECTS = DATA_DIR / "sleep_accel" / "subjects"
+BID_SUBJECTS = DATA_DIR / "bidsleep" / "subjects"
+NEWCASTLE_SUBJECTS = DATA_DIR / "newcastle" / "subjects"
+# 지도 **사전학습 풀**. 한 split 으로 같이 학습하므로 정규화 통계도 합동이어야 한다.
+# sleep_accel 은 여기 넣지 않는다 — 파인튜닝·평가 전용으로 남겨 보고 수치의
+# 비교 가능성을 유지한다(기존 0.30~0.42 와 같은 평가셋이어야 한다).
+PRETRAIN_POOL = (BID_SUBJECTS, NEWCASTLE_SUBJECTS)
+WISDM_SUBJECTS = DATA_DIR / "wisdm" / "subjects"
+PSG_SUBJECTS = DATA_DIR / "sleep_edf" / "subjects"
+BOAS_SUBJECTS = DATA_DIR / "boas" / "subjects"
+C18_SUBJECTS = DATA_DIR / "challenge2018" / "subjects"
+# PSG 분기가 쓰는 코호트 전부. sleep_edf 는 호흡이 1Hz(SC)/없음(ST)이라 호흡 학습이
+# 불가능하고, 호흡 6열을 **실제로 채우는 건 BOAS·Challenge 2018 뿐**이다.
+# 셋 다 PSG 전용 스칼라 11열 · 원시 4채널로 같은 계약을 지키므로 한 모집단으로 쓴다.
+PSG_COHORTS = (PSG_SUBJECTS, BOAS_SUBJECTS, C18_SUBJECTS)
+# 정규화 통계는 데이터셋 번들과 함께 보관한다. APSAA 는 오디오 전용이라
+# 현재 가속도/PSG 정규화 파이프라인에는 포함하지 않는다.
+DATASET_SOURCES = ("apsaa", "bidsleep", "sleep_accel", "sleep_edf", "wisdm")
+LEGACY_ACCEL_NORM_STATS_PATH = DATA_DIR / "bidsleep" / "norm_stats_aggregate.npy"
 
-EDF_NORM_PATH = BASE_DIR / "data" / "sleep_edf" / "norm_stats.npy"
-ACCEL_NORM_PATH = BASE_DIR / "data" / "accel_domain" / "norm_stats.npy"
-AUDIO_NORM_PATH = BASE_DIR / "data" / "audio_domain" / "norm_stats.npy"
+
+# 데이터셋 소스 이름 → 그 소스의 정규화 통계 경로.
+#
+# 왜 소스별로 두는가: 도메인마다 스케일이 완전히 다르다(EEG 는 µV, 가속도는 g 로
+# 표준편차가 두 자릿수 차이난다). 한 통계로 묶으면 양쪽 다 망가진다. 번들(tar.gz)에
+# 함께 담아 Colab 에서 데이터와 통계가 **같이** 움직이게 한다 — 따로 두면 데이터만
+# 새로 올리고 통계는 구버전이 남는 조용한 불일치가 생긴다.
+def norm_stats_path(source: str) -> Path:
+    source = source.strip().lower()
+    if source not in DATASET_SOURCES:
+        raise ValueError(f"알 수 없는 데이터셋 소스: {source}")
+    return DATA_DIR / source / "norm_stats.npy"
+
+
+# PSG 4채널은 가속도 (x,y,z,tilt) 자리에 그대로 대응한다.
+PSG_CHANNEL_NAMES = ["eeg_fpz_cz", "eeg_pz_oz", "eog_horizontal", "emg_submental"]
+DEFAULT_ACCEL_SOURCES = "sleep_accel,bidsleep,wisdm"
 
 # ============================================================
-# 1. 채널 레이아웃 (옛 channels.py)
+# 1. 채널 레이아웃
 # ============================================================
 SAMPLE_RATE = 50
-WINDOW = 1500  # 50Hz * 30s
+WINDOW = 1500  # 50Hz × 30s. BCG(심탄도) 대역이 7~16Hz 라 다운샘플하지 않는다.
 EPOCH_SEC = 30
 N_CLASSES = 4
-N_CHANNELS = 7
+CLASS_NAMES = ["Wake", "Light", "Deep", "REM"]
 
-# Accel 도메인 채널 순서 — SleepStageClassifier.kt의 CH_* 상수와 반드시 일치해야 합니다.
-ACCEL_CHANNEL_NAMES = [
-    "accel_x", "accel_y", "accel_z", "tilt",
-    "activity_variability_3min", "activity_trend_3min", "time_feature",
+# 모델 입력 계약 버전 — meta.json 과 Kotlin 이 함께 검증한다.
+# 1: 초기(스칼라 15열), 2: 심박 6열 + 플래그(스칼라 18열)
+# 3: 호흡 주기성(breath_regularity) 추가(스칼라 19열)
+# 4: 호흡 6열을 **별 입력 텐서**(breath_input)로 분리 — 입력이 3개가 됐다.
+#    스칼라 19열은 그대로다(breath_regularity 는 자리만 남아 0 이다. 지우면 Kotlin
+#    상수·fixture·정규화 통계가 전부 다시 바뀌므로, 호흡을 쓰는 쪽은 breath_input 이다).
+CONTRACT_VERSION = 4
+
+RAW_CHANNELS = 4
+RAW_CHANNEL_NAMES = ["accel_x", "accel_y", "accel_z", "tilt"]
+
+# 스칼라 특징 — 에포크 안에서 상수인 값들. 순서는 Kotlin 과 반드시 일치해야 한다.
+SCALAR_NAMES = [
+    "act_var_3min", "act_trend_3min",    # 최근 6 에포크(3분) 변동성/추세
+    "act_var_5min", "act_trend_5min",    # 최근 10 에포크(5분) — 논문 3 의 3·5분 창 근거
+    "act_mean_log",                      # 에포크 활동량 평균(log1p)
+    "time_feature",                      # 세션 경과시간 / 8시간
+    "cycle_sin", "cycle_cos",            # 수면주기(90분) 위상
+    "gravity_x", "gravity_y", "gravity_z",  # 에포크 평균 가속도 = 폰 자세
+    "tilt_mean",                         # 에포크 평균 tilt = 움직임 양(자세 무관)
+    # --- 심박(PPG) 파생 자율신경계 특징. 없는 데이터셋/기기에서는 0 + 플래그 0 이다 ---
+    "hr_dbpm",                           # 직전 에포크 대비 BPM 절대 변화(단기 요동)
+    "hr_var5",                           # 최근 5 에포크 BPM 중앙값의 표준편차(2.5분 변이)
+    "hr_rel",                            # bpm ÷ 누적 중앙값 bpm — 개인차 제거
+    "hr_var15",                          # 최근 15 에포크(7.5분) bpm 표준편차
+    "hr_rmssd",                           # 최근 11 에포크 bpm 차분의 RMS — RMSSD 대리
+    "hr_available",                      # 위 다섯이 실제 값이면 1.0, 결측이면 0.0
+    # --- 호흡 주기성. 초음파/마이크에서 추출한 호흡 파형의 규칙성(0~1) ---
+    "breath_regularity",                 # 호흡 파형의 자기상관 주기성(0=무작위, 1=완전 주기)
 ]
-# PSG 도메인(연구용, 앱 미배포). 두 도메인이 같은 텐서 폭을 공유하도록 7채널로 맞춥니다.
-PSG_CHANNEL_NAMES = ["eeg1", "eeg2", "eog", "emg", "reserved1", "reserved2", "time_feature"]
+N_SCALARS = len(SCALAR_NAMES)
 
-# 세션 시작 이후 경과 시간을 정규화하는 기준(8시간). 앱의 정의(elapsedMs / 28_800_000)와 맞춥니다.
-TIME_FEATURE_SPAN_SEC = 8 * 60 * 60.0
+# 심박 **값** 열의 인덱스(플래그 제외). migrate·정규화·학습 드롭아웃이 공유한다.
+# ⚠️ 심박 블록은 **연속**이어야 한다. breath_regularity 가 마지막 열이므로 심박 블록은
+# 그 앞에 위치한다. `fill_hr_scalars` 가 명시적 인덱스로 채운다.
+HR_SCALAR_IDX = (SCALAR_NAMES.index("hr_dbpm"),
+                 SCALAR_NAMES.index("hr_var5"),
+                 SCALAR_NAMES.index("hr_rel"),
+                 SCALAR_NAMES.index("hr_var15"),
+                 SCALAR_NAMES.index("hr_rmssd"))
+HR_AVAILABLE_IDX = SCALAR_NAMES.index("hr_available")
+# 심박 블록의 폭(값 5 + 플래그 1). breath_regularity 가 마지막 열이므로
+# 심박 블록은 그 앞에 위치한다.
+N_HR_COLUMNS = len(HR_SCALAR_IDX) + 1
+# hr_var5 를 만드는 창(에포크). 5 에포크 = 2.5분.
+HR_VAR_LOOKBACK = 5
+# hr_var15 / hr_rmssd 의 창(에포크). 15 = 7.5분, 11 = 5.5분.
+#
+# 왜 이 셋을 다 두는가 — 창 길이가 서로 다른 것을 잡는다(인과적 창, 피험자 단위 분할 실측):
+#
+#                   bidsleep 40명 162,546 에포크      sleep_accel 31명 24,899
+#                   Wake   Light   Deep    REM        Wake   Light   Deep    REM
+#     hr_var5      0.718   0.554  0.730  0.657       0.640  0.559  0.772  0.681
+#     hr_var15     0.765   0.509  0.792  0.630       0.641  0.538  0.829  0.685
+#     hr_rmssd     0.732   0.508  0.784  0.637       0.625  0.530  0.832  0.683
+#     hr_rel       0.641   0.593  0.504  0.551       0.518  0.651  0.571  0.660
+#
+# hr_var15·hr_rmssd 가 Deep 에서 hr_var5 를 **넘고**, hr_rel 은 두 데이타셋 모두에서
+# **Light 최고 특징**이다(Light 는 가속도만으로는 AUC 0.625 로 가장 정보가 없던 클래스다).
+# 다섯을 합치면 GBDT macro F1 이 0.2963 → **0.4533**(bidsleep) / 0.2703 → **0.4112**
+# (sleep_accel). 2열만 쓰던 것 대비 +0.157 / +0.141 이라 전부 남긴다.
+#
+# ⚠️ hr_trend15(15에포크 선형추세)는 두 데이타셋 모두 AUC 0.504~0.589 로 무의미해 **뺐다**.
+# ⚠️ hr_quality(표본 밀도 신뢰도)도 **아직 넣지 않는다** — 학습 데이타에는 에포크당 bpm
+#    중앙값 하나뿐이라 심박이 있으면 항상 1.0 이 되고, 그러면 모델이 그 열에서 배울 것이
+#    없으면서 추론 때 낮은 값이 들어오면 학습에서 본 적 없는 입력이 된다. MESA 의 RR 을
+#    워치 해상도로 열화시키는 단계에서 **실제 변동이 생길 때** 함께 넣는다.
+HR_VAR15_LOOKBACK = 15
+HR_RMSSD_LOOKBACK = 11
 
-LOOKBACK_EPOCHS = 6  # 30초 epoch 6개 = 최근 3분
-
-# ------------------------------------------------------------
-# 확장 채널 (파생 — 원본 .npy 를 다시 만들지 않고 학습 시점에 덧붙인다)
-# ------------------------------------------------------------
-# 수면주기 길이(초). NREM/REM 한 주기 ≈ 90분.
-SLEEP_CYCLE_SEC = 90 * 60.0
-
-CIRCADIAN_CHANNEL_NAMES = ["cycle_sin", "cycle_cos"]
-
-# 가속도 magnitude 의 대역별 상대 파워. 각각 호흡/심탄도(BCG)/체동 대역에 대응한다.
-# ⚠️ 실측(Deep epoch welch): 호흡대역 0.8~1.0%, BCG 대역 7~16%, 3~10Hz 가 과반.
-#    호흡 대역은 노이즈 플로어에 가까우므로 효과는 ablation 으로 판정할 것.
-BAND_EDGES_HZ = [(0.1, 0.5), (1.0, 3.0), (3.0, 10.0)]
-BAND_CHANNEL_NAMES = ["band_resp", "band_bcg", "band_motion"]
-
-# --channel-set 값 -> 최종 채널 이름 목록
-CHANNEL_SETS = {
-    "base": ACCEL_CHANNEL_NAMES,
-    "circadian": ACCEL_CHANNEL_NAMES + CIRCADIAN_CHANNEL_NAMES,
-    "full": ACCEL_CHANNEL_NAMES + CIRCADIAN_CHANNEL_NAMES + BAND_CHANNEL_NAMES,
-}
+# 호흡 주기성 스칼라의 인덱스 — 맨 마지막 열이다.
+BREATH_REGULARITY_IDX = SCALAR_NAMES.index("breath_regularity")
 
 
-def channel_count(channel_set="base"):
-    return len(CHANNEL_SETS[channel_set])
+# ── 호흡 피처 ──────────────────────────────────────────────────────────────
+#
+# 왜 호흡인가: 호흡 주기의 **규칙성**이 Deep(규칙적)과 REM(불규칙)을 가르는 생리 신호다.
+# 실측에서 REM F1 이 raw 0.03~0.28 로 무너지는데, 가속도만으로는 둘을 가를 정보가 없다.
+#
+# 왜 학습이 가능한가(이게 설계의 핵심): 배포 기기의 **초음파 도플러**가 재는 양은
+# 흉곽 변위이고, 공개 PSG 의 **흉·복부 호흡벨트(RIP)** 가 재는 양도 흉곽 변위다 —
+# 물리량이 같다. 반면 둘 다 단위가 임의이므로, **스케일 불변 피처만** 전이된다.
+# 아래 6열은 전부 스케일 불변이다(신호에 임의 상수를 곱해도 값이 바뀌지 않는다):
+# 주파수(Hz)·시간(초)·비율. 절대 진폭은 쓰지 않는다.
+#
+# ⚠️ 보유 sleep_edf 로는 계산할 수 없다(실측): 197개 EDF 헤더를 직접 파싱한 결과
+# 153개(SC)가 `Resp oro-nasal @ 1Hz`, 44개(ST)는 호흡 채널이 아예 없다. 호흡은
+# 0.1~0.6Hz 대역이라 1Hz(에포크당 30샘플)로는 주기 SD·진폭 CV 계산이 불가능하다.
+# 그래서 BOAS(PSG_THOR/PSG_ABD @ 256Hz)와 Challenge 2018(ABD/CHEST @ 200Hz)을 쓴다.
+#
+# ⚠️ 창은 **추적(trailing) 창**이다 — 앱은 밤이 진행되는 동안 단계를 내보내야 하므로
+# 미래를 보면 안 된다. 대역통과도 양방향(filtfilt)이 아니라 **인과적 sosfilt** 를 쓴다.
+# 아래 6열은 전부 크기·간격 통계라 위상 왜곡의 영향을 받지 않으므로, 인과 필터를 쓰는
+# 쪽이 학습과 배포가 같은 값을 내는 유일한 선택이다.
+BREATH_LO_HZ = 0.1               # 6 회/분
+BREATH_HI_HZ = 0.6               # 36 회/분
+BREATH_FS = 8.0                  # 데시메이션 목표. 0.6Hz 호흡을 13샘플/주기로 담는다.
+BREATH_WINDOW_SEC = 60           # 추적 창. 호흡 6~36 주기가 들어가 통계가 안정된다.
+
+BREATH_FEATURE_NAMES = [
+    "breath_rate",        # 주 피크 주파수(Hz). 0.1~0.6
+    "breath_cycle_sd",    # 호흡 간격의 표준편차(초) — 불규칙할수록 크다
+    "breath_cycle_cv",    # 간격 변동계수(SD/평균) — 호흡수와 무관한 불규칙성
+    "breath_amp_cv",      # 피크-트로프 진폭의 변동계수 — 진폭 요동
+    "breath_regularity",  # 스펙트럼 집중도: 주피크±0.05Hz 전력 / 대역 전력 (0~1)
+    "breath_quality",     # 대역 SNR: 호흡 대역 전력 / 전체 전력 (0~1). 게이트로 쓴다
+]
+N_BREATH = len(BREATH_FEATURE_NAMES)
+BREATH_QUALITY_IDX = BREATH_FEATURE_NAMES.index("breath_quality")
 
 
-def circadian_channels(time_feature_values):
-    """time_feature(0~1 램프)에서 수면주기 위상을 sin/cos 두 채널로 만든다.
+def _decimate_to(sig, fs, target_fs=BREATH_FS):
+    """호흡 대역만 남기려고 샘플레이트를 낮춘다.
 
-    왜: 지금 모델이 시간에 대해 아는 것은 "자기 시작 후 몇 %가 지났나" 하나뿐인 단조 램프다.
-    그런데 실제 수면 구조는 **주기적**이다 — Deep 은 전반부 주기에, REM 은 후반부 주기에
-    몰린다. 단조 램프로는 "지금이 주기의 어느 국면인가"를 표현할 수 없다. sin/cos 쌍은
-    위상을 불연속 없이(0과 1이 이어지게) 주는 표준 인코딩이다.
-
-    time_feature 에서 경과 초를 역산할 수 있으므로(elapsed = tf * TIME_FEATURE_SPAN_SEC)
-    원본 .npy 를 다시 만들지 않고 학습 시점에 파생할 수 있다 — 74GB 재생성을 피하려는 설계다.
-    단, time_feature 가 1.0 으로 포화된 구간(8시간 초과)은 위상도 함께 멈춘다는 한계가 있다.
+    왜 먼저 내리는가: 256Hz 에서 0.1Hz 고역차단은 정규화 주파수가 0.00078 이라
+    IIR 설계가 수치적으로 불안정하다. 8Hz 로 내리면 0.025 가 되어 안정된다.
     """
-    elapsed = np.asarray(time_feature_values, dtype=np.float32) * TIME_FEATURE_SPAN_SEC
-    phase = 2.0 * np.pi * elapsed / SLEEP_CYCLE_SEC
-    return np.sin(phase).astype(np.float32), np.cos(phase).astype(np.float32)
+    from fractions import Fraction
+
+    from scipy import signal as sps
+
+    sig = np.asarray(sig, dtype=np.float64)
+    if fs <= target_fs * 1.01:
+        return sig, float(fs)
+    frac = Fraction(target_fs / fs).limit_denominator(200)
+    if frac.numerator < 1:
+        return sig, float(fs)
+    return (sps.resample_poly(sig, frac.numerator, frac.denominator),
+            float(fs) * frac.numerator / frac.denominator)
 
 
-def epoch_band_powers(epoch_xyz, sample_rate=SAMPLE_RATE, bands=BAND_EDGES_HZ):
-    """한 epoch 의 가속도 magnitude 에서 대역별 **상대** 파워를 구한다(길이 = len(bands)).
+def build_breath_features(breath_signal, fs, n_epochs, epoch_sec=EPOCH_SEC):
+    """호흡 파형에서 에포크별 호흡 피처 6열을 만든다.
 
-    상대값(전체 파워로 나눈 비율)을 쓰는 이유: 절대 파워는 기기 거치 상태/감도에 따라
-    몇 자릿수씩 달라지지만, 대역 간 "비율"은 그보다 훨씬 안정적이다.
+    breath_signal: (N,) 호흡 파형. RIP 벨트 / 초음파 도플러 복조 신호 / 마이크 추출.
+                   단위는 임의여도 된다(아래 6열이 전부 스케일 불변이다).
+    fs: breath_signal 의 샘플레이트(Hz).
+    n_epochs: 만들 에포크 수. 신호가 짧으면 뒤쪽 에포크는 quality 0 으로 남는다.
 
-    epoch_xyz: (WINDOW, 3) 가속도 x/y/z.
+    돌려주는 값: (n_epochs, 6) float32. 열 순서는 BREATH_FEATURE_NAMES.
     """
-    mag = np.sqrt((np.asarray(epoch_xyz, dtype=np.float64) ** 2).sum(axis=-1))
-    mag = mag - mag.mean()
-    n = len(mag)
-    if n == 0:
-        return np.zeros(len(bands), dtype=np.float32)
-    spectrum = np.abs(np.fft.rfft(mag)) ** 2
-    freqs = np.fft.rfftfreq(n, d=1.0 / sample_rate)
-    total = spectrum[freqs >= bands[0][0]].sum()
-    if total <= 0:
-        return np.zeros(len(bands), dtype=np.float32)
-    out = np.empty(len(bands), dtype=np.float32)
-    for i, (lo, hi) in enumerate(bands):
-        sel = (freqs >= lo) & (freqs < hi)
-        out[i] = spectrum[sel].sum() / total
+    from scipy import signal as sps
+
+    out = np.zeros((n_epochs, N_BREATH), dtype=np.float32)
+    sig = np.asarray(breath_signal, dtype=np.float64).ravel()
+    if sig.size < 2 or not np.any(np.isfinite(sig)):
+        return out
+    sig = np.nan_to_num(sig, nan=0.0, posinf=0.0, neginf=0.0)
+    # 신호가 완전히 평평하면(벨트 미착용 등) 계산할 게 없다.
+    if float(np.std(sig)) < 1e-12:
+        return out
+    # ⚠️ 데시메이션 **전에** 평균을 뺀다. resample_poly 는 양 끝을 0 으로 패딩하므로
+    # DC 오프셋이 크면 그 자리에서 거대한 계단이 생겨 링잉이 신호 전체로 번진다 —
+    # 즉 오프셋만 다른 두 신호가 다른 값을 내게 된다(실측: +1000 오프셋에 최대 3.2 차이).
+    # 여기서 한 번 빼면 이후 전 단계가 오프셋 불변이 된다.
+    sig = sig - float(np.mean(sig))
+
+    x, fs_d = _decimate_to(sig, fs)
+    nyq = fs_d / 2.0
+    hi = min(BREATH_HI_HZ, nyq * 0.95)
+    if hi <= BREATH_LO_HZ:
+        return out
+    # 인과 대역통과. 전체 전력(quality 분모)은 필터 **전** 신호에서 재야 의미가 있다.
+    sos = sps.butter(4, [BREATH_LO_HZ / nyq, hi / nyq], btype="band", output="sos")
+    band = sps.sosfilt(sos, x - x.mean())
+
+    win = int(round(BREATH_WINDOW_SEC * fs_d))
+    step = epoch_sec * fs_d
+    min_dist = max(1, int(round(fs_d / BREATH_HI_HZ)))  # 0.6Hz 보다 빠른 피크는 호흡이 아니다
+
+    for i in range(n_epochs):
+        end = int(round((i + 1) * step))
+        if end > len(band):
+            break
+        seg_b = band[max(0, end - win):end]
+        seg_r = x[max(0, end - win):end]
+        if len(seg_b) < min_dist * 3:
+            continue
+
+        # quality — 호흡 대역 전력이 **변동 전력(AC)** 에서 차지하는 비율.
+        # ⚠️ 분모에서 평균을 반드시 뺀다. DC 오프셋은 센서·증폭기의 임의 속성이고,
+        # 그걸 분모에 넣으면 오프셋이 큰 기록의 품질이 통째로 0 이 된다 — BOAS sub-5 가
+        # 정확히 그랬다(실측: mean -15.5 / AC std 0.94 → 분모가 270배 부풀어 품질
+        # 0.00038, AC 기준으로는 0.105). 그 결과 호흡벨트가 멀쩡한 피험자가 "벨트 없음"
+        # 으로 버려졌다. 6열 전부가 스케일 **및 오프셋** 불변이어야 RIP↔초음파가 전이된다
+        # (나머지 5열은 대역통과를 거친 seg_b 만 쓰므로 이미 오프셋 불변이다).
+        seg_ac = seg_r - float(np.mean(seg_r))
+        tot = float(np.sum(seg_ac ** 2))
+        bnd = float(np.sum(seg_b ** 2))
+        if tot <= 1e-20:
+            continue
+        quality = float(np.clip(bnd / tot, 0.0, 1.0))
+        out[i, BREATH_QUALITY_IDX] = quality
+
+        # 스펙트럼: 주 피크 주파수와 그 주변 집중도
+        nper = min(len(seg_b), 256)
+        freqs, psd = sps.welch(seg_b, fs=fs_d, nperseg=nper)
+        mask = (freqs >= BREATH_LO_HZ) & (freqs <= hi)
+        if not np.any(mask) or float(psd[mask].sum()) <= 1e-20:
+            continue
+        band_freqs, band_psd = freqs[mask], psd[mask]
+        peak_f = float(band_freqs[int(np.argmax(band_psd))])
+        near = np.abs(band_freqs - peak_f) <= 0.05
+        out[i, 0] = peak_f                                        # breath_rate
+        out[i, 4] = float(band_psd[near].sum() / band_psd.sum())  # regularity
+
+        # 주기·진폭 통계 — 필터된 신호의 피크 간격과 피크-트로프 진폭
+        prom = 0.25 * float(np.std(seg_b))
+        if prom <= 0:
+            continue
+        peaks, _ = sps.find_peaks(seg_b, distance=min_dist, prominence=prom)
+        if len(peaks) < 3:
+            continue
+        intervals = np.diff(peaks) / fs_d                         # 초
+        mean_iv = float(np.mean(intervals))
+        out[i, 1] = float(np.std(intervals))                      # cycle_sd
+        if mean_iv > 1e-6:
+            out[i, 2] = float(np.std(intervals) / mean_iv)        # cycle_cv
+        # 연속 피크 사이의 최저점을 트로프로 보고 진폭을 잰다(강건).
+        amps = [seg_b[peaks[k]] - float(np.min(seg_b[peaks[k]:peaks[k + 1]]))
+                for k in range(len(peaks) - 1)]
+        amps = np.asarray(amps, dtype=np.float64)
+        mean_amp = float(np.mean(amps))
+        if mean_amp > 1e-12:
+            out[i, 3] = float(np.std(amps) / mean_amp)            # amp_cv
+
     return out
 
 
-def causal_time_feature(elapsed_sec):
-    """세션 시작 이후 경과 시간을 8시간으로 정규화(상한 1.0). 미래 정보를 쓰지 않습니다."""
-    return float(min(max(float(elapsed_sec), 0.0) / TIME_FEATURE_SPAN_SEC, 1.0))
+# ── PSG 분기 전용 스칼라 ────────────────────────────────────────────────────
+#
+# 왜 따로 두는가: PSG 분기의 스칼라 자리에는 그동안 **가속도용 특징을 흉내 낸 값**이
+# 들어갔다 — gravity_x/y/z 가 EEG 채널 평균이고 act_mean_log 가 EMG 진폭이었다.
+# 의미가 맞지 않는다. 그 자리를 수면다원검사의 실제 판정 지표로 채운다.
+#
+# 폭이 가속도(19)와 다르므로 model.py 가 PSG 쪽에만 psg_td_scalar 를 따로 만든다.
+# 덕분에 PSG 스칼라를 늘려도 배포 입력(scalar_input 19)은 **그대로**다.
+#
+# 실측 근거 (sleep_edf 24개 기록 31,474 에포크, OvR AUC / 방향 무관):
+#
+#     피처          Wake   Light    Deep     REM
+#     eeg_beta     0.731   0.620   0.964   0.623
+#     eeg_delta    0.518   0.542   0.917   0.648
+#     eeg_theta    0.565   0.568   0.891   0.736
+#     eog_std      0.786   0.800   0.504   0.607
+#     emg_rms      0.722   0.606   0.536   0.676
+#     (가속도 모델) 0.686  0.536   0.725   0.660
+#
+# 피험자 분할 로지스틱 회귀로 8개를 합치면 macro F1 **0.5760** / kappa **0.5083** 이다.
+# ⚠️ 여기 적혀 있던 비교값 '가속도 모델 0.4231' 은 **파인튜닝을 건너뛴(--eval-only)**
+# 수치여서 뺐다. 같은 조건으로 비교하려면 평가셋·심박 조건을 맞춰야 하고, 그 수치는
+# TRAINING_GUIDE.md 1절 표에 있다(폰 조건 bidsleep 홀드아웃 macro F1 0.4955 등).
+# 밴드끼리 상관이 크지만
+# (delta~alpha r = -0.832) **가지치기하면 손해다** — 5개로 줄이면 0.4787 로 떨어진다.
+PSG_SCALAR_NAMES = [
+    "time_feature",                      # 밤 경과 위치 — 두 모달리티에 공통으로 의미 있다
+    "cycle_sin", "cycle_cos",            # 수면주기(90분) 위상
+    "eeg_delta", "eeg_theta", "eeg_alpha", "eeg_sigma", "eeg_beta",   # Fpz-Cz 대역 비율
+    "eeg2_delta",                        # Pz-Oz 델타 비율 — 두 번째 유도
+    "eog_std",                           # 안구 움직임 세기
+    "emg_rms",                           # 턱밑 근긴장
+]
+N_PSG_SCALARS = len(PSG_SCALAR_NAMES)
+
+# 대역 경계(Hz). 총 전력은 0.5~30Hz 로 잡는다 — 그 밖은 대부분 잡음·전원선이다.
+PSG_BANDS = ((0.5, 4.0), (4.0, 8.0), (8.0, 12.0), (12.0, 16.0), (16.0, 30.0))
+PSG_TOTAL_BAND = (0.5, 30.0)
+
+TIME_FEATURE_SPAN_SEC = 8 * 60 * 60.0
+SLEEP_CYCLE_SEC = 90 * 60.0
+LOOKBACK_3MIN = 6    # 30초 × 6 = 3분
+LOOKBACK_5MIN = 10   # 30초 × 10 = 5분
+N_TIME_BUCKETS = 8
 
 
-def time_feature_bucket(time_feature, n_buckets):
-    """time_feature(0~1)를 FiLM 조건화용 정수 버킷 인덱스(0~n_buckets-1)로 양자화합니다.
-
-    model.py의 context_transformer_body가 domain FiLM과 같은 방식으로 "밤 안에서 지금이
-    어디쯤인지"를 조건화하기 위해 씁니다. 버킷 수가 늘어날수록 세밀해지지만 각 버킷의
-    학습 샘플이 줄어드므로, 기본값은 8개(각 버킷 ≈ 1시간) 정도가 적당합니다.
-    """
-    idx = int(float(time_feature) * n_buckets)
-    return int(min(max(idx, 0), n_buckets - 1))
-
-
-def compute_causal_trend_variability(recent_epoch_means, current_epoch_mean):
-    """recent_epoch_means(과거 epoch들의 활동량 평균, 시간순)에 현재 epoch까지 포함해 선형
-    추세(기울기)와 변동성(표준편차)을 계산합니다. 미래 데이터를 쓰지 않습니다.
-
-    SleepFeatureBuilder.kt의 computeCausalTrendVariability()와 같은 식이어야 합니다.
-    """
-    window = list(recent_epoch_means) + [current_epoch_mean]
-    if len(window) < 3:
-        return 0.0, 0.0
-    v = np.asarray(window, dtype=np.float64)
-    t = np.arange(len(v), dtype=np.float64)
-    t_centered = t - t.mean()
-    denom = np.sum(t_centered ** 2)
-    trend = float(np.sum(t_centered * (v - v.mean())) / denom) if denom > 0 else 0.0
-    variability = float(np.std(v))
-    return trend, variability
-
-
-def compute_tilt(x, y, z):
-    """에포크 평균에서 각 축이 얼마나 벗어났는지의 L1 합."""
-    return np.abs(x - x.mean()) + np.abs(y - y.mean()) + np.abs(z - z.mean())
-
-
+# 가속도 벡터 크기. 추세/변동성 특징의 기반 신호.
 def activity_magnitude(x, y, z):
-    """활동량 크기 = 가속도 벡터 크기. 추세/변동성 채널의 기반 신호입니다."""
+    # 3축을 제곱합의 제곱근으로 합친다 — 자세(어느 축이 중력인지)와 무관한 움직임 크기.
     return np.sqrt(
         np.asarray(x, dtype=np.float64) ** 2
         + np.asarray(y, dtype=np.float64) ** 2
@@ -190,928 +364,772 @@ def activity_magnitude(x, y, z):
     )
 
 
-def build_epoch_channels(x, y, z, variability, trend, time_feature):
-    """한 에포크의 (WINDOW, N_CHANNELS) 입력을 조립합니다. ACCEL_CHANNEL_NAMES 순서입니다."""
-    n = len(x)
-    return np.column_stack([
-        x, y, z,
-        compute_tilt(x, y, z),
-        np.full(n, variability, dtype=np.float32),
-        np.full(n, trend, dtype=np.float32),
-        np.full(n, time_feature, dtype=np.float32),
-    ]).astype(np.float32)
+# 에포크 평균에서 각 축이 벗어난 정도의 L1 합. 움직임 양의 대리 지표.
+def compute_tilt(x, y, z):
+    # 각 축이 **이 에포크 평균**에서 벗어난 정도의 L1 합.
+    # 평균을 빼므로 폰이 어떤 자세로 놓였든 '얼마나 움직였나'만 남는다.
+    return np.abs(x - x.mean()) + np.abs(y - y.mean()) + np.abs(z - z.mean())
 
 
-# ============================================================
-# 2. 오디오 멜스펙토그램 (신규 — 스마트폰 마이크 입력 전처리)
-# ============================================================
-# 원본 오디오(APSAA/AI-Hub, 폰 마이크 등)는 소스마다 샘플레이트가 다르지만, 호흡음/코골이는
-# 대부분 8kHz 이하 대역에 있습니다. 16kHz로 통일해 두면 원본이 더 높은 샘플레이트여도 연산량이
-# 줄고, 온디바이스(Kotlin) 계산 비용도 그만큼 줄어듭니다.
-AUDIO_SAMPLE_RATE = 16000
-AUDIO_EPOCH_SEC = EPOCH_SEC  # accel epoch과 동일한 30초 단위로 맞춤
-N_MELS = 40
-# ⚠️ n_fft는 반드시 2의 거듭제곱이어야 합니다. numpy(np.fft.fft)는 임의 길이를 처리하지만,
-# Kotlin 쪽(SensorBridge.kt의 fftInPlace와 같은 radix-2 알고리즘)은 2의 거듭제곱 길이만
-# 올바르게 동작합니다 — 애초에 512(32ms @16kHz)로 맞춰야 Python/Kotlin이 같은 FFT 구현을
-# 공유할 수 있습니다(400으로 두면 Kotlin에서 별도의 느린 O(n^2) DFT가 필요해짐).
-AUDIO_N_FFT = 512       # 16kHz에서 32ms
-AUDIO_HOP_LENGTH = 256  # 16kHz에서 16ms (50% 오버랩)
-# 한 epoch(30s)의 멜스펙토그램 프레임 수. (epoch_samples - n_fft) / hop + 1.
-AUDIO_EPOCH_SAMPLES = AUDIO_SAMPLE_RATE * AUDIO_EPOCH_SEC
-N_MEL_FRAMES = 1 + (AUDIO_EPOCH_SAMPLES - AUDIO_N_FFT) // AUDIO_HOP_LENGTH
+# 세션 시작 이후 경과 초를 8시간 기준 0~1 램프로 만든다(미래 정보를 쓰지 않는다).
+def causal_time_feature(elapsed_sec):
+    # 0~1 램프. 8시간을 넘으면 1.0 에서 포화한다.
+    # ⚠️ 미래 정보를 쓰지 않는다(밤 전체 길이로 나누면 라벨 누수가 된다).
+    return float(min(max(float(elapsed_sec), 0.0) / TIME_FEATURE_SPAN_SEC, 1.0))
 
 
-def _hz_to_mel(hz):
-    return 2595.0 * np.log10(1.0 + np.asarray(hz, dtype=np.float64) / 700.0)
+# time_feature 를 FiLM 조건화용 정수 버킷(0~n-1)으로 양자화한다.
+def time_feature_bucket(time_feature, n_buckets=N_TIME_BUCKETS):
+    # 0~1 을 n_buckets 등분한 정수 버킷으로 양자화한다.
+    idx = int(float(time_feature) * n_buckets)
+    return int(min(max(idx, 0), n_buckets - 1))
 
 
-def _mel_to_hz(mel):
-    return 700.0 * (10.0 ** (np.asarray(mel, dtype=np.float64) / 2595.0) - 1.0)
+# time_feature 에서 수면주기(90분) 위상을 sin/cos 쌍으로 만든다.
+def circadian_channels(time_feature):
+    # time_feature(0~1)를 실제 경과 초로 되돌린다.
+    elapsed = float(time_feature) * TIME_FEATURE_SPAN_SEC
+    # 90분 수면주기를 한 바퀴로 보는 위상. sin/cos 둘 다 주는 이유는
+    # 단일 값이면 주기 경계(0 과 1)가 멀리 떨어진 것처럼 보이기 때문이다.
+    phase = 2.0 * np.pi * elapsed / SLEEP_CYCLE_SEC
+    return float(np.sin(phase)), float(np.cos(phase))
 
 
-def build_mel_filterbank(sample_rate=AUDIO_SAMPLE_RATE, n_fft=AUDIO_N_FFT, n_mels=N_MELS,
-                          fmin=0.0, fmax=None):
-    """표준 삼각형 멜 필터뱅크. shape (n_mels, n_fft//2 + 1) — 전력 스펙트럼(0~Nyquist)에
-    곱해 멜 에너지를 얻습니다. Kotlin에서도 같은 공식으로 재현 가능하도록 라이브러리를
-    쓰지 않고 직접 구현했습니다(librosa 등에 의존하지 않음).
-    """
-    fmax = fmax if fmax is not None else sample_rate / 2.0
-    n_bins = n_fft // 2 + 1
-
-    mel_min, mel_max = _hz_to_mel(fmin), _hz_to_mel(fmax)
-    mel_points = np.linspace(mel_min, mel_max, n_mels + 2)
-    hz_points = _mel_to_hz(mel_points)
-    bin_points = np.floor((n_fft + 1) * hz_points / sample_rate).astype(int)
-    bin_points = np.clip(bin_points, 0, n_bins - 1)
-
-    fb = np.zeros((n_mels, n_bins), dtype=np.float64)
-    for m in range(1, n_mels + 1):
-        f_prev, f_curr, f_next = bin_points[m - 1], bin_points[m], bin_points[m + 1]
-        # 상승 구간(f_prev -> f_curr)
-        if f_curr > f_prev:
-            for k in range(f_prev, f_curr + 1):
-                fb[m - 1, k] = (k - f_prev) / (f_curr - f_prev)
-        # 하강 구간(f_curr -> f_next)
-        if f_next > f_curr:
-            for k in range(f_curr, f_next + 1):
-                fb[m - 1, k] = (f_next - k) / (f_next - f_curr)
-    return fb.astype(np.float32)
-
-
-def _hann_window(n_fft):
-    """SensorBridge.kt의 hannWindow와 정확히 같은 공식(0.5*(1-cos(2*pi*n/(N-1))))입니다.
-    같은 공식을 써야 Python(학습)과 Kotlin(온디바이스)이 같은 프레임 에너지를 냅니다.
-    """
-    n = np.arange(n_fft, dtype=np.float64)
-    return 0.5 * (1.0 - np.cos(2.0 * np.pi * n / (n_fft - 1)))
-
-
-def audio_epoch_to_melspec(samples, sample_rate=AUDIO_SAMPLE_RATE, n_mels=N_MELS,
-                            n_fft=AUDIO_N_FFT, hop_length=AUDIO_HOP_LENGTH, mel_fb=None):
-    """한 epoch(30초)의 raw 오디오 샘플(1차원, mono)을 (n_frames, n_mels) 로그-멜 에너지로 변환합니다.
-
-    STFT를 tf.signal이나 librosa 없이 직접 구현했습니다: 프레임마다 Hann 윈도우를 씌우고
-    완전한 복소 FFT(np.fft.fft)를 돌려 Nyquist까지의 전력 스펙트럼을 취한 뒤, 멜 필터뱅크를
-    곱합니다. SensorBridge.kt의 computeFrameEnergy()와 같은 순서(윈도우 -> FFT -> 전력 ->
-    가중치 행렬 곱)라서, 추후 Kotlin으로 포팅할 때 기존 FFT 인프라를 그대로 재사용할 수 있습니다.
-
-    samples가 짧으면(마지막 epoch 등) 0으로 패딩합니다. mel_fb를 넘기면 매 호출마다
-    필터뱅크를 다시 만들지 않아 반복 호출(여러 epoch)에서 빠릅니다.
-    """
-    samples = np.asarray(samples, dtype=np.float64)
-    if mel_fb is None:
-        mel_fb = build_mel_filterbank(sample_rate, n_fft, n_mels)
-
-    n = len(samples)
-    if n < n_fft:
-        samples = np.concatenate([samples, np.zeros(n_fft - n, dtype=np.float64)])
-        n = n_fft
-
-    n_frames = 1 + (n - n_fft) // hop_length
-    if n_frames < 1:
-        n_frames = 1
-
-    window = _hann_window(n_fft)
-    out = np.zeros((n_frames, n_mels), dtype=np.float32)
-    eps = 1e-10
-    for i in range(n_frames):
-        start = i * hop_length
-        frame = samples[start:start + n_fft]
-        if len(frame) < n_fft:
-            # 마지막 프레임이 끝에서 모자라면 0으로 패딩합니다(프레임 수를 고정해 shape을 보장).
-            frame = np.concatenate([frame, np.zeros(n_fft - len(frame), dtype=np.float64)])
-        windowed = frame * window
-        spectrum = np.fft.fft(windowed)
-        power = np.abs(spectrum[: n_fft // 2 + 1]) ** 2
-        mel_energy = mel_fb @ power
-        out[i] = np.log(mel_energy + eps).astype(np.float32)
-    return out
-
-
-# ============================================================
-# 3. 에포크 특징 시퀀스 (옛 epoch_features.py) — ablation/부가 입력용으로 유지
-# ============================================================
-MOVEMENT_THRESHOLDS_G = (0.01, 0.05, 0.20)
-MOVEMENT_EPOCH_TAT_THRESHOLD = 0.02
-DIFF_LAGS = (1, 10, 50, 150)
-TREND_LOOKBACKS = (6, 20, 60)
-SINCE_MOVEMENT_CAP = 60
-
-
-def _tat_name(threshold_g):
-    return "tat_{:03d}mg".format(int(threshold_g * 1000))
-
-
-FEATURE_NAMES = [
-    "act_mean", "act_std", "act_range",
-    "dev_mean", "dev_p50", "dev_p90", "dev_max",
-    *[_tat_name(t) for t in MOVEMENT_THRESHOLDS_G],
-    "zcm", "bout_count", "bout_longest",
-    *["diff_std_lag{}".format(lag) for lag in DIFF_LAGS],
-    "tilt_mean", "tilt_max",
-    "posture_x", "posture_y", "posture_z", "posture_change",
-    *["trend_{}ep".format(lb) for lb in TREND_LOOKBACKS],
-    *["var_{}ep".format(lb) for lb in TREND_LOOKBACKS],
-    "epochs_since_movement", "act_rel_night", "act_z_night",
-    "time_feature",
-]
-N_FEATURES = len(FEATURE_NAMES)
-FEATURE_INDEX = {name: i for i, name in enumerate(FEATURE_NAMES)}
-
-
-def percentile_linear(sorted_values, q):
-    """numpy의 기본 백분위수(method='linear')를 명시적으로 구현합니다(Kotlin 이식용)."""
-    n = len(sorted_values)
-    if n == 0:
-        return 0.0
-    if n == 1:
-        return float(sorted_values[0])
-    idx = (q / 100.0) * (n - 1)
-    lo = int(np.floor(idx))
-    hi = min(lo + 1, n - 1)
-    frac = idx - lo
-    return float(sorted_values[lo] + (sorted_values[hi] - sorted_values[lo]) * frac)
-
-
-def _linear_trend(values):
-    if len(values) < 3:
-        return 0.0
-    v = np.asarray(values, dtype=np.float64)
-    t = np.arange(len(v), dtype=np.float64)
-    t_centered = t - t.mean()
-    denom = float(np.sum(t_centered ** 2))
-    if denom <= 0.0:
-        return 0.0
-    return float(np.sum(t_centered * (v - v.mean())) / denom)
-
-
-def _bout_stats(above):
-    n = len(above)
-    if n == 0:
+# 과거 활동량 평균 목록에 현재 값을 포함해 선형추세(기울기)와 변동성(표준편차)을 구한다.
+def causal_trend_variability(recent_means, current_mean, lookback):
+    # 과거 (lookback-1) 개 + 현재 1개로 창을 만든다 — **인과적**이다(미래를 안 본다).
+    window = list(recent_means)[-(lookback - 1):] + [current_mean] if lookback > 1 else [current_mean]
+    # 점이 3개 미만이면 기울기가 의미 없다(세션 시작 직후). 0 으로 돌려준다.
+    if len(window) < 3:
         return 0.0, 0.0
-    count = 0
-    longest = 0
-    current = 0
-    prev = False
-    for flag in above:
-        if flag:
-            current += 1
-            if not prev:
-                count += 1
-        else:
-            if current > longest:
-                longest = current
-            current = 0
-        prev = bool(flag)
-    if current > longest:
-        longest = current
-    return float(count) / n, float(longest) / n
+    v = np.asarray(window, dtype=np.float64)
+    t = np.arange(len(v), dtype=np.float64)
+    # 시간축을 중심화하면 최소제곱 기울기가 단순한 내적 비율로 떨어진다.
+    t_c = t - t.mean()
+    denom = float(np.sum(t_c ** 2))
+    trend = float(np.sum(t_c * (v - v.mean())) / denom) if denom > 0 else 0.0
+    return trend, float(np.std(v))
 
 
-class CausalFeatureExtractor:
-    """녹화(한 밤) 하나에 대해 **과거만 보고** 에포크 특징을 스트리밍으로 계산합니다."""
-
-    def __init__(self):
-        self._act_mean_history = []
-        self._prev_posture = None
-        self._epochs_since_movement = None
-        self._n = 0
-        self._running_mean = 0.0
-        self._running_m2 = 0.0
-
-    def _update_running(self, value):
-        self._n += 1
-        delta = value - self._running_mean
-        self._running_mean += delta / self._n
-        self._running_m2 += delta * (value - self._running_mean)
-
-    def _running_std(self):
-        if self._n < 2:
-            return 0.0
-        return float(np.sqrt(self._running_m2 / self._n))
-
-    def update(self, x, y, z, elapsed_sec):
-        x = np.asarray(x, dtype=np.float64)
-        y = np.asarray(y, dtype=np.float64)
-        z = np.asarray(z, dtype=np.float64)
-        n = len(x)
-        if n == 0:
-            return np.zeros(N_FEATURES, dtype=np.float32)
-
-        act = np.sqrt(x ** 2 + y ** 2 + z ** 2)
-        act_sorted = np.sort(act)
-        act_median = percentile_linear(act_sorted, 50.0)
-        dev = np.abs(act - act_median)
-        dev_sorted = np.sort(dev)
-
-        act_mean = float(act.mean())
-        f = {
-            "act_mean": act_mean,
-            "act_std": float(act.std()),
-            "act_range": float(act_sorted[-1] - act_sorted[0]),
-            "dev_mean": float(dev.mean()),
-            "dev_p50": percentile_linear(dev_sorted, 50.0),
-            "dev_p90": percentile_linear(dev_sorted, 90.0),
-            "dev_max": float(dev_sorted[-1]),
-        }
-
-        for t in MOVEMENT_THRESHOLDS_G:
-            f[_tat_name(t)] = float((dev > t).mean())
-
-        centered = act - act_median
-        if n >= 2:
-            crossings = int(np.sum(np.signbit(centered[:-1]) != np.signbit(centered[1:])))
-            f["zcm"] = crossings / (n - 1)
-        else:
-            f["zcm"] = 0.0
-
-        bout_count, bout_longest = _bout_stats(dev > MOVEMENT_THRESHOLDS_G[1])
-        f["bout_count"] = bout_count
-        f["bout_longest"] = bout_longest
-
-        for lag in DIFF_LAGS:
-            f["diff_std_lag{}".format(lag)] = (
-                float(np.std(act[lag:] - act[:-lag])) if n > lag else 0.0
-            )
-
-        tilt = np.abs(x - x.mean()) + np.abs(y - y.mean()) + np.abs(z - z.mean())
-        f["tilt_mean"] = float(tilt.mean())
-        f["tilt_max"] = float(tilt.max())
-
-        posture = np.array([x.mean(), y.mean(), z.mean()], dtype=np.float64)
-        f["posture_x"] = float(posture[0])
-        f["posture_y"] = float(posture[1])
-        f["posture_z"] = float(posture[2])
-
-        if self._prev_posture is None:
-            f["posture_change"] = 0.0
-        else:
-            a_norm = float(np.sqrt(np.sum(posture ** 2)))
-            b_norm = float(np.sqrt(np.sum(self._prev_posture ** 2)))
-            if a_norm < 1e-9 or b_norm < 1e-9:
-                f["posture_change"] = 0.0
-            else:
-                cos = float(np.dot(posture, self._prev_posture) / (a_norm * b_norm))
-                f["posture_change"] = float(np.arccos(min(max(cos, -1.0), 1.0)))
-
-        for lb in TREND_LOOKBACKS:
-            window = self._act_mean_history[-lb:] + [act_mean]
-            f["trend_{}ep".format(lb)] = _linear_trend(window)
-            f["var_{}ep".format(lb)] = float(np.std(window)) if len(window) >= 3 else 0.0
-
-        is_movement_epoch = f[_tat_name(MOVEMENT_THRESHOLDS_G[1])] > MOVEMENT_EPOCH_TAT_THRESHOLD
-        if is_movement_epoch:
-            self._epochs_since_movement = 0
-        elif self._epochs_since_movement is not None:
-            self._epochs_since_movement += 1
-        since = SINCE_MOVEMENT_CAP if self._epochs_since_movement is None else self._epochs_since_movement
-        f["epochs_since_movement"] = min(since, SINCE_MOVEMENT_CAP) / SINCE_MOVEMENT_CAP
-
-        self._update_running(act_mean)
-        f["act_rel_night"] = act_mean / self._running_mean if self._running_mean > 1e-9 else 1.0
-        running_std = self._running_std()
-        f["act_z_night"] = (act_mean - self._running_mean) / running_std if running_std > 1e-9 else 0.0
-
-        f["time_feature"] = causal_time_feature(elapsed_sec)
-
-        self._act_mean_history.append(act_mean)
-        self._prev_posture = posture
-
-        return np.array([f[name] for name in FEATURE_NAMES], dtype=np.float32)
+# 한 에포크의 스칼라 특징 벡터 (N_SCALARS,) 를 만든다. onset=None 이면 수면 세션이 아님(WISDM).
+def build_epoch_scalars(raw_epoch, recent_means, act_mean, onset_sec):
+    # 3분·5분 두 창을 모두 쓴다 — 논문 3 의 이중 창 근거.
+    trend3, var3 = causal_trend_variability(recent_means, act_mean, LOOKBACK_3MIN)
+    trend5, var5 = causal_trend_variability(recent_means, act_mean, LOOKBACK_5MIN)
+    # onset 이 없으면 수면 세션이 아니다(WISDM). 중간값 0.5 로 둔다.
+    tf_val = 0.5 if onset_sec is None else causal_time_feature(onset_sec)
+    cyc_sin, cyc_cos = circadian_channels(tf_val)
+    # 에포크 평균 가속도 = 폰이 놓인 자세(중력 방향).
+    gravity = np.asarray(raw_epoch[:, :3], dtype=np.float64).mean(axis=0)
+    return np.array([
+        var3, trend3, var5, trend5,
+        float(np.log1p(max(act_mean, 0.0))),
+        tf_val, cyc_sin, cyc_cos,
+        gravity[0], gravity[1], gravity[2],
+        float(np.asarray(raw_epoch[:, 3], dtype=np.float64).mean()),
+        # 심박 열은 여기서 **채우지 않는다**. 에포크 하나만 보고는 hr_var5(5에포크 창)를
+        # 만들 수 없고, 직전 에포크와의 차이도 이웃이 있어야 한다. 녹화 전체를 본 뒤
+        # `build_hr_scalars()` 가 한 번에 채운다. 여기서는 자리만 0 으로 잡아 둔다.
+        # breath_regularity 도 녹화 전체를 본 뒤 `build_breath_regularity()` 가 채운다.
+        0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0,
+    ], dtype=np.float32)
 
 
-def features_from_raw_epochs(X, elapsed_sec_per_epoch=None):
-    """원시 에포크 배열 X: (n_epochs, WINDOW, >=3)에서 특징 행렬 (n_epochs, N_FEATURES)을 만듭니다."""
-    X = np.asarray(X)
-    n_epochs = len(X)
-    if n_epochs == 0:
-        return np.zeros((0, N_FEATURES), dtype=np.float32)
+# FFT 창과 대역 마스크는 에포크마다 같다 — 238,234 에포크를 도는 동안 매번 만들면
+# 그것만으로 수십 초가 날아간다. 모듈 수준에서 한 번만 만들어 재사용한다.
+_PSG_WINDOW = np.hanning(WINDOW)
+_PSG_FREQS = np.fft.rfftfreq(WINDOW, 1.0 / SAMPLE_RATE)
+_PSG_BAND_MASKS = tuple((_PSG_FREQS >= lo) & (_PSG_FREQS < hi) for lo, hi in PSG_BANDS)
+_PSG_TOTAL_MASK = (_PSG_FREQS >= PSG_TOTAL_BAND[0]) & (_PSG_FREQS < PSG_TOTAL_BAND[1])
 
-    if elapsed_sec_per_epoch is None:
-        if X.shape[-1] > 6:
-            elapsed_sec_per_epoch = X[:, 0, 6].astype(np.float64) * TIME_FEATURE_SPAN_SEC
-        else:
-            elapsed_sec_per_epoch = np.arange(n_epochs, dtype=np.float64) * EPOCH_SEC
 
-    extractor = CausalFeatureExtractor()
-    out = np.zeros((n_epochs, N_FEATURES), dtype=np.float32)
-    for i in range(n_epochs):
-        epoch = np.asarray(X[i])
-        out[i] = extractor.update(epoch[:, 0], epoch[:, 1], epoch[:, 2], elapsed_sec_per_epoch[i])
+# 한 EEG 채널의 대역 전력 비율 5개를 구한다(총 전력 대비).
+#
+# 절대 전력이 아니라 **비율**을 쓰는 이유: 전극 임피던스·피험자·증폭기에 따라 절대값이
+# 몇 배씩 달라지는데 비율은 그 영향을 거의 받지 않는다. 수면 판정 기준 자체도
+# "델타가 에포크의 20% 이상" 처럼 비율로 쓰여 있다.
+def psg_band_ratios(signal_1d):
+    # 해닝 창을 씌워 누설(spectral leakage)을 줄인 뒤 전력 스펙트럼을 만든다.
+    power = np.abs(np.fft.rfft(np.asarray(signal_1d, dtype=np.float64) * _PSG_WINDOW)) ** 2
+    # 총 전력이 0 이면(채널이 죽은 구간) 0 으로 나누지 않도록 바닥값을 깐다.
+    total = max(float(power[_PSG_TOTAL_MASK].sum()), 1e-12)
+    return [float(power[mask].sum()) / total for mask in _PSG_BAND_MASKS]
+
+
+# PSG 에포크 하나의 스칼라 벡터 (N_PSG_SCALARS,) 를 만든다.
+#
+# epoch_raw 의 채널 순서는 PSG_CHANNEL_NAMES 와 같다:
+#   0 = EEG Fpz-Cz, 1 = EEG Pz-Oz, 2 = EOG horizontal, 3 = EMG submental
+#
+# 심박 스칼라와 달리 **에포크 하나로 완결된다** — 대역 비율도 안구·근긴장 세기도
+# 이웃 에포크를 보지 않는다. 그래서 녹화 전체를 쥘 필요 없이 빌더 루프 안에서 끝난다.
+def build_psg_scalars(epoch_raw, time_feature):
+    raw = np.asarray(epoch_raw, dtype=np.float64)
+    cyc_sin, cyc_cos = circadian_channels(time_feature)
+    # EEG 1유도(Fpz-Cz)는 5개 대역 전부, 2유도(Pz-Oz)는 델타만 쓴다 — 나머지 대역은
+    # 1유도와 상관이 높아 열만 늘리고 정보를 더하지 않는다.
+    d1, t1, a1, s1, b1 = psg_band_ratios(raw[:, 0])
+    d2 = psg_band_ratios(raw[:, 1])[0]
+    return np.array([
+        float(time_feature), cyc_sin, cyc_cos,
+        d1, t1, a1, s1, b1, d2,
+        # EOG 는 진폭의 흩어짐이 곧 안구 운동량이다(평균은 기준선 표류라 의미가 없다).
+        float(raw[:, 2].std()),
+        # EMG 는 RMS 가 근긴장도다. REM 의 근긴장 소실이 여기서 드러난다.
+        float(np.sqrt((raw[:, 3] ** 2).mean())),
+    ], dtype=np.float32)
+
+
+# 녹화 한 건의 에포크별 BPM 에서 hr_dbpm / hr_var5 / hr_available 열을 만든다.
+#
+# 왜 에포크 루프 밖인가: 두 특징 모두 **이웃 에포크**를 봐야 한다(dbpm 은 직전 1개,
+# var5 는 최근 5개). 에포크 하나만 들고는 정의되지 않으므로 녹화 전체를 쥔 뒤 만든다.
+#
+# 실측 근거 (sleep_accel 24,899 에포크 전수, OvR AUC / 방향 무관):
+#
+#     피처         Wake   Light    Deep     REM   유효율
+#     hr_var5     0.679   0.571   0.775   0.698   99.8%
+#     hr_dbpm     0.617   0.551   0.661   0.625   99.7%
+#     (모델 전체) 0.686   0.536   0.725   0.660
+#
+# **hr_var5 스칼라 하나가 177k 파라미터 모델의 Deep·REM 을 이긴다.**
+# 둘의 상관은 r=0.587 로 서로 겹치지 않는다 — dbpm 은 단기 요동, var5 는 2.5분 변이다.
+#
+# ⚠️ 왜 진짜 HRV RMSSD 가 아닌가: 원본 심박 샘플 간격 중앙값이 5초라 30초 에포크당 약
+# 6개뿐이고, 이는 RR 간격(박동당 1개, 에포크당 60~100개)이 아니다. 에포크 내 연속차
+# RMS 도 재 봤으나 (a) Deep 0.647 / REM 0.608 로 var5 보다 약하고 (b) 31명 중 16명에서
+# 에포크 정렬이 어긋났으며 (c) 원본 txt(피험자당 57~71MB)가 Colab tar.gz 에 없어
+# 학습 환경에서 아예 만들 수 없다. 그래서 **에포크 해상도의 dbpm 으로 대체**했다.
+def build_hr_scalars(bpm_per_epoch):
+    """bpm_per_epoch: (N,) 에포크별 BPM 중앙값(없으면 NaN) — `h_<sid>.npy` 그 자체.
+
+    돌려주는 값: (N, 6) = [hr_dbpm, hr_var5, hr_rel, hr_var15, hr_rmssd, hr_available].
+    결측은 값 전부 0 이고 그 에포크의 플래그가 0 이 된다 — 학습이 "심박 없음"을
+    **값이 아니라 플래그로** 보게 한다.
+
+    ⚠️ 모든 창이 **인과적**이다(과거만 본다). 앱은 스트리밍으로 현재 에포크를 예측하므로
+    미래 창을 쓰면 학습/서빙이 어긋난다. `hr_rel` 의 분모도 "그 밤의 중앙값"이 아니라
+    **누적 중앙값**인 이유가 그것이다 — 밤 전체 중앙값은 밤이 끝나야 알 수 있다.
+    """
+    bpm = np.asarray(bpm_per_epoch, dtype=np.float64).ravel()
+    n = len(bpm)
+    out = np.zeros((n, N_HR_COLUMNS), dtype=np.float32)
+    if n == 0:
+        return out
+
+    dbpm = np.full(n, np.nan)
+    var5 = np.full(n, np.nan)
+    rel = np.full(n, np.nan)
+    var15 = np.full(n, np.nan)
+    rmssd = np.full(n, np.nan)
+    # 에포크 간 차분(결측이 끼면 그 자리도 결측). hr_rmssd 의 입력이다.
+    diff = np.full(n, np.nan)
+    if n > 1:
+        both = np.isfinite(bpm[1:]) & np.isfinite(bpm[:-1])
+        diff[1:][both] = bpm[1:][both] - bpm[:-1][both]
+
+    for i in range(n):
+        # ⚠️ 창은 **녹화 경계를 넘지 않는다** — 앞쪽 에포크는 창이 짧아지고,
+        # 유효 샘플이 2개 미만이면 결측으로 둔다.
+        w5 = bpm[max(0, i - HR_VAR_LOOKBACK + 1):i + 1]
+        w5 = w5[np.isfinite(w5)]
+        if len(w5) >= 2:
+            var5[i] = float(np.std(w5))
+        # hr_var15: 7.5분 변이. var5 보다 느린 자율신경 변동을 잡는다
+        # (실측 Deep AUC 0.792 vs var5 0.730).
+        w15 = bpm[max(0, i - HR_VAR15_LOOKBACK + 1):i + 1]
+        w15 = w15[np.isfinite(w15)]
+        if len(w15) >= 2:
+            var15[i] = float(np.std(w15))
+        # hr_rmssd: 최근 11 에포크 차분의 RMS — RR 간격 RMSSD 의 에포크 해상도 대리.
+        wd = diff[max(0, i - HR_RMSSD_LOOKBACK + 1):i + 1]
+        wd = wd[np.isfinite(wd)]
+        if len(wd) >= 2:
+            rmssd[i] = float(np.sqrt(np.mean(wd ** 2)))
+        # hr_rel: 지금까지 본 bpm 의 **누적 중앙값** 대비 비율. 피험자 평균 심박을
+        # 나눠 없애므로 개인차가 사라진다 — 절대 bpm 은 피험자 지문이 된다.
+        past = bpm[:i + 1]
+        past = past[np.isfinite(past)]
+        if len(past) >= 1 and np.isfinite(bpm[i]):
+            med = float(np.median(past))
+            if med > 0:
+                rel[i] = float(bpm[i]) / med
+        # hr_dbpm: 직전 에포크 대비 절대 변화. 둘 다 유효할 때만 만든다.
+        if np.isfinite(diff[i]):
+            dbpm[i] = abs(float(diff[i]))
+
+    # 가용 판정은 **hr_var5 기준**이다. dbpm 은 첫 에포크에서 반드시 결측이라
+    # 그걸 기준으로 삼으면 녹화마다 첫 에포크를 통째로 버리게 된다.
+    # 나머지 열은 그 에포크가 가용일 때 결측이면 0 으로 둔다(플래그가 이미 1 이므로
+    # 값 0 은 "이 창에서는 정의되지 않음"을 뜻하고, 정규화 통계도 그렇게 본다).
+    ok = np.isfinite(var5)
+    for col, src in enumerate((dbpm, var5, rel, var15, rmssd)):
+        out[ok, col] = np.nan_to_num(src[ok], nan=0.0)
+    out[ok, N_HR_COLUMNS - 1] = 1.0
     return out
 
 
 # ============================================================
-# 4. 특징/윈도우 데이터 준비 (옛 feature_dataset.py의 비-TF 부분)
+# 2. 자세 보정 (매트리스 재질·폰 위치 의존 완화)
 # ============================================================
-_FEATURE_CACHE = {}
+# 중력벡터를 +z 로 보내는 회전행렬을 만든다(Rodrigues). 자세 보정의 핵심.
+def rotation_to_align_gravity(gravity_vec):
+    g = np.asarray(gravity_vec, dtype=np.float64)
+    norm = np.linalg.norm(g)
+    if norm < 1e-8:
+        return np.eye(3)
+    src = g / norm
+    dst = np.array([0.0, 0.0, 1.0])
+    v = np.cross(src, dst)
+    s = np.linalg.norm(v)
+    c = float(np.dot(src, dst))
+    if s < 1e-8:
+        # 이미 정렬됐거나 정반대 방향. 정반대면 x축 180도 회전.
+        return np.eye(3) if c > 0 else np.diag([1.0, -1.0, -1.0])
+    vx = np.array([[0, -v[2], v[1]], [v[2], 0, -v[0]], [-v[1], v[0], 0]])
+    return np.eye(3) + vx + vx @ vx * ((1 - c) / (s ** 2))
 
 
-def list_feature_pairs(directories):
-    """[(dir, sid), ...] — F_*.npy와 y_*.npy가 모두 있는 subject만 모읍니다."""
-    pairs = []
-    for d in directories:
-        if not d.exists():
-            continue
-        for f in sorted(d.glob("F_*.npy")):
-            sid = f.name[len("F_"):-len(".npy")]
-            if (d / f"y_{sid}.npy").exists():
-                pairs.append((d, sid))
-    return pairs
-
-
-def load_feature_pairs(pairs, cache=None):
-    cache = _FEATURE_CACHE if cache is None else cache
-    for d, sid in pairs:
-        key = (str(d), sid)
-        if key in cache:
-            continue
-        F = np.load(d / f"F_{sid}.npy").astype(np.float32)
-        y = np.load(d / f"y_{sid}.npy").astype(np.int32)
-        n = min(len(F), len(y))
-        if n == 0:
-            continue
-        if len(F) != len(y):
-            print(f"  경고: {sid} — F {len(F)} != y {len(y)}, 짧은 쪽({n})에 맞춥니다.")
-        cache[key] = (F[:n], y[:n])
-    return cache
-
-
-def get_feature_pair(pair, cache=None):
-    cache = _FEATURE_CACHE if cache is None else cache
-    return cache.get((str(pair[0]), pair[1]))
-
-
-def compute_feature_stats(pairs, cache=None):
-    """특징별 mean/std. **학습 fold에서만** 호출해야 합니다(테스트셋 누수 방지)."""
-    n_total = 0
-    mean = np.zeros(N_FEATURES, dtype=np.float64)
-    m2 = np.zeros(N_FEATURES, dtype=np.float64)
-    for p in pairs:
-        cached = get_feature_pair(p, cache)
-        if not cached:
-            continue
-        F = cached[0].astype(np.float64)
-        n_b = len(F)
-        if n_b == 0:
-            continue
-        mean_b = F.mean(axis=0)
-        m2_b = F.var(axis=0) * n_b
-        n_new = n_total + n_b
-        delta = mean_b - mean
-        mean += delta * (n_b / n_new)
-        m2 += m2_b + delta ** 2 * (n_total * n_b / n_new)
-        n_total = n_new
-    if n_total == 0:
-        raise ValueError("학습 fold에 특징 샘플이 없습니다 — build_features를 먼저 실행하세요.")
-    std = np.sqrt(m2 / n_total)
-    std = np.where(std < 1e-6, 1.0, std).astype(np.float32)
-    return mean.astype(np.float32), std
-
-
-def class_counts(pairs, cache=None):
-    counts = np.zeros(N_CLASSES, dtype=np.int64)
-    for p in pairs:
-        cached = get_feature_pair(p, cache)
-        if not cached:
-            continue
-        u, c = np.unique(cached[1], return_counts=True)
-        for uu, cc in zip(u, c):
-            if 0 <= uu < N_CLASSES:
-                counts[uu] += cc
-    return counts
-
-
-def class_weights(counts, mode="sqrt_inverse", min_w=0.5, max_w=4.0):
-    if mode == "none":
-        return np.ones(N_CLASSES, dtype=np.float32)
-    total = counts.sum()
-    if total == 0:
-        return np.ones(N_CLASSES, dtype=np.float32)
-    if mode == "sqrt_inverse":
-        w = total / (N_CLASSES * (counts.astype(np.float64) ** 0.5) + 1e-6)
-    elif mode == "inverse":
-        w = total / (N_CLASSES * counts.astype(np.float64) + 1e-6)
-    else:
-        raise ValueError(f"알 수 없는 class_weight 모드: {mode}")
-    w = np.clip(w / w.mean(), min_w, max_w)
-    return w.astype(np.float32)
-
-
-def transition_matrix(pairs, laplace=1.0, cache=None):
-    """학습 fold 라벨 시퀀스에서 경험적 상태전이 확률(Viterbi/CRF 초기값용). 테스트셋 라벨은 보지 않습니다."""
-    counts = np.full((N_CLASSES, N_CLASSES), laplace, dtype=np.float64)
-    for p in pairs:
-        cached = get_feature_pair(p, cache)
-        if not cached:
-            continue
-        y = cached[1]
-        for a, b in zip(y[:-1], y[1:]):
-            if 0 <= a < N_CLASSES and 0 <= b < N_CLASSES:
-                counts[a, b] += 1
-    return counts / counts.sum(axis=1, keepdims=True)
-
-
-def window_starts(n_epochs, context_len, stride):
-    """학습 윈도우 시작점. 녹화 꼬리가 빠지지 않도록 마지막 윈도우를 끝에 붙입니다."""
-    if n_epochs <= 0:
-        return []
-    if n_epochs <= context_len:
-        return [0]
-    starts = list(range(0, n_epochs - context_len + 1, stride))
-    if starts[-1] + context_len < n_epochs:
-        starts.append(n_epochs - context_len)
-    return starts
-
-
-def pad_window(F, y, start, context_len):
-    """(특징, 라벨, 손실 마스크)를 반환합니다. 패딩 구간의 마스크는 0입니다(손실에서 제외)."""
-    seg_f = np.asarray(F[start: start + context_len])
-    seg_y = np.asarray(y[start: start + context_len])
-    pad = context_len - len(seg_f)
-    if pad <= 0:
-        return seg_f, seg_y, np.ones(context_len, dtype=np.float32)
-    seg_f = np.concatenate([np.repeat(seg_f[0:1], pad, axis=0), seg_f], axis=0)
-    seg_y = np.concatenate([np.full(pad, seg_y[0], dtype=np.int32), seg_y], axis=0)
-    mask = np.concatenate(
-        [np.zeros(pad, dtype=np.float32), np.ones(context_len - pad, dtype=np.float32)]
+# 녹화 전체의 중력 방향을 +z 로 맞춰 X 를 회전한다. tilt 는 회전 의존이라 다시 계산한다.
+def canonicalize_orientation(X):
+    """X: (N, WINDOW, 4). 피험자/녹화 단위로 **하나의** 회전만 적용한다 —
+    에포크마다 따로 돌리면 자세 추정 지터가 그대로 신호에 섞여 에포크 간 연속성이 깨진다."""
+    X = np.asarray(X, dtype=np.float32)
+    if len(X) == 0:
+        return X
+    # ⚠️ 회전은 **기록당 한 번만** 구한다. 에포크마다 다시 맞추면 자세 변화(뒤척임)가
+    # 지워져 움직임 정보 자체가 사라진다. 중앙값을 쓰는 이유는 큰 움직임 구간에
+    # 끌려가지 않기 위해서다.
+    gravity = np.median(X[:, :, :3].reshape(-1, 3).astype(np.float64), axis=0)
+    R = rotation_to_align_gravity(gravity)
+    rotated = X[:, :, :3].astype(np.float64) @ R.T
+    # tilt 는 회전 **후** 좌표에서 다시 계산한다 — 평균 대비 편차라 회전 불변이지만,
+    # 앞 3채널이 바뀌었으므로 같은 기준으로 다시 뽑아야 일관된다.
+    tilt = np.abs(rotated - rotated.mean(axis=1, keepdims=True)).sum(axis=-1)
+    return np.concatenate(
+        [rotated.astype(np.float32), tilt[..., None].astype(np.float32)], axis=-1
     )
-    return seg_f, seg_y, mask
-
-
-def count_windows(pairs, context_len, stride, cache=None):
-    total = 0
-    for p in pairs:
-        cached = get_feature_pair(p, cache)
-        if cached:
-            total += len(window_starts(len(cached[0]), context_len, stride))
-    return total
 
 
 # ============================================================
-# 5. 원시 에포크(X_*.npy) -> 특징(F_*.npy) 빌드 (옛 build_features.py)
+# 3. 정규화 통계
 # ============================================================
-def build_features_for_directory(directory: Path, force=False):
-    if not directory.exists():
-        print(f"건너뜀: {directory} 없음")
-        return 0, 0
-
-    built, skipped = 0, 0
-    for x_path in sorted(directory.glob("X_*.npy")):
-        sid = x_path.name[len("X_"):-len(".npy")]
-        y_path = directory / f"y_{sid}.npy"
-        f_path = directory / f"F_{sid}.npy"
-
-        if not y_path.exists():
-            print(f"  경고: {sid} — y_{sid}.npy 없음. 전처리를 먼저 완료하세요.")
-            skipped += 1
-            continue
-        if f_path.exists() and not force:
-            skipped += 1
-            continue
-
-        X = np.load(x_path, mmap_mode="r")
-        if X.ndim != 3 or X.shape[-1] != N_CHANNELS:
-            print(f"  경고: {sid} — 채널 수 {X.shape[-1] if X.ndim == 3 else '?'} != {N_CHANNELS}. "
-                  f"구버전 전처리 산출물이므로 건너뜁니다(build_dataset_hybrid.py로 재생성 필요).")
-            skipped += 1
-            continue
-
-        F = features_from_raw_epochs(X)
-        if not np.isfinite(F).all():
-            bad = [FEATURE_NAMES[i] for i in np.where(~np.isfinite(F).all(axis=0))[0]]
-            print(f"  경고: {sid} — 유한하지 않은 특징이 있습니다: {bad}")
-        np.save(f_path, F)
-        built += 1
-        print(f"  {sid}: {X.shape} -> {F.shape}")
-
-    return built, skipped
-
-
-def run_build_features(force=False):
-    accel_dirs = [BID_SUBJECTS, SA_SUBJECTS]
-    print(f"특징 {N_FEATURES}개: {', '.join(FEATURE_NAMES)}\n")
-    total_built, total_skipped = 0, 0
-    for directory in accel_dirs:
-        print(f"[{directory.parent.name}] {directory}")
-        built, skipped = build_features_for_directory(directory, force=force)
-        total_built += built
-        total_skipped += skipped
-    print(f"\n생성 {total_built}개 / 건너뜀 {total_skipped}개")
-    if total_built == 0:
-        print("새로 만든 것이 없습니다. 전처리(build_dataset_hybrid.py)를 먼저 완료했는지, "
-              "또는 --force가 필요한지 확인하세요.")
-
-
-# ============================================================
-# 6. 정규화 통계 + Kotlin parity (옛 compute_stats.py, 오디오 도메인 확장)
-# ============================================================
-def to_kotlin_array(name, arr):
-    return f"actual val {name} = floatArrayOf(" + ", ".join(f"{x:.6f}f" for x in arr) + ")"
-
-
-def compute_domain_stats_multi(directories, n_channels, channel_names, save_path, glob_pattern="X_*.npy"):
-    """여러 디렉토리의 X_*.npy(또는 glob_pattern)를 한 모집단으로 보고 Welford 병합으로 mean/std를 계산합니다."""
+# 여러 소스의 X_*.npy / S_*.npy 를 한 모집단으로 보고 Welford 병합으로 mean/std 를 구한다.
+def compute_norm_stats(directories, canonicalize=True, save_path=None,
+                       n_scalars=N_SCALARS, scalar_names=None):
+    # PSG 도메인은 스칼라 폭이 다르다(가속도 15 / PSG 11). 같은 함수를 쓰되 폭만 바꾼다.
+    scalar_names = scalar_names or SCALAR_NAMES
+    # 심박 열은 가속도 도메인에만 있다. PSG 에는 없으므로 마스킹 집계를 건너뛴다.
+    hr_idx = HR_SCALAR_IDX if n_scalars == N_SCALARS else ()
+    hr_flag = HR_AVAILABLE_IDX if n_scalars == N_SCALARS else None
     x_files = []
-    for directory in directories:
-        x_files.extend(sorted(directory.glob(glob_pattern)))
-
+    for d in directories:
+        if d.exists():
+            x_files.extend(sorted(d.glob("X_*.npy")))
     if not x_files:
-        print(f"경고: {[str(d) for d in directories]}에 분석할 파일이 없습니다.")
+        print(f"경고: {[str(d) for d in directories]} 에 X_*.npy 가 없습니다.")
         return None
 
-    n_total = 0
-    mean = np.zeros(n_channels, dtype=np.float64)
-    M2 = np.zeros(n_channels, dtype=np.float64)
-    skipped = []
-
-    for f in x_files:
-        X = np.load(f, mmap_mode="r")
-        if X.shape[-1] != n_channels:
-            skipped.append((f.name, X.shape[-1]))
-            continue
-        flat = np.asarray(X).reshape(-1, n_channels).astype(np.float64)
-        del X
-        n_b = flat.shape[0]
+    def welford(n_total, mean, m2, batch):
+        # Welford 온라인 병합 — 전체를 메모리에 올리지 않고 평균/분산을 누적한다
+        # (bidsleep 만으로도 float32 4GB 라 한 번에 못 올린다).
+        n_b = batch.shape[0]
         if n_b == 0:
-            continue
-        mean_b = flat.mean(axis=0)
-        M2_b = flat.var(axis=0) * n_b
+            return n_total, mean, m2
+        mean_b, m2_b = batch.mean(axis=0), batch.var(axis=0) * n_b
         n_new = n_total + n_b
         delta = mean_b - mean
         mean = mean + delta * (n_b / n_new)
-        M2 = M2 + M2_b + delta ** 2 * (n_total * n_b / n_new)
-        n_total = n_new
-        del flat
+        m2 = m2 + m2_b + delta ** 2 * (n_total * n_b / n_new)
+        return n_new, mean, m2
 
-    if skipped:
-        print(f"⚠️ 채널 수가 {n_channels}가 아니어서 제외한 파일 {len(skipped)}개: {skipped[:5]}")
-    if n_total == 0:
-        raise ValueError(f"{[str(d) for d in directories]}: 통계 계산할 샘플 없음")
+    nx, x_mean, x_m2 = 0, np.zeros(RAW_CHANNELS), np.zeros(RAW_CHANNELS)
+    ns, s_mean, s_m2 = 0, np.zeros(n_scalars), np.zeros(n_scalars)
+    # 심박 열은 **가용 에포크만** 따로 누적한다. 결측을 0 으로 채운 채 전체 평균을 내면
+    # bidsleep(심박 0%)이 섞이는 순간 평균이 0 쪽으로 끌려가고, 정작 심박이 있는
+    # sleep_accel 에포크가 전부 양의 큰 z 값이 되어 버린다.
+    n_hr, hr_mean, hr_m2 = 0, np.zeros(max(len(hr_idx), 1)), np.zeros(max(len(hr_idx), 1))
+    hr_vals = []
+    used = 0
 
-    std = np.sqrt(M2 / n_total).astype(np.float32)
-    std = np.where(std < 1e-6, 1.0, std)
-    stats = {"mean": mean.astype(np.float32), "std": std, "channel_names": channel_names}
+    for xf in x_files:
+        sf = xf.with_name(xf.name.replace("X_", "S_", 1))
+        if not sf.exists():
+            print(f"  ⚠️ 스칼라 파일 없음, 제외: {xf.name}")
+            continue
+        X = np.load(xf, mmap_mode="r")
+        # 구버전 채널 수의 파일이 섞이면 조용히 틀린 통계가 나온다 — 건너뛴다.
+        if X.shape[-1] != RAW_CHANNELS:
+            print(f"  ⚠️ 채널 {X.shape[-1]}개(기대 {RAW_CHANNELS}), 제외: {xf.name}")
+            continue
+        Xa = canonicalize_orientation(np.asarray(X)) if canonicalize else np.asarray(X)
+        nx, x_mean, x_m2 = welford(nx, x_mean, x_m2, Xa.reshape(-1, RAW_CHANNELS).astype(np.float64))
+        S = np.load(sf).astype(np.float64)
+        # X 와 같은 이유로 열 수도 검사한다 — 구버전 12열 S 가 섞이면 통계가 조용히 틀린다.
+        if S.shape[-1] != n_scalars:
+            hint = ("hr_scalars" if n_scalars == N_SCALARS else "psg_scalars")
+            print(f"  ⚠️ 스칼라 {S.shape[-1]}개(기대 {n_scalars}), 제외: {sf.name}"
+                  f"  → `make_dataset.py migrate --source {hint}` 를 먼저 돌리세요")
+            continue
+        ns, s_mean, s_m2 = welford(ns, s_mean, s_m2, S)
+        if hr_flag is not None:
+            avail = S[:, hr_flag] > 0.5
+            if avail.any():
+                n_hr, hr_mean, hr_m2 = welford(
+                    n_hr, hr_mean, hr_m2, S[np.ix_(avail, list(hr_idx))])
+        hf = xf.with_name(xf.name.replace("X_", "h_", 1))
+        if hf.exists():
+            h = np.load(hf).astype(np.float64)
+            hr_vals.append(h[np.isfinite(h)])
+        used += 1
+        del X, Xa, S
+
+    if nx == 0:
+        raise ValueError("통계를 계산할 원시 샘플이 없습니다.")
+    # ⚠️ `ns`(스칼라 에포크)를 따로 검사한다. 예전에는 `nx`(원시 샘플)만 봤는데,
+    # 스칼라 폭이 전부 어긋나 한 파일도 통과하지 못하면 ns=0 이 되어
+    # `sqrt(s_m2 / 0)` → **NaN 통계가 "성공"으로 저장**됐다(실측: bidsleep 18열 S 를
+    # 19열 기대로 돌렸을 때 s_std 에 NaN 13개). 그 통계로 학습하면 입력이 전부 NaN 이다.
+    if ns == 0:
+        raise ValueError(
+            f"스칼라 통계를 계산할 에포크가 없습니다 — 모든 S_*.npy 의 열 수가 "
+            f"기대({n_scalars})와 다릅니다. 위 '스칼라 N개(기대 M개), 제외' 경고를 "
+            f"확인하고 해당 소스를 다시 빌드하세요.")
+
+    # m2(제곱합)를 표본 수로 나눠 분산 → 표준편차.
+    x_std = np.sqrt(x_m2 / nx)
+    s_std = np.sqrt(s_m2 / ns)
+
+    # 심박 열을 가용 에포크 통계로 덮어쓴다. 심박이 있는 에포크가 하나도 없으면
+    # 평균 0 / 표준편차 1 로 둬서 정규화가 항등이 되게 한다(열이 통째로 0 이므로 무해).
+    for k, idx in enumerate(hr_idx):
+        if n_hr > 1:
+            s_mean[idx] = hr_mean[k]
+            s_std[idx] = np.sqrt(hr_m2[k] / n_hr)
+        else:
+            s_mean[idx], s_std[idx] = 0.0, 1.0
+    # ⚠️ 가용 플래그는 **정규화하지 않는다**. 0/1 그대로 모델에 들어가야
+    # "심박이 없다"는 신호가 보존된다. 정규화하면 결측이 음수 상수가 되어
+    # 다른 특징과 구분이 흐려진다.
+    if hr_flag is not None:
+        s_mean[hr_flag], s_std[hr_flag] = 0.0, 1.0
+        print(f"  심박 가용 에포크 {n_hr:,} / 전체 {ns:,} = {n_hr / max(ns, 1):.1%}"
+              f"  (hr_dbpm {s_mean[hr_idx[0]]:.2f}±{s_std[hr_idx[0]]:.2f},"
+              f" hr_var5 {s_mean[hr_idx[1]]:.2f}±{s_std[hr_idx[1]]:.2f})")
+    hr = np.concatenate(hr_vals) if hr_vals else np.array([])
+    stats = {
+        "x_mean": x_mean.astype(np.float32),
+        # std 가 0 에 가까우면 정규화에서 0 으로 나눈다 — 1.0 으로 바꿔 막는다.
+        "x_std": np.where(x_std < 1e-6, 1.0, x_std).astype(np.float32),
+        "s_mean": s_mean.astype(np.float32),
+        "s_std": np.where(s_std < 1e-6, 1.0, s_std).astype(np.float32),
+        "hr_mean": np.float32(hr.mean() if len(hr) else 70.0),
+        "hr_std": np.float32(hr.std() if len(hr) else 10.0),
+        "raw_channel_names": RAW_CHANNEL_NAMES,
+        "scalar_names": scalar_names,
+        "canonicalized": bool(canonicalize),
+    }
+    save_path = save_path or norm_stats_path("bidsleep")
     save_path.parent.mkdir(parents=True, exist_ok=True)
     np.save(save_path, stats)
-    print(f"성공: {save_path} 저장됨 (n={n_total:,} samples, files={len(x_files) - len(skipped)})")
+    print(f"성공: {save_path}")
+    print(f"  파일 {used}개 / 원시 샘플 {nx:,} / 에포크 {ns:,} / 심박 유효 {len(hr):,}")
+    print(f"  자세 보정(canonicalize) = {canonicalize}")
+    print(f"  심박 평균 {stats['hr_mean']:.1f} ± {stats['hr_std']:.1f} BPM")
     return stats
 
 
-def compute_audio_domain_stats(directories, n_mels=N_MELS, save_path=AUDIO_NORM_PATH):
-    """오디오 도메인(멜 빈별) 정규화 통계. A_*.npy(원시 오디오 샘플, (n_epochs, AUDIO_EPOCH_SAMPLES))를
-    멜스펙토그램으로 변환한 뒤 멜 빈별 mean/std를 계산합니다.
+# 정규화 통계의 스칼라 폭이 실제 S 배열과 같은지 검사한다. 다르면 **즉시 멈춘다**.
+def check_scalar_stats_width(stats, n_cols, hint=""):
+    """왜 조용히 패딩하면 안 되는가(실측):
 
-    💡 APSAA/AI-Hub(비지도, 라벨 없음)의 오디오로부터 오디오 인코더 입력 정규화 기준을
-    만듭니다 — 이 계산 자체는 라벨이 전혀 필요 없으므로(PSG-Audio가 빠져도 그대로 동작).
-    accel과 마찬가지로, 온디바이스(Kotlin)도 같은 통계를 상수로 가져야 학습/서빙이 일치합니다
-    (Phase 8 — 아직 Kotlin 쪽 AUDIO_MEL_MEAN/STD 상수는 없으므로 지금은 .npy 저장까지만 합니다).
+    스칼라를 18→19열로 늘린 뒤 디스크의 norm_stats 는 18열로 남아 있었다.
+    train/postprocess 양쪽에 mean 0 / std 1 패딩이 들어 있어 학습·평가가 그대로
+    돌았고, 같은 불일치가 `load_weights` 에서는 스칼라 투영층(td_scalar)을 통째로
+    건너뛰게 만들었다 — 즉 **사전학습 표현 없이** 학습한 결과를 성능으로 보고했다.
+    패딩은 결함을 감추는 코드였으므로 지웠다. 폭이 다르면 통계를 다시 만들어야 한다.
     """
-    a_files = []
-    for directory in directories:
-        if directory.exists():
-            a_files.extend(sorted(directory.glob("A_*.npy")))
-    if not a_files:
-        print(f"경고: {[str(d) for d in directories]}에 오디오(A_*.npy) 파일이 없습니다.")
-        return None
-
-    mel_fb = build_mel_filterbank(AUDIO_SAMPLE_RATE, AUDIO_N_FFT, n_mels)
-    n_total = 0
-    mean = np.zeros(n_mels, dtype=np.float64)
-    M2 = np.zeros(n_mels, dtype=np.float64)
-
-    for f in a_files:
-        A = np.load(f, mmap_mode="r")
-        for i in range(len(A)):
-            mel = audio_epoch_to_melspec(np.asarray(A[i]), mel_fb=mel_fb).astype(np.float64)
-            n_b = mel.shape[0]
-            if n_b == 0:
-                continue
-            mean_b = mel.mean(axis=0)
-            M2_b = mel.var(axis=0) * n_b
-            n_new = n_total + n_b
-            delta = mean_b - mean
-            mean = mean + delta * (n_b / n_new)
-            M2 = M2 + M2_b + delta ** 2 * (n_total * n_b / n_new)
-            n_total = n_new
-
-    if n_total == 0:
-        raise ValueError("오디오 통계 계산할 샘플 없음")
-    std = np.sqrt(M2 / n_total).astype(np.float32)
-    std = np.where(std < 1e-6, 1.0, std)
-    stats = {"mean": mean.astype(np.float32), "std": std, "n_mels": n_mels}
-    save_path.parent.mkdir(parents=True, exist_ok=True)
-    np.save(save_path, stats)
-    print(f"성공: {save_path} 저장됨 (멜 프레임 n={n_total:,}, 파일={len(a_files)})")
-    return stats
+    n_stats = len(np.asarray(stats["s_mean"]))
+    if n_stats == n_cols:
+        return
+    where = f" ({hint})" if hint else ""
+    raise SystemExit(
+        f"정규화 통계의 스칼라 폭이 데이터와 다릅니다{where}: "
+        f"통계 {n_stats}열 != 데이터 {n_cols}열" + chr(10) +
+        "해결 — 해당 소스의 통계를 다시 만드세요:" + chr(10) +
+        "  python preprocess.py stats --domain accel "
+        "--sources sleep_accel,bidsleep,wisdm" + chr(10) +
+        "  python preprocess.py stats --domain psg --sources sleep_edf")
 
 
+# ============================================================
+# 5. 디코딩 파리티 fixture 상수
+# ============================================================
+# ⚠️ 아래 네 값은 Kotlin `SleepStageTransitions` 의 기본값과 **같아야** 한다.
+# fixture 가 이 값들을 함께 내보내고 테스트가 그걸로 디코더를 구성하므로,
+# 한쪽이 바뀌면 테스트가 바로 깨진다(그게 의도다).
+DECODE_FIXTURE_TRANSITION = np.array([
+    [0.700000, 0.280000, 0.010000, 0.010000],   # Wake  ->
+    [0.050000, 0.800000, 0.080000, 0.070000],   # Light ->
+    [0.010101, 0.151515, 0.838384, 0.000000],   # Deep  -> (Deep->REM 금지)
+    [0.050505, 0.202020, 0.000000, 0.747475],   # REM   -> (REM->Deep 금지)
+], dtype=np.float64)
+
+# 8버킷(1시간 단위) × 4클래스 배수. 초반부는 Deep 이 흔하고 REM 이 거의 없다.
+# ⚠️ Kotlin `SleepStageTransitions.DEFAULT_TIME_PRIOR` 와 **같은 값**이어야 한다 —
+# fixture 가 실제로 배포되는 상수를 검사하게 하려는 것이다. 한쪽만 바꾸면 테스트가
+# 엉뚱한 값으로 통과해 버린다(배포 표를 손으로 적은 폴백에서 실측값으로 바꿀 때 겪었다).
+DECODE_FIXTURE_TIME_PRIOR = np.array([
+    [3.847340, 0.480492, 1.990591, 0.050492],
+    [0.776238, 0.841062, 1.989324, 0.705225],
+    [0.559359, 0.844297, 1.595750, 1.041362],
+    [0.390027, 1.223391, 0.724736, 1.064466],
+    [0.311996, 1.288540, 0.295384, 1.268783],
+    [0.382786, 1.220747, 0.174040, 1.427468],
+    [0.615940, 1.107699, 0.111826, 1.555356],
+    [0.719037, 1.170280, 0.069628, 1.440956],
+], dtype=np.float64)
+
+DECODE_FIXTURE_STRENGTH = 0.5
+# 바이어스를 **0 이 아닌 값**으로 둔다 — 전부 0 이면 그 단계를 건너뛰어 검사가 안 된다.
+DECODE_FIXTURE_CLASS_BIAS = np.array([0.0, 0.0, 0.25, 0.60], dtype=np.float64)
+DECODE_FIXTURE_TEMPERATURE = 1.0
+# fixture 는 Viterbi **켠** 경로를 대조한다. 배포 기본값(USE_VITERBI)은 측정에 따라
+# 바뀌지만(현재 false), fixture 가 그 값을 따라가면 Viterbi 구현이 깨져도
+# 테스트가 조용히 통과한다. 그래서 fixture 는 켠 쪽으로 고정하고, Kotlin 테스트는
+# 이 상수를 디코더 생성자에 **명시적으로** 넘긴다.
+DECODE_FIXTURE_USE_VITERBI = True
+
+
+# ============================================================
+# 4. Kotlin parity
+# ============================================================
+# float 배열을 Kotlin floatArrayOf 리터럴로 포맷한다.
+def to_kotlin_array(name, values):
+    # Kotlin 은 float 리터럴에 f 접미사가 필요하다. 소수 6자리면 parity 허용치(1e-5)에 충분하다.
+    body = ", ".join(f"{v:.6f}f" for v in np.asarray(values).ravel())
+    return f"actual val {name} = floatArrayOf({body})"
+
+
+# SleepStageClassifier.kt 에서 `val <name> = floatArrayOf(...)` 값을 읽는다.
 def parse_kotlin_array(source, name):
-    """SleepStageClassifier.kt에서 `actual val <name> = floatArrayOf(...)` 값을 읽습니다."""
-    m = re.search(rf"val\s+{re.escape(name)}\s*=\s*floatArrayOf\(([^)]*)\)", source)
+    # Kotlin 을 파싱하지 않고 상수 선언만 정규식으로 긁는다 — 값 비교에는 이걸로 충분하다.
+    #
+    # ⚠️ 줄 주석을 **먼저 지운다**. 리터럴 안에 설명 주석을 달 수 있는데, 그 주석에
+    # 괄호가 하나라도 들어 있으면 아래 `[^)]*` 가 거기서 끊겨 값이 잘린다(실제로
+    # "(mean 0 / std 1)" 때문에 터졌다). 주석을 지우면 그 두 가지가 한 번에 사라진다.
+    cleaned = re.sub(r"//[^\n]*", "", source)
+    m = re.search(rf"val\s+{re.escape(name)}\s*=\s*floatArrayOf\(([^)]*)\)", cleaned)
     if not m:
         return None
+    # Kotlin float 리터럴의 f 접미사를 떼고 숫자로 바꾼다.
     return np.array([float(v.strip().rstrip("fF")) for v in m.group(1).split(",") if v.strip()],
                      dtype=np.float32)
 
 
+# 앱의 정규화 상수가 방금 계산한 통계와 같은지 검사하고, 다르면 붙여넣을 리터럴을 출력한다.
 def check_kotlin_parity(stats):
-    """앱의 ACCEL_CHANNEL_MEAN/STD 상수가 방금 계산한 통계와 같은지 검사합니다.
-
-    AUDIO_MEL_MEAN/STD는 아직 Kotlin 쪽에 상수가 없으므로(Phase 8, 온디바이스 오디오 추론은
-    향후 작업) 이 함수는 accel 상수만 검사합니다 — 오디오 통계 자체는
-    compute_audio_domain_stats()가 .npy로 저장해 두므로, 그 상수가 추가되면 이 함수를
-    AUDIO_MEL_MEAN/STD 검사로 확장하면 됩니다.
-    """
+    expected = {
+        "RAW_CHANNEL_MEAN": stats["x_mean"], "RAW_CHANNEL_STD": stats["x_std"],
+        "SCALAR_MEAN": stats["s_mean"], "SCALAR_STD": stats["s_std"],
+    }
+    # 앱 상수는 손으로 유지하는 값이라 드리프트가 생긴다. 파일을 직접 읽어 대조한다.
     if not CLASSIFIER_KT.exists():
         print(f"\n⚠️ Kotlin 파일을 찾지 못해 비교를 건너뜁니다: {CLASSIFIER_KT}")
-        return False
-
-    source = CLASSIFIER_KT.read_text(encoding="utf-8")
-    ok = True
-    for name, expected in (("ACCEL_CHANNEL_MEAN", stats["mean"]), ("ACCEL_CHANNEL_STD", stats["std"])):
-        actual = parse_kotlin_array(source, name)
-        if actual is None:
-            print(f"\n❌ {name}을(를) {CLASSIFIER_KT.name}에서 찾지 못했습니다.")
-            ok = False
-        elif len(actual) != len(expected):
-            print(f"\n❌ {name} 길이 불일치: 앱 {len(actual)}개 != 계산값 {len(expected)}개")
-            ok = False
-        elif not np.allclose(actual, expected, atol=1e-6):
-            worst = int(np.argmax(np.abs(actual - expected)))
-            print(f"\n❌ {name} 값 불일치. 가장 큰 차이: 채널 {worst} "
-                  f"({ACCEL_CHANNEL_NAMES[worst] if worst < len(ACCEL_CHANNEL_NAMES) else '?'}) "
-                  f"앱 {actual[worst]:.6f} != 계산값 {expected[worst]:.6f}")
-            ok = False
-        else:
-            print(f"✅ {name}: 앱 상수가 계산값과 일치")
+        ok = False
+    else:
+        source = CLASSIFIER_KT.read_text(encoding="utf-8")
+        ok = True
+        for name, exp in expected.items():
+            actual = parse_kotlin_array(source, name)
+            if actual is None:
+                print(f"❌ {name} 을(를) {CLASSIFIER_KT.name} 에서 찾지 못했습니다.")
+                ok = False
+            elif len(actual) != len(exp):
+                print(f"❌ {name} 길이 불일치: 앱 {len(actual)} != 계산값 {len(exp)}")
+                ok = False
+            elif not np.allclose(actual, exp, atol=1e-6):
+                worst = int(np.argmax(np.abs(actual - exp)))
+                print(f"❌ {name} 값 불일치. 최대 차이 인덱스 {worst}: "
+                      f"앱 {actual[worst]:.6f} != 계산값 {exp[worst]:.6f}")
+                ok = False
+            else:
+                print(f"✅ {name}: 앱 상수가 계산값과 일치")
 
     if not ok:
-        print(f"\n→ {CLASSIFIER_KT.name}의 두 줄을 아래로 교체하세요:\n")
-        print("        " + to_kotlin_array("ACCEL_CHANNEL_MEAN", stats["mean"]))
-        print("        " + to_kotlin_array("ACCEL_CHANNEL_STD", stats["std"]))
+        print(f"\n→ {CLASSIFIER_KT.name} 의 상수를 아래로 교체하세요:\n")
+        for name, exp in expected.items():
+            print("        " + to_kotlin_array(name, exp))
     return ok
 
 
-def run_build_bands(force=False):
-    """각 피험자의 X_*.npy 에서 epoch 별 대역 파워를 미리 계산해 `B_<sid>.npy` 로 저장한다.
+# 합성 에포크로 Kotlin 테스트용 parity fixture 를 생성한다(양쪽 특징 계산식 대조용).
+# 기기 디코더(Kotlin)와 파이썬 디코딩 체인이 같은 경로를 내는지 대조할 fixture 를 만든다.
+#
+# 왜 필요한가: 두 구현은 **서로 다른 파일·다른 언어**라 조용히 갈라진다. 실제로
+# `SleepHypnogramDecoder` 에는 클래스 바이어스·시간 prior·다수결 롤백이 통째로 빠져
+# 있었고(= 시간 prior 0 설정, 실측상 최악), 그걸 잡아낼 장치가 없었다.
+#
+# fixture 는 **디코더를 구성하는 상수까지 전부** 싣는다. 테스트가 그 값으로 디코더를
+# 만들기 때문에, 한쪽 기본값만 바뀌어도 대조가 무의미해지는 일이 없다.
+def build_decode_fixture(n_epochs=48, seed=20260102):
+    # 순환 임포트를 피하려고 함수 안에서 가져온다(postprocess 가 preprocess 를 임포트한다).
+    from postprocess import decode_full
 
-    왜 미리 계산하나: 학습 제네레이터는 이미 이 파이프라인의 병목이다(BATCH_SIZE 32→64 에서
-    8배 느려진 원인). 윈도마다 60 epoch × FFT 를 돌리면 학습이 사실상 멈춘다. 대역 파워는
-    epoch 당 스칼라 3개뿐이라 한 번 계산해 두면 파일도 아주 작다(피험자당 수십 KB).
-
-    원본 X_*.npy 를 다시 만들 필요가 없다 — 이미 50Hz 원시 가속도가 그 안에 들어 있다.
-    """
-    targets = [BID_SUBJECTS, SA_SUBJECTS]
-    total, skipped = 0, 0
-    for directory in targets:
-        if not directory.exists():
-            print(f"건너뜀: {directory} 없음")
-            continue
-        for x_path in sorted(directory.glob("X_*.npy")):
-            out_path = directory / f"B_{x_path.stem[2:]}.npy"
-            if out_path.exists() and not force:
-                skipped += 1
-                continue
-            X = np.load(x_path, mmap_mode="r")
-            bands = np.empty((len(X), len(BAND_EDGES_HZ)), dtype=np.float32)
-            for i in range(len(X)):
-                bands[i] = epoch_band_powers(np.asarray(X[i][:, 0:3]))
-            np.save(out_path, bands)
-            total += 1
-            print(f"  {out_path.name}: {bands.shape} "
-                  f"(평균 {np.array2string(bands.mean(axis=0), precision=4)})")
-            del X
-    print(f"\n대역 파워 생성 완료: 새로 만든 파일 {total}개 / 이미 있어 건너뜀 {skipped}개"
-          f"{' (--force 로 재생성)' if skipped else ''}")
-
-
-def run_compute_stats(domain="accel"):
-    """정규화 통계를 계산한다.
-
-    domain:
-      accel — BIDSleep+Sleep-Accel (앱이 실제로 쓰는 유일한 도메인). 기본값.
-      edf   — Sleep-EDF (연구/사전학습용). **27GB를 전부 float64로 읽으므로 몇십 분 걸린다.**
-      audio — APSAA/AI-Hub 멜 통계.
-      all   — 전부.
-
-    예전에는 인자 없이 항상 edf부터 돌려서, accel 통계 하나 뽑는 데도 27GB를 먼저 읽어야 했다.
-    """
-    print(f"채널 수 {N_CHANNELS} / Accel 채널: {ACCEL_CHANNEL_NAMES}  (domain={domain})")
-    want = {"accel", "edf", "audio"} if domain == "all" else {domain}
-
-    if "edf" in want:
-        compute_domain_stats_multi([EDF_SUBJECTS], N_CHANNELS, PSG_CHANNEL_NAMES, EDF_NORM_PATH)
-
-    accel_stats = None
-    if "accel" in want:
-        accel_stats = compute_domain_stats_multi(
-            [BID_SUBJECTS, SA_SUBJECTS], N_CHANNELS, ACCEL_CHANNEL_NAMES, ACCEL_NORM_PATH
-        )
-
-    if "audio" in want:
-        if APSAA_SUBJECTS.exists() or AIHUB_SUBJECTS.exists():
-            compute_audio_domain_stats([APSAA_SUBJECTS, AIHUB_SUBJECTS])
-        else:
-            print(f"\n건너뜀: {APSAA_SUBJECTS} / {AIHUB_SUBJECTS} 모두 없음 (오디오 전처리 미완료)")
-
-    if "edf" in want:
-        edf_stats = np.load(EDF_NORM_PATH, allow_pickle=True).item() if EDF_NORM_PATH.exists() else None
-        if edf_stats is not None:
-            print("\n// Sleep-EDF Expanded (연구용 — 앱 미사용)")
-            print(to_kotlin_array("EDF_CHANNEL_MEAN", edf_stats["mean"]))
-            print(to_kotlin_array("EDF_CHANNEL_STD", edf_stats["std"]))
-        else:
-            print(f"\n건너뜀: {EDF_NORM_PATH} 없음")
-
-    if accel_stats is None:
-        if "accel" in want:
-            print("\n건너뜀: Accel 통계를 계산할 .npy가 없습니다 — build_dataset_hybrid.py를 먼저 실행하세요.")
-        return
-
-    print("\n// Accel Domain (BIDSleep + Sleep-Accel 통합 — 학습과 앱이 공유하는 유일한 기준)")
-    print(to_kotlin_array("ACCEL_CHANNEL_MEAN", accel_stats["mean"]))
-    print(to_kotlin_array("ACCEL_CHANNEL_STD", accel_stats["std"]))
-
-    print("\n=== 앱 상수 일치 검사 ===")
-    check_kotlin_parity(accel_stats)
-
-
-# ============================================================
-# 7. Kotlin parity fixture 생성 (옛 export_parity_fixture.py, 멜 fixture 추가)
-# ============================================================
-def make_raw_epochs(n_epochs=6, samples_per_epoch=16, seed=12345):
-    """재현 가능한 합성 가속도 입력. 에포크마다 활동량 수준을 바꿔 추세/변동성이 0이 아니게 만듭니다."""
     rng = np.random.default_rng(seed)
-    epochs = []
-    for e in range(n_epochs):
-        amp = 0.02 + 0.1 * e
-        base = np.array([0.03, -0.05, -0.98], dtype=np.float64)
-        noise = rng.normal(0.0, amp, size=(samples_per_epoch, 3))
-        epochs.append((base + noise).astype(np.float32))
-    return epochs
+    # 그럴듯한 하룻밤을 만든다 — 입면 Wake, 전반부 Deep 우세, 후반부 REM 우세.
+    # 디코딩 체인의 모든 단계(짧은 구간 흡수·REM 잠복·다수결)가 실제로 발동하도록
+    # 1에포크짜리 잡음 구간을 일부러 섞는다.
+    # ⚠️ **밤 초반에 REM 블록을 일부러 넣는다.** 시간 prior 는 0~1h 의 REM 배수가
+    # 0.05(20배 억제)라 그 구간의 REM 을 눌러야 한다 — 그래야 fixture 가 "prior 가
+    # 실제로 결정을 바꾸는가"를 검사할 수 있다. 초반 REM 이 없으면 prior 가 방출확률과
+    # 같은 방향이라 켜나 끄나 결과가 같아지고, 망가진 prior 를 영영 못 잡는다(실측으로 겪었다).
+    truth = ([0] * 3 + [3] * 4 + [1] * 3 + [2] * 7 + [1] * 3 + [3] * 2 + [1] * 5
+             + [2] * 5 + [1] * 4 + [3] * 6 + [1] * 3 + [0] * 3)
+    truth = (truth * ((n_epochs // len(truth)) + 1))[:n_epochs]
+    probs = np.full((n_epochs, N_CLASSES), 0.12, dtype=np.float64)
+    for i, c in enumerate(truth):
+        probs[i, c] += 0.42
+    # 확신을 일부러 약하게 둔다. 확률이 또렷하면 어떤 체인을 쓰든 같은 답이 나와
+    # 파리티 검사가 아무것도 걸러내지 못한다.
+    probs += rng.normal(0.0, 0.11, probs.shape)
+    probs = np.clip(probs, 1e-4, None)
+    probs /= probs.sum(axis=1, keepdims=True)
+
+    # 밤 경과시간 비율(0~1). 8시간 기준이라 48 에포크(24분)면 아주 앞부분만 쓰게 되므로,
+    # 버킷 8개를 모두 밟도록 밤 전체에 고르게 퍼뜨린다.
+    time_features = np.linspace(0.0, 0.99, n_epochs, dtype=np.float64)
+
+    decoded, _ = decode_full(
+        probs, DECODE_FIXTURE_TRANSITION,
+        use_night_prior=True, use_majority=True,
+        decode_temperature=DECODE_FIXTURE_TEMPERATURE,
+        use_viterbi=DECODE_FIXTURE_USE_VITERBI,
+        time_features=time_features,
+        time_prior=DECODE_FIXTURE_TIME_PRIOR,
+        time_prior_strength=DECODE_FIXTURE_STRENGTH,
+        class_bias=DECODE_FIXTURE_CLASS_BIAS,
+    )
+    return probs, time_features, np.asarray(decoded, dtype=np.int32)
 
 
-def make_raw_audio_epoch(n_samples=800, freq_hz=200.0, sample_rate=AUDIO_SAMPLE_RATE, seed=777):
-    """재현 가능한 합성 오디오(사인파 + 약한 노이즈). 멜스펙토그램 parity fixture용 — 실제
-    audio_epoch_to_melspec()을 그대로 돌려 기댓값을 만들므로, 실제 길이(30초 전체)가 아니라
-    프레임 1~2개만 나오는 짧은 길이로 충분합니다(Kotlin 테스트가 빨라집니다).
-    """
-    rng = np.random.default_rng(seed)
-    t = np.arange(n_samples, dtype=np.float64) / sample_rate
-    tone = 0.5 * np.sin(2.0 * np.pi * freq_hz * t)
-    noise = rng.normal(0.0, 0.01, size=n_samples)
-    return (tone + noise).astype(np.float32)
-
-
-def _fmt(v):
-    return f"{float(v):.9f}f"
-
-
-def run_export_parity_fixture():
+# Kotlin 테스트용 fixture 를 생성한다 — 에포크 특징과 디코딩 경로를 양쪽에서 대조하기 위한 것.
+# 두 묶음을 싣는다: (1) 합성 가속도 신호에서 뽑은 원시 head + 스칼라 18개,
+# (2) 48 에포크 확률열과 파이썬 `decode_full` 이 낸 기대 경로 + 그걸 만든 상수 전부.
+# 상수까지 싣는 이유: 테스트가 기본값으로 디코더를 만들면 한쪽 기본값이 바뀌었을 때
+# 무엇이 틀렸는지 알 수 없다.
+def export_parity_fixture(n_epochs=4):
     from collections import deque
 
-    raw_epochs = make_raw_epochs()
-    recent = deque(maxlen=LOOKBACK_EPOCHS)
+    rng = np.random.default_rng(20260101)
+    raw_epochs, scalars = [], []
+    recent_means = deque(maxlen=LOOKBACK_5MIN)
+    t = np.linspace(0, EPOCH_SEC, WINDOW, endpoint=False)
+    for e in range(n_epochs):
+        # 재현 가능한 합성 신호: 저주파 호흡 + BCG 대역 + 잡음 + 축별 중력 오프셋.
+        base = 0.02 * np.sin(2 * np.pi * 0.25 * t) + 0.01 * np.sin(2 * np.pi * 9.0 * t)
+        x = (base + 0.1 + 0.002 * rng.standard_normal(WINDOW)).astype(np.float32)
+        y = (base * 0.5 - 0.2 + 0.002 * rng.standard_normal(WINDOW)).astype(np.float32)
+        z = (base * 0.3 - 0.95 + 0.002 * rng.standard_normal(WINDOW)).astype(np.float32)
+        raw = np.column_stack([x, y, z, compute_tilt(x, y, z)]).astype(np.float32)
+        act_mean = float(activity_magnitude(x, y, z).mean())
+        raw_epochs.append(raw)
+        scalars.append(build_epoch_scalars(raw, recent_means, act_mean, e * EPOCH_SEC))
+        recent_means.append(act_mean)
 
-    raw_lines, expected_lines, scalar_lines = [], [], []
-    for e, samples in enumerate(raw_epochs):
-        x, y, z = samples[:, 0], samples[:, 1], samples[:, 2]
-        activity_mean = float(activity_magnitude(x, y, z).mean())
-        trend, variability = compute_causal_trend_variability(recent, activity_mean)
-        recent.append(activity_mean)
-        tf_val = causal_time_feature(e * EPOCH_SEC)
+    newline_join = ",\n".join
 
-        channels = build_epoch_channels(x, y, z, variability, trend, tf_val)
-        assert channels.shape == (len(samples), N_CHANNELS), channels.shape
-
-        raw_lines.append(
-            "        listOf(\n"
-            + "".join(
-                f"            floatArrayOf({_fmt(sx)}, {_fmt(sy)}, {_fmt(sz)}),\n"
-                for sx, sy, sz in samples
-            )
-            + "        ),"
-        )
-        expected_lines.append(
-            "        listOf(\n"
-            + "".join(
-                "            floatArrayOf(" + ", ".join(_fmt(v) for v in row) + "),\n"
-                for row in channels
-            )
-            + "        ),"
-        )
-        scalar_lines.append(
-            f"        EpochScalars({_fmt(activity_mean)}, {_fmt(variability)}, "
-            f"{_fmt(trend)}, {_fmt(tf_val)}),"
+    def kt_rows(arr, indent="        "):
+        # 2차원 배열을 Kotlin floatArrayOf 행들로 편다.
+        return newline_join(
+            f"{indent}floatArrayOf({', '.join(f'{v:.8f}f' for v in row)})" for row in arr
         )
 
-    # 멜스펙토그램 fixture: 짧은 합성 오디오 1개에 대한 (n_frames, n_mels) 기댓값.
-    audio_samples = make_raw_audio_epoch()
-    mel = audio_epoch_to_melspec(audio_samples)
-    mel_sample_lines = ", ".join(_fmt(v) for v in audio_samples)
-    mel_frame_lines = "\n".join(
-        "        floatArrayOf(" + ", ".join(_fmt(v) for v in frame) + "),"
-        for frame in mel
+    # 원시 에포크는 1500×4 라 그대로 싣기엔 너무 크다 → 앞 16샘플만 fixture 로 쓴다.
+    head = np.array([r[:16] for r in raw_epochs], dtype=np.float32)
+    names_literal = ", ".join(f'"{n}"' for n in SCALAR_NAMES)
+    raw_literal = newline_join(
+        "        arrayOf(\n" + kt_rows(ep, "            ") + "\n        )" for ep in head
     )
+    scalars_literal = kt_rows(np.array(scalars))
 
+    # 디코딩 파리티 — 확률·시간·기대 경로와 **그걸 만든 상수들**을 함께 싣는다.
+    dec_probs_arr, dec_tf_arr, dec_expected_arr = build_decode_fixture()
+    dec_probs = kt_rows(dec_probs_arr)
+    dec_transition = kt_rows(DECODE_FIXTURE_TRANSITION)
+    dec_prior = kt_rows(DECODE_FIXTURE_TIME_PRIOR)
+    dec_bias = ', '.join(f'{v:.8f}f' for v in DECODE_FIXTURE_CLASS_BIAS)
+    dec_strength = f'{DECODE_FIXTURE_STRENGTH:.8f}'
+    dec_temp = f'{DECODE_FIXTURE_TEMPERATURE:.8f}'
+    dec_use_viterbi = 'true' if DECODE_FIXTURE_USE_VITERBI else 'false'
+    dec_tf = '        ' + ', '.join(f'{v:.8f}f' for v in dec_tf_arr)
+    dec_expected = ', '.join(str(int(v)) for v in dec_expected_arr)
     body = f'''package com.soundsleeper.app.util
 
 /**
- * 자동 생성 파일 — 직접 수정하지 마세요.
+ * `ml/script/preprocess.py export-fixture` 가 생성한 파일 — 직접 수정하지 마세요.
  *
- * `ml/script/preprocess.py`(run_export_parity_fixture)가 학습 쪽 전처리를 실행해 만든
- * 기댓값입니다. 채널 순서: {", ".join(ACCEL_CHANNEL_NAMES)}
- *
- * 멜스펙토그램 fixture는 신규입니다(오디오 인코더 입력). Kotlin 쪽 멜 계산이 아직 구현되지
- * 않았다면(Phase 8), rawAudioSamples -> expectedMelFrames 매핑만 기록해 두고 추후 구현 시
- * 바로 비교할 수 있게 합니다.
+ * Python 과 Kotlin 의 에포크 특징 계산식이 같은지 대조하는 fixture 입니다.
+ * RAW_HEAD: 에포크별 원시 채널 앞 16샘플 (x, y, z, tilt)
+ * SCALARS : 에포크별 스칼라 특징 {N_SCALARS}개 — 순서는 {SCALAR_NAMES}
+ * DECODE_*: 기기 디코더가 파이썬 `decode_full` 과 같은 경로를 내는지 대조하는 fixture
  */
 object ParityFixture {{
+    const val WINDOW = {WINDOW}
+    const val RAW_CHANNELS = {RAW_CHANNELS}
+    const val N_SCALARS = {N_SCALARS}
+    const val EPOCH_SEC = {EPOCH_SEC}
 
-    const val SAMPLES_PER_EPOCH = {len(raw_epochs[0])}
-    const val N_EPOCHS = {len(raw_epochs)}
+    val SCALAR_NAMES = arrayOf({names_literal})
 
-    data class EpochScalars(
-        val activityMean: Float,
-        val variability: Float,
-        val trend: Float,
-        val timeFeature: Float,
+    val RAW_HEAD: Array<Array<FloatArray>> = arrayOf(
+{raw_literal}
     )
 
-    val rawEpochs: List<List<FloatArray>> = listOf(
-{chr(10).join(raw_lines)}
+    val SCALARS: Array<FloatArray> = arrayOf(
+{scalars_literal}
     )
 
-    val expectedChannels: List<List<FloatArray>> = listOf(
-{chr(10).join(expected_lines)}
+    // ── 디코딩 파리티 ──────────────────────────────────────────────
+    // 테스트는 **아래 상수로 디코더를 구성해야** 한다. 기본값을 쓰면
+    // 한쪽이 바뀌었을 때 무엇이 틀렸는지 알 수 없다.
+    val DECODE_TRANSITION: Array<FloatArray> = arrayOf(
+{dec_transition}
     )
 
-    val expectedScalars: List<EpochScalars> = listOf(
-{chr(10).join(scalar_lines)}
+    val DECODE_TIME_PRIOR: Array<FloatArray> = arrayOf(
+{dec_prior}
     )
 
-    // ── 오디오 멜스펙토그램 fixture (신규) ──
-    const val AUDIO_SAMPLE_RATE = {AUDIO_SAMPLE_RATE}
-    const val AUDIO_N_FFT = {AUDIO_N_FFT}
-    const val AUDIO_HOP_LENGTH = {AUDIO_HOP_LENGTH}
-    const val AUDIO_N_MELS = {N_MELS}
+    val DECODE_CLASS_BIAS = floatArrayOf({dec_bias})
+    const val DECODE_TIME_PRIOR_STRENGTH = {dec_strength}f
+    const val DECODE_TEMPERATURE = {dec_temp}f
+    /** 이 fixture 가 전제하는 Viterbi 설정. 테스트가 생성자에 명시적으로 넘긴다. */
+    const val DECODE_USE_VITERBI = {dec_use_viterbi}
 
-    val rawAudioSamples: FloatArray = floatArrayOf({mel_sample_lines})
-
-    /** rawAudioSamples를 audio_epoch_to_melspec()에 넣었을 때의 기댓값. (frame, mel). */
-    val expectedMelFrames: List<FloatArray> = listOf(
-{mel_frame_lines}
+    /** 에포크별 클래스 확률 (디코딩 입력). */
+    val DECODE_PROBS: Array<FloatArray> = arrayOf(
+{dec_probs}
     )
+
+    /** 같은 길이의 밤 경과시간 비율(0~1). 시간 prior 버킷 색인에 쓴다. */
+    val DECODE_TIME_FEATURES = floatArrayOf(
+{dec_tf}
+    )
+
+    /** 파이썬 `decode_full` 이 낸 최종 경로. Kotlin 결과가 이것과 같아야 한다. */
+    val DECODE_EXPECTED = intArrayOf({dec_expected})
 }}
 '''
     PARITY_FIXTURE_OUT.parent.mkdir(parents=True, exist_ok=True)
     PARITY_FIXTURE_OUT.write_text(body, encoding="utf-8")
     print(f"생성: {PARITY_FIXTURE_OUT}")
-    print(f"  에포크 {len(raw_epochs)}개 × 채널 {N_CHANNELS}개, 멜스펙토그램 프레임 {mel.shape[0]}개 × 멜 {mel.shape[1]}개")
+    print(f"  에포크 {n_epochs}개 / 원시 head 16샘플 × {RAW_CHANNELS}채널 / 스칼라 {N_SCALARS}개")
+    print(f"  디코딩 fixture {len(dec_expected_arr)} 에포크 (클래스 바이어스·시간 prior·Viterbi·규칙·다수결 전부 적용)")
 
 
-# ============================================================
-# 8. CLI
-# ============================================================
+# CLI — 정규화 통계 계산(stats), 앱 상수 일치 검사, fixture 생성.
 def main():
-    p = argparse.ArgumentParser(description="전처리 공용 유틸리티")
+    p = argparse.ArgumentParser(description="정규화 통계 · Kotlin parity · fixture")
     sub = p.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("build-features", help="X_*.npy -> F_*.npy").add_argument(
-        "--force", action="store_true", help="이미 있는 F_*.npy도 다시 생성"
-    )
-    sub.add_parser("stats", help="정규화 통계 계산 + Kotlin parity 검사")
-    sub.add_parser("fixture", help="Kotlin parity fixture(ParityFixture.kt) 생성")
+    st = sub.add_parser("stats", help="정규화 통계 계산 + Kotlin parity 검사")
+    st.add_argument("--domain", choices=["accel", "psg"], default="accel",
+                    help="accel=가속도 소스별 통계(소스마다 따로) / psg=PSG 코호트 **합동** 통계 1개(sleep_edf 경로에 저장)")
+    st.add_argument("--sources", default=DEFAULT_ACCEL_SOURCES,
+                    help="쉼표 구분. 가속도: sleep_accel, bidsleep, wisdm. "
+                         "PSG: sleep_edf, boas, challenge2018 — **합동으로 한 번에** "
+                         "내야 한다(모델의 psg_ 분기가 통계 하나를 쓴다). "
+                         "예: --domain psg --sources sleep_edf,boas")
+    st.add_argument("--no-canonicalize", action="store_true",
+                    help="자세 보정을 끄고 통계를 낸다(ablation)")
 
+    sub.add_parser("export-fixture", help="Kotlin parity fixture 생성")
     args = p.parse_args()
-    if args.cmd == "build-features":
-        run_build_features(force=args.force)
-    elif args.cmd == "stats":
-        run_compute_stats()
-    elif args.cmd == "fixture":
-        run_export_parity_fixture()
+
+    if args.cmd == "stats":
+        table = {"sleep_accel": SA_SUBJECTS, "bidsleep": BID_SUBJECTS,
+                 "wisdm": WISDM_SUBJECTS, "sleep_edf": PSG_SUBJECTS,
+                 "boas": BOAS_SUBJECTS, "challenge2018": C18_SUBJECTS,
+                 "newcastle": NEWCASTLE_SUBJECTS}
+        sources = args.sources
+        if args.domain == "psg" and sources == DEFAULT_ACCEL_SOURCES:
+            # 기본은 **빌드된 PSG 코호트 전부**다 — BOAS 를 빌드했는데 통계에서
+            # 빠지면 호흡 분기가 엉뚱한 스케일로 학습된다.
+            sources = ",".join(n for n, d in (("sleep_edf", PSG_SUBJECTS),
+                                              ("boas", BOAS_SUBJECTS),
+                                              ("challenge2018", C18_SUBJECTS))
+                               if d.exists())
+        source_names = [source.strip().lower() for source in sources.split(",") if source.strip()]
+        unknown = sorted(set(source_names) - set(table))
+        if unknown:
+            raise SystemExit(f"통계를 지원하지 않는 소스: {', '.join(unknown)}")
+        psg_ok = {"sleep_edf", "boas", "challenge2018"}
+        if args.domain == "psg" and not set(source_names) <= psg_ok:
+            raise SystemExit(f"PSG 통계 소스는 {sorted(psg_ok)} 만 지원합니다.")
+        if args.domain == "accel" and set(source_names) & psg_ok:
+            raise SystemExit(f"{sorted(set(source_names) & psg_ok)} 는 "
+                             f"`--domain psg` 로 별도 계산해야 합니다.")
+
+        # ⚠️ PSG 통계는 **코호트 합동**으로 한 번만 낸다. 모델의 psg_ 분기는 통계
+        # 하나를 쓰므로(train.run_cotrain 이 norm_stats_path("sleep_edf") 를 읽는다),
+        # sleep_edf·BOAS·Challenge 2018 을 한 모집단으로 보고 평균/표준편차를 구해야
+        # 세 코호트가 같은 스케일로 들어간다. 소스별로 따로 내면 어느 한쪽이 어긋난다.
+        if args.domain == "psg":
+            dirs = [table[s] for s in source_names]
+            print(f"PSG 합동 통계: {', '.join(source_names)}")
+            stats = compute_norm_stats(
+                dirs, canonicalize=False,
+                save_path=norm_stats_path("sleep_edf"),
+                n_scalars=N_PSG_SCALARS, scalar_names=PSG_SCALAR_NAMES,
+            )
+            if stats is None:
+                raise SystemExit("PSG 통계를 만들지 못했습니다 — 빌드된 데이터가 없습니다.")
+            print(f"  스칼라 {len(stats['s_mean'])}열 → {norm_stats_path('sleep_edf')}")
+            return
+
+        for source in source_names:
+            is_psg = False
+            stats = compute_norm_stats(
+                [table[source]],
+                canonicalize=not args.no_canonicalize,
+                save_path=norm_stats_path(source),
+                n_scalars=N_SCALARS,
+                scalar_names=SCALAR_NAMES,
+            )
+            if stats is None:
+                continue
+            if is_psg:
+                print()
+                print("sleep_edf PSG 통계 — Kotlin parity 검사는 건너뜁니다")
+                for n, m, s in zip(PSG_CHANNEL_NAMES, stats["x_mean"], stats["x_std"]):
+                    print(f"  {n:16s} 평균 {m:9.3f}  표준편차 {s:8.3f} µV")
+                print()
+                print(f"PSG 스칼라 {N_PSG_SCALARS}개:")
+                for n, m, s in zip(PSG_SCALAR_NAMES, stats["s_mean"], stats["s_std"]):
+                    print(f"  {n:16s} 평균 {m:9.4f}  표준편차 {s:8.4f}")
+            elif source == "sleep_accel":
+                print()
+                print("=== sleep_accel Kotlin 상수 일치 검사 ===")
+                check_kotlin_parity(stats)
+        # 사전학습 풀(bidsleep + newcastle)은 **한 split 으로** 학습하므로 합동 통계가
+        # 필요하다. run_pretrain 이 bidsleep 경로를 읽으므로 그 자리에 덮어쓴다 —
+        # 소스별로 따로 두면 Newcastle 피험자가 bidsleep 스케일로 정규화되어 어긋난다.
+        pool = [n for n in ("bidsleep", "newcastle")
+                if n in source_names and table[n].exists()
+                and list(table[n].glob("S_*.npy"))]
+        if len(pool) > 1:
+            print(f"사전학습 풀 합동 통계: {', '.join(pool)}")
+            st = compute_norm_stats(
+                [table[n] for n in pool], canonicalize=not args.no_canonicalize,
+                save_path=norm_stats_path("bidsleep"),
+                n_scalars=N_SCALARS, scalar_names=SCALAR_NAMES)
+            if st is not None:
+                print(f"  ⚠️ {norm_stats_path('bidsleep')} 에 **합동** 통계를 저장했다 "
+                      f"(bidsleep 단독이 아니다). run_pretrain 이 이걸 읽는다.")
+
+    elif args.cmd == "export-fixture":
+        export_parity_fixture()
 
 
 if __name__ == "__main__":

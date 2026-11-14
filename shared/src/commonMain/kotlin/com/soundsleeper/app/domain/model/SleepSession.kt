@@ -17,8 +17,12 @@ data class SleepSession(
     val sleepEfficiency: Int,
     val wakeCount: Int,
 
-    val csvData: CsvData,
-    val timestamp: Timestamp
+    val createdAt: Long,
+    /**
+     * 이 세션 동안 재생된 수면음악 이름(없으면 null). "오늘의 추천" 트랙을 들었을 때
+     * 실제로 도움이 됐는지 되짚어보는 데 쓴다([com.soundsleeper.app.util.RecommendationFeedback]).
+     */
+    val playedMusicName: String? = null,
 ) {
     data class Environment(
         val history: List<EnvironmentFeature.Snapshot>,
@@ -32,14 +36,6 @@ data class SleepSession(
         val remMinutes: Double,
         val targetMinutes: Double,
         val sleepLatencyMinutes: Double
-    )
-    data class CsvData(
-        val sensorCsv: String,
-        val environmentCsv: String
-    )
-    data class Timestamp(
-        val createdAt: Long,
-        val updatedAt: Long
     )
 }
 

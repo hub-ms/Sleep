@@ -71,4 +71,10 @@ class SleepSessionDao(db: SleepDatabase) {
         queries.deleteSession(sessionId)
         Unit
     }
+
+    /** "데이터 초기화" — 로컬에 저장된 수면 세션을 전부 지운다. */
+    suspend fun deleteAllSessions() = withContext(Dispatchers.IO) {
+        queries.deleteAllSessions()
+        Unit
+    }
 }

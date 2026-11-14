@@ -3,13 +3,16 @@
 package com.soundsleeper.app.data.local.repository
 
 import com.soundsleeper.app.data.local.dao.SleepSessionDao
-import com.soundsleeper.app.data.remote.api.SleepApi
+import com.soundsleeper.app.data.remote.api.SleepSessionApi
 import com.soundsleeper.app.data.remote.mapper.toRequest
 import com.soundsleeper.app.data.sleep.PredictionHistoryManager
 import com.soundsleeper.app.data.sleep.SleepSessionFactory
 import com.soundsleeper.app.data.sleep.SleepStageTimelineGenerator
 import com.soundsleeper.app.data.sleep.SleepStatisticsCalculator
+import com.soundsleeper.app.platform.AccelChannels
+import com.soundsleeper.app.platform.HeartRateSource
 import com.soundsleeper.app.util.SleepAnalyzer
+import com.soundsleeper.app.util.SleepFeatureBuilder
 import com.soundsleeper.app.domain.model.EnvironmentFeature
 import com.soundsleeper.app.domain.model.SleepAnalysis
 import com.soundsleeper.app.domain.model.SleepSession
@@ -33,12 +36,17 @@ import kotlin.time.Instant
  */
 class SleepSessionRepositoryImpl(
     private val sleepSessionDao: SleepSessionDao,
-    private val sleepApi: SleepApi,
+    private val sleepSessionApi: SleepSessionApi,
     private val predictionHistoryManager: PredictionHistoryManager,
     private val sleepStatisticsCalculator: SleepStatisticsCalculator,
     private val sleepStageTimelineGenerator: SleepStageTimelineGenerator,
     private val sleepSessionFactory: SleepSessionFactory,
     private val sleepAnalyzer: SleepAnalyzer,
+    /**
+     * 스마트워치 심박 공급원. **nullable 이다** — jvm(데스크톱·테스트)에는 구현이 없고,
+     * 워치가 없는 사용자도 정상 경로다(모델이 `hr_available = 0` 으로 동작한다).
+     */
+    private val heartRateSource: HeartRateSource? = null,
 ) : SleepSessionRepository {
 
     private var latestEnvironmentContext: EnvironmentFeature? = null
@@ -55,7 +63,8 @@ class SleepSessionRepositoryImpl(
     override suspend fun analyzeSleepSession(
         timestamps: List<Long>,
         environmentFeatures: List<EnvironmentFeature>,
-        sessionId: String
+        sessionId: String,
+        playedMusicName: String?,
     ): Result<SleepSession> = withContext(Dispatchers.Default) {
 
         runCatching {
@@ -102,7 +111,8 @@ class SleepSessionRepositoryImpl(
                 environmentFeatures = environmentFeatures,
                 sessionNoiseStats = sessionNoiseStats,
                 sessionNoiseDanger = sessionNoiseDanger,
-                now = now
+                now = now,
+                playedMusicName = playedMusicName,
             )
             sleepSessionDao.insertSession(session)
             Napier.d("insert sessionId=${session.sessionId}")
@@ -114,23 +124,12 @@ class SleepSessionRepositoryImpl(
             isSessionAnalyzing = false
         }
     }
-    /** 이미 만들어진 세션을 로컬 DB와 서버에 직접 저장한다(analyzeSleepSession을 거치지 않는 경로). */
-    override suspend fun insertSession(
-        session: SleepSession
-    ) {
-        sleepSessionDao.insertSession(session)
-        Napier.d("insert sessionId=${session.sessionId}")
-        sleepApi.saveSession(
-            session.toRequest()
-        )
-    }
-
     /** 세션을 서버에 백업 동기화한다. 실패해도 로컬 저장은 이미 끝났으므로 로그만 남기고 삼킨다. */
     private suspend fun syncSession(
         session: SleepSession
     ) {
         runCatching {
-            sleepApi.saveSession(
+            sleepSessionApi.saveSession(
                 session.toRequest()
             )
         }.onFailure {
@@ -219,7 +218,28 @@ class SleepSessionRepositoryImpl(
         // 그대로 세션 시작이 되어 경과 0이 맞습니다.
         val history = predictionHistoryManager.getAll()
         val sessionStartTime = history.firstOrNull()?.timestamp ?: Clock.System.now().toEpochMilliseconds()
-        sleepAnalyzer.analyzeWindow(sensorData, environmentFeature, sessionStartTime, rawAudioEpochSamples)
+
+        // 이 에포크(직전 30초)의 심박을 워치에서 읽어 분석기에 주입한다.
+        //
+        // 왜 여기인가: 심박 조회는 suspend 인데 `analyzeWindow` 는 동기다. 이 함수는 이미
+        // suspend 라 자연스럽게 들어간다. 분석기는 **값만** 받아 플랫폼 의존이 새지 않는다.
+        //
+        // **중앙값**을 쓰는 이유: 학습 데이타의 에포크 bpm 도 중앙값이다
+        // (`make_dataset.heart_rate_for_epoch` 가 구간 표본의 median 을 취한다).
+        // 평균을 쓰면 학습과 다른 통계가 들어가고, 워치의 튀는 표본 하나에 끌린다.
+        //
+        // ⚠️ `HeartRateSamples.rmssdMs`(워치 실측 RMSSD)는 **아직 쓰지 않는다.** 학습
+        // 데이타에는 에포크당 bpm 하나뿐이라 실측 RMSSD 가 없고, 추론에서만 그걸 넣으면
+        // 학습에서 본 적 없는 입력이 된다. MESA 의 RR 을 쓰는 단계에서 함께 들어간다.
+        sleepAnalyzer.pendingEpochBpm = runCatching {
+            val end = Clock.System.now().toEpochMilliseconds()
+            heartRateSource?.read(end - AccelChannels.EPOCH_SEC * 1000L, end)
+                ?.bpm
+                ?.takeIf { it.isNotEmpty() }
+                ?.let { SleepFeatureBuilder.epochBpmFromSamples(it) }
+        }.getOrNull()
+
+        sleepAnalyzer.analyzeWindow(sensorData, environmentFeature, sessionStartTime)
         .onSuccess { analysis ->
             Napier.d("analyzeWindow success, isSessionAnalyzing=$isSessionAnalyzing")
             if (!isSessionAnalyzing) {
@@ -263,4 +283,13 @@ class SleepSessionRepositoryImpl(
         val fromDate = today.minus(days, DateTimeUnit.DAY)
         return getSessionByDateRange(fromDate, today)
     }
+
+    /**
+     * "데이터 초기화". 서버 삭제가 실패하면 로컬은 그대로 둔다 — 로컬만 비우면 서버엔
+     * 기록이 남아 있다가 다음 동기화에서 되살아나 보일 수 있다(withdraw()와 같은 순서).
+     */
+    override suspend fun deleteAllSessions(): Result<Unit> =
+        sleepSessionApi.deleteAllSessions().onSuccess {
+            sleepSessionDao.deleteAllSessions()
+        }
 }

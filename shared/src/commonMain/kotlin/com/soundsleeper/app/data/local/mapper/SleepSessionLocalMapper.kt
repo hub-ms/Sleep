@@ -7,6 +7,8 @@ import kotlinx.datetime.LocalDateTime
 fun SleepSessionEntity.toDomain() = SleepSession(
     sessionId = sessionId,
     date = date,
+    wakeTime = wakeTime,
+
     environment = SleepSession.Environment(
         history = environmentHistory,
         stats = environmentStats,
@@ -24,20 +26,14 @@ fun SleepSessionEntity.toDomain() = SleepSession(
     stagesDistribution = stagesDistribution,
     sleepEfficiency = sleepEfficiency,
     wakeCount = wakeCount,
-    csvData = SleepSession.CsvData(
-        sensorCsv = sensorCsv,
-        environmentCsv = environmentCsv
-    ),
-    timestamp = SleepSession.Timestamp(
-        createdAt = createdAt,
-        updatedAt = updatedAt
-    ),
-    wakeTime = LocalDateTime(1970, 1, 1, 0, 0)
+    createdAt = createdAt,
+    playedMusicName = playedMusicName,
 )
 
 fun SleepSession.toEntity() = SleepSessionEntity(
     sessionId = sessionId,
     date = date,
+    wakeTime = wakeTime,
     environmentHistory = environment.history,
     environmentStats = environment.stats,
     environmentFlags = environment.flags,
@@ -54,8 +50,6 @@ fun SleepSession.toEntity() = SleepSessionEntity(
     wakeCount = wakeCount,
     sleepEfficiency = sleepEfficiency,
 
-    sensorCsv = csvData.sensorCsv,
-    environmentCsv = csvData.environmentCsv,
-    createdAt = timestamp.createdAt,
-    updatedAt = timestamp.updatedAt
+    createdAt = createdAt,
+    playedMusicName = playedMusicName,
 )

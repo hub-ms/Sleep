@@ -21,5 +21,4 @@ data class SleepSessionResponse(
     @SerialName("noiseStats") val noiseStats: MetricStatsResponse? = null,
 
     @SerialName("createdAt") val createdAt: Long,
-    @SerialName("updatedAt") val updatedAt: Long
 )

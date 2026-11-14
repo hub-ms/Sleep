@@ -60,7 +60,6 @@ class SleepService(
                 stats = latestFeature?.stats ?: EnvironmentFeature.Statistics(Stats()),
                 flags = latestFeature?.flag ?: EnvironmentFeature.Flag(isNoiseDanger = false)
             ),
-            csvData = SleepSession.CsvData(sensorCsv = "", environmentCsv = ""),
             duration = SleepSession.Duration(
                 awakeMinutes = 0.0,
                 lightMinutes = 0.0,
@@ -70,7 +69,7 @@ class SleepService(
                 sleepLatencyMinutes = 0.0,
             ),
             wakeCount = 0,
-            timestamp = SleepSession.Timestamp(createdAt = now, updatedAt = now)
+            createdAt = now,
         )
         return toSessionResponse(sessionDomain)
     }
@@ -137,6 +136,12 @@ class SleepService(
     @Transactional
     fun delete(sessionId: Long) {
         sleepSessionJpaRepository.deleteById(sessionId)
+    }
+
+    /** "데이터 초기화" — 계정은 그대로 두고 저장된 수면 기록만 전부 지운다. */
+    @Transactional
+    fun deleteAllForUser(userId: Long) {
+        sleepSessionJpaRepository.deleteByUserId(userId)
     }
     private fun calculateStagesDistribution(duration: SleepSession.Duration): Map<SleepStageType, Float> {
         val totalMins = duration.awakeMinutes + duration.lightMinutes + duration.deepMinutes + duration.remMinutes
@@ -261,7 +266,6 @@ class SleepService(
             wakeCount = 0,
             noiseStats = null,
             createdAt = entity.createdAt.toEpochMilli(),
-            updatedAt = entity.updatedAt.toEpochMilli()
         )
     }
 
@@ -274,10 +278,9 @@ class SleepService(
             stagesDistribution = emptyMap(),
             sleepEfficiency = sleepScore ?: 0,
             environment = SleepSession.Environment(emptyList(), EnvironmentFeature.Statistics(Stats()), EnvironmentFeature.Flag(false)),
-            csvData = SleepSession.CsvData("", ""),
             duration = SleepSession.Duration(0.0, 0.0, 0.0, 0.0, 480.0, 0.0),
             wakeCount = 0,
-            timestamp = SleepSession.Timestamp(createdAt.toEpochMilli(), updatedAt.toEpochMilli())
+            createdAt = createdAt.toEpochMilli()
         )
     }
 
@@ -302,8 +305,7 @@ class SleepService(
             sleepEfficiency = entity.sleepEfficiency,
             wakeCount = entity.wakeCount,
             noiseStats = noiseStats,
-            createdAt = entity.timestamp.createdAt,
-            updatedAt = entity.timestamp.updatedAt
+            createdAt = entity.createdAt,
         )
     }
 }

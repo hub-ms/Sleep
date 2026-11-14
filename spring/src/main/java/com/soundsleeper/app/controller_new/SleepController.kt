@@ -1,83 +1,35 @@
 package com.soundsleeper.app.controller_new
 
-import com.soundsleeper.app.dto_new.request.SleepSessionCreateRequest
 import com.soundsleeper.app.service_new.SleepService
-import com.soundsleeper.app.data.remote.dto.response.SleepSessionResponse
-import com.soundsleeper.app.data.remote.dto.response.WeeklySleepStatsResponse
-import org.slf4j.LoggerFactory
-import org.springframework.data.domain.Page
-import org.springframework.data.domain.Pageable
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
+import org.springframework.security.core.annotation.AuthenticationPrincipal
+import org.springframework.security.core.userdetails.User
 import org.springframework.web.bind.annotation.DeleteMapping
-import org.springframework.web.bind.annotation.GetMapping
-import org.springframework.web.bind.annotation.PatchMapping
 import org.springframework.web.bind.annotation.PathVariable
-import org.springframework.web.bind.annotation.PostMapping
-import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestMapping
-import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
-import java.time.LocalDate
 
 @RestController
 @RequestMapping("/api/sleep-session")
 class SleepController(
     private val sleepService: SleepService
 ) {
-    private val log = LoggerFactory.getLogger(SleepController::class.java)
-
-    @PostMapping("/start")
-    fun startSleep(
-        @RequestBody request: SleepSessionCreateRequest
-    ): ResponseEntity<SleepSessionResponse> {
-        log.info("startSleep API 호출됨: userId={}, startTime={}", request.userId, request.startTime)
-        val response = sleepService.start(request)
-        return ResponseEntity.status(HttpStatus.CREATED).body(response)
-    }
-    @PatchMapping("/{sessionId}/end")
-    fun endSleep(
-        @PathVariable sessionId: Long
-    ): ResponseEntity<SleepSessionResponse> {
-        val response = sleepService.end(sessionId)
-        return ResponseEntity.ok(response)
-    }
-    @GetMapping("/{sessionId}")
-    fun getById(
-        @PathVariable sessionId: Long
-    ): ResponseEntity<SleepSessionResponse> {
-        val response = sleepService.getById(sessionId)
-        return ResponseEntity.ok(response)
-    }
-
-    @GetMapping("/user/{userId}")
-    fun getByUserId(
-        pageable: Pageable
-    ): ResponseEntity<Page<SleepSessionResponse>> {
-        val response = sleepService.getByUserId(pageable)
-        return ResponseEntity.ok(response)
-    }
-    @GetMapping("/user/{userId}/daily")
-    fun getDaily(
-        @PathVariable userId: Long,
-        @RequestParam date: LocalDate
-    ): ResponseEntity<List<SleepSessionResponse>> {
-        val response = sleepService.getDaily(userId, date)
-        return ResponseEntity.ok(response)
-    }
-    @GetMapping("/user/{userId}/weekly")
-    fun getWeekly(
-        @PathVariable userId: Long,
-        @RequestParam date: LocalDate
-    ): ResponseEntity<WeeklySleepStatsResponse> {
-        val response = sleepService.getWeekly(userId, date)
-        return ResponseEntity.ok(response)
-    }
     @DeleteMapping("/{sessionId}")
     fun deleteSession(
         @PathVariable sessionId: Long
     ): ResponseEntity<Unit> {
         sleepService.delete(sessionId)
+        return ResponseEntity.noContent().build()
+    }
+
+    /** 앱 "데이터 초기화" — 로그인은 유지한 채 이 계정의 수면 기록만 전부 지운다. */
+    @DeleteMapping("/reset")
+    fun resetMySessions(
+        @AuthenticationPrincipal principal: User?
+    ): ResponseEntity<Unit> {
+        if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build()
+        sleepService.deleteAllForUser(principal.username.toLong())
         return ResponseEntity.noContent().build()
     }
 }

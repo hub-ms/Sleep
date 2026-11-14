@@ -33,15 +33,7 @@ fun SleepSessionResponse.toDomain() = SleepSession(
 
     sleepEfficiency = sleepEfficiency,
     wakeCount = wakeCount,
-
-    csvData = SleepSession.CsvData(
-        sensorCsv = "",
-        environmentCsv = ""
-    ),
-    timestamp = SleepSession.Timestamp(
-        createdAt = createdAt,
-        updatedAt = updatedAt
-    )
+    createdAt = createdAt,
 )
 
 fun SleepSession.toRequest() = SleepSessionRequest(
@@ -54,6 +46,6 @@ fun SleepSession.toRequest() = SleepSessionRequest(
     sleepLatencyMinutes = duration.sleepLatencyMinutes,
     sleepEfficiency = sleepEfficiency,
     wakeCount = wakeCount,
-    updatedAt = timestamp.updatedAt,
+    createdAt = createdAt,
     stages = stageTimeline
 )

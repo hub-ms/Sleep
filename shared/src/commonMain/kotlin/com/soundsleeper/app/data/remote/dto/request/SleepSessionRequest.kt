@@ -19,7 +19,7 @@ data class SleepSessionRequest(
     @SerialName("sleepEfficiency") val sleepEfficiency: Int,
     @SerialName("wakeCount") val wakeCount: Int,
 
-    @SerialName("updatedAt") val updatedAt: Long,
+    @SerialName("createdAt") val createdAt: Long,
 
     @SerialName("stages")
     val stages: List<SleepStage>

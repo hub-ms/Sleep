@@ -17,11 +17,11 @@ interface SleepSessionRepository {
     suspend fun analyzeSleepSession(
         timestamps: List<Long>,
         environmentFeatures: List<EnvironmentFeature> = emptyList(),
-        sessionId: String
+        sessionId: String,
+        playedMusicName: String? = null,
     ): Result<SleepSession>
     fun closeModel()
     fun isReady(): Boolean
-    suspend fun insertSession(session: SleepSession)
     suspend fun getSessionByDate(date: LocalDate): SleepSession?
     suspend fun getSessionByDateRange(
         fromEpochMs: LocalDate,
@@ -36,4 +36,6 @@ interface SleepSessionRepository {
     suspend fun deleteSession(sessionId: String)
     suspend fun updateEnvironmentContext(feature: EnvironmentFeature): Result<Unit>
     suspend fun getRecentSessions(days: Int): List<SleepSession>
+    /** "데이터 초기화" — 서버에서 먼저 지우고, 성공했을 때만 로컬도 비운다. */
+    suspend fun deleteAllSessions(): Result<Unit>
 }

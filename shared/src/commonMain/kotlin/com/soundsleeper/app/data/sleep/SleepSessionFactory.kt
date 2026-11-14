@@ -36,7 +36,8 @@ class SleepSessionFactory {
         environmentFeatures: List<EnvironmentFeature>,
         sessionNoiseStats: Stats,
         sessionNoiseDanger: Boolean,
-        now: Long
+        now: Long,
+        playedMusicName: String? = null,
     ): SleepSession {
         return SleepSession(
             sessionId = sessionId,
@@ -52,13 +53,10 @@ class SleepSessionFactory {
                     isNoiseDanger = sessionNoiseDanger
                 )
             ),
-            csvData = SleepSession.CsvData(
-                sensorCsv = "",
-                environmentCsv = ""
-            ),
             duration = duration,
             wakeCount = wakeCount,
-            timestamp = SleepSession.Timestamp(createdAt = now, updatedAt = now),
+            createdAt = now,
+            playedMusicName = playedMusicName,
         )
     }
 }

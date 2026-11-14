@@ -4,7 +4,6 @@
          운영 서버는 HTTPS 이므로 여기에 등록할 필요가 없고, 실수로 평문 호출이 생기면
          logcat 에 "CLEARTEXT communication to ... not permitted" 로 드러난다. -->
     <domain-config cleartextTrafficPermitted="true">
-        <domain includeSubdomains="true">localhost</domain>
         <domain includeSubdomains="true">10.0.2.2</domain>
         <domain includeSubdomains="true">kakaocdn.net</domain>
         <domain includeSubdomains="true">kakao.co.kr</domain>

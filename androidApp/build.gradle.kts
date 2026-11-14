@@ -36,7 +36,7 @@ val debugBaseUrl = resolveBaseUrl("debug").ifEmpty { "http://10.0.2.2:8080/" }
 val releaseBaseUrl = resolveBaseUrl("release")
 val googleClientId = localProperties.getProperty("google.oauth.client.id") ?: ""
 val kakaoKey = localProperties.getProperty("kakao.native.app.key") ?: ""
-val channelTalkPluginKey = localProperties.getProperty("channeltalk.plugin.key") ?: ""
+val kakaoChannelPublicId = localProperties.getProperty("kakao.channel.public.id") ?: ""
 val revenueCatApiKey = localProperties.getProperty("revenuecat.api.key") ?: ""
 
 extensions.configure<ApplicationExtension> {
@@ -50,16 +50,15 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.soundsleeper.app"
         minSdk = 31
         targetSdk = 37
-        versionCode = 3
+        versionCode = 17
         versionName = "1.0.0"
         buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", "\"$googleClientId\"")
         buildConfigField("String", "KAKAO_NATIVE_APP_KEY", "\"$kakaoKey\"")
-        buildConfigField("String", "CHANNELTALK_PLUGIN_KEY", "\"$channelTalkPluginKey\"")
+        buildConfigField("String", "KAKAO_CHANNEL_PUBLIC_ID", "\"$kakaoChannelPublicId\"")
         buildConfigField("String", "REVENUECAT_API_KEY", "\"$revenueCatApiKey\"")
 
         manifestPlaceholders["KAKAO_NATIVE_APP_KEY"] = kakaoKey
     }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -75,12 +74,32 @@ extensions.configure<ApplicationExtension> {
         }
     }
 
+    androidResources {
+        // ⚠️ .tflite 는 **압축하지 않고** 패키징해야 한다.
+        // SleepStageClassifier 가 AssetManager.openFd() + FileChannel.map() 으로 모델을
+        // **메모리 매핑**해 TFLite 에 넘기는데, aapt 가 압축해 버리면 openFd() 가
+        // "This file can not be opened as a file descriptor; it is probably compressed"
+        // 로 실패한다. aapt 기본 미압축 목록에 tflite 가 없으므로 명시해야 한다.
+        noCompress += "tflite"
+    }
+    val storePasswordKey = localProperties.getProperty("signing.store.password") ?: ""
+    val keyPasswordKey = localProperties.getProperty("signing.key.password") ?: ""
+    signingConfigs {
+        create("release") {
+            storeFile = file("somniwave_release.jks") // 내 키 파일 이름 입력
+            storePassword = storePasswordKey
+            keyPassword = keyPasswordKey
+            keyAlias = "somniwave_release"
+        }
+    }
+
     buildTypes {
         // BASE_URL 만 variant 별로 주입한다(나머지 키는 debug/release 공용).
         getByName("debug") {
             buildConfigField("String", "BASE_URL", "\"$debugBaseUrl\"")
         }
         getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
             buildConfigField("String", "BASE_URL", "\"$releaseBaseUrl\"")
             isMinifyEnabled = true
             isShrinkResources = true
@@ -112,13 +131,10 @@ tasks.matching { it.name == "preReleaseBuild" }.configureEach {
 
 dependencies {
     implementation(project(":shared"))
-    implementation(libs.androidx.core.ktx)
-    implementation(libs.androidx.lifecycle.viewmodel.ktx)
     implementation(libs.koin.android)
     implementation(libs.kakao.v2.user)
-    implementation(libs.channel.plugin.android)
     implementation(libs.firebase.crashlytics)
-    implementation(libs.revenuecat.purchases)
+    implementation(libs.revenuecat.purchases.kmp.core)
 }
 // 오픈소스 라이선스 목록은 이 모듈에서 생성한다.
 //

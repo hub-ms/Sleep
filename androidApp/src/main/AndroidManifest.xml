@@ -1,27 +1,30 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.VIBRATE" />
+    <!-- SensorBridge가 자이로스코프를 SENSOR_DELAY_FASTEST(=0, BCG 심박 추출용)로
+         등록한다 — 이 permission 없이는 Android 12+에서 registerListener()가
+         SecurityException을 던지며 측정 시작이 그대로 크래시한다. -->
     <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
+    <!-- 스마트워치 심박(Health Connect). 없으면 모델이 hr_available=0 으로 동작한다 —
+         실측 차이는 macro F1 0.5201(심박 있음) vs 0.4184(없음) 이다.
+         RMSSD 는 선택이다: 주는 기기에서만 읽히고, 없으면 bpm 차분으로 대리한다. -->
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE" />
+    <uses-permission android:name="android.permission.health.READ_HEART_RATE_VARIABILITY" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="com.android.vending.BILLING" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- 기상 알람 백업(WakeAlarmFallbackReceiver)이 측정 서비스 프로세스가 죽어도
+         정확한 시각에 울리도록 한다. -->
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />
-
-    <queries>
-        <package android:name="com.kakao.talk" />
-        <package android:name="com.google.android.gm" />
-        <package android:name="com.naver.nmail" />
-        <package android:name="com.microsoft.office.outlook" />
-        <package android:name="com.samsung.android.email.provider" />
-    </queries>
 
     <application
         android:name="com.soundsleeper.app.SleepApp"
@@ -29,8 +32,7 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.SoundSleeper"
-        android:networkSecurityConfig="@xml/network_security_config"
-        android:localeConfig="@xml/locales_config">
+        android:networkSecurityConfig="@xml/network_security_config">
         <meta-data
             android:name="com.kakao.sdk.AppKey"
             android:value="${KAKAO_NATIVE_APP_KEY}" />
@@ -71,8 +73,7 @@
         <provider
             android:name="androidx.startup.InitializationProvider"
             android:authorities="${applicationId}.androidx-startup"
-            android:exported="false"
-            tools:node="remove" />
+            android:exported="false" />
         <service
             android:name="com.soundsleeper.app.platform.SleepTrackingService"
             android:foregroundServiceType="microphone"
@@ -95,6 +96,9 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name="com.soundsleeper.app.platform.WakeAlarmFallbackReceiver"
+            android:exported="false" />
 
         <provider
             android:name="androidx.core.content.FileProvider"

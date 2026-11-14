@@ -22,7 +22,17 @@
 # ─────────────────────────────────────────────────────────────────────
 # 서드파티
 # ─────────────────────────────────────────────────────────────────────
+# 카카오 SDK — 내부적으로 Retrofit + Gson 을 쓴다(transitive).
+# 앱이 Retrofit 을 직접 안 써도 아래 규칙이 없으면 R8 full mode 에서
+# AuthApi 의 Call<T> 제네릭이 지워져 카카오톡 로그인 복귀 시 크래시한다.
 -keep class com.kakao.sdk.**.model.* { <fields>; }
+-keep class * extends com.google.gson.TypeAdapter
+
+-if interface * { @retrofit2.http.* <methods>; }
+-keep,allowobfuscation interface <1>
+-keep,allowobfuscation,allowshrinking class kotlin.coroutines.Continuation
+-keep,allowobfuscation,allowshrinking interface retrofit2.Call
+-keep,allowobfuscation,allowshrinking class retrofit2.Response
 
 # https://github.com/square/okhttp/pull/6792
 -dontwarn org.bouncycastle.jsse.**
@@ -38,13 +48,6 @@
 -keep class org.tensorflow.lite.** { *; }
 -keep class org.tensorflow.** { native <methods>; }
 -dontwarn org.tensorflow.lite.**
-
-# 채널톡: 난독화에 취약한 벤더 SDK 이고, 실패가 크래시가 아니라 "빈 메신저"로
-# 나타나서 QA 에서 놓치기 쉽다.
--keep class io.channel.** { *; }
--keep class com.zoyi.** { *; }
--dontwarn io.channel.**
--dontwarn com.zoyi.**
 
 -dontwarn io.ktor.**
 -dontwarn org.slf4j.**
@@ -63,7 +66,4 @@
 #   NoDefinitionFound / NoBeanDefFoundException (Koin)
 #     -> single<Interface> 의 인터페이스가 병합된 것
 #        -> -keep interface com.soundsleeper.app.domain.repository.** { *; }
-#
-# 참고: 기존에 있던 Retrofit 규칙 6줄은 제거했다. 이 프로젝트는 Ktor 를 쓰고
-# Retrofit 은 클래스패스에 아예 없어서 무용지물이었다.
 # ─────────────────────────────────────────────────────────────────────

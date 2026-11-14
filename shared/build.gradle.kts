@@ -43,9 +43,7 @@ kotlin {
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
-            implementation(libs.compose.material.icons.extended)
             implementation(libs.compose.ui)
-            implementation(libs.compose.components.ui.tooling.preview)
             implementation(libs.ktor.client.auth)
 
             implementation(libs.benasher44.uuid)
@@ -78,20 +76,18 @@ kotlin {
 
             implementation(project.dependencies.platform(libs.firebase.bom))
             implementation(libs.aboutlibraries.compose)
-
-            // Lottie 애니메이션 (온보딩/페이월 일러스트)
-            implementation(libs.compottie)
-            implementation(libs.compottie.resources)
         }
         androidMain.dependencies {
             implementation(libs.sqldelight.android.driver)
+
+            // 스마트워치 심박. 폰에는 심박 센서가 없고, 심박이 있을 때와 없을 때의
+            // 실측 차이가 macro F1 0.5201 vs 0.4184 라 이 의존성이 성능의 핵심이다.
+            implementation(libs.androidx.health.connect.client)
 
             implementation(libs.koin.android)
             implementation(libs.kotlinx.coroutines.android)
 
             implementation(libs.androidx.media3.exoplayer)
-            implementation(libs.androidx.media3.ui)
-            implementation(libs.androidx.media3.session)
             implementation(libs.androidx.media3.common)
 
             implementation(libs.ktor.client.okhttp)
@@ -102,21 +98,18 @@ kotlin {
 
             implementation(libs.tensorflow.lite)
 
-            implementation(libs.androidx.credentials)
-            implementation(libs.androidx.credentials.play.services.auth)
-            implementation(libs.androidx.biometric)
             implementation(libs.googleid)
             implementation(libs.kakao.v2.user)
             implementation(libs.firebase.auth)
             implementation(libs.firebase.messaging)
             implementation(libs.firebase.crashlytics)
-            implementation(libs.channel.plugin.android)
             implementation(libs.billing.ktx)
-            implementation(libs.revenuecat.purchases)
+            implementation(libs.revenuecat.purchases.kmp.core)
         }
         commonTest.dependencies {
             implementation(kotlin("test"))
             implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.multiplatform.settings.test)
         }
     }
 }

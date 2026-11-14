@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- 디버그 빌드 전용. 로컬 PC에서 띄운 Spring 서버에 WiFi(LAN IP)로 붙기 위해
+         평문 HTTP를 폭넓게 허용한다. release 빌드에는 포함되지 않는다
+         (shared 모듈의 엄격한 기본 설정이 그대로 적용됨). -->
+    <base-config cleartextTrafficPermitted="false" />
+</network-security-config>

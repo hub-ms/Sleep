@@ -28,7 +28,8 @@ dependencies {
     runtimeOnly(libs.jjwt.impl)
     runtimeOnly(libs.jjwt.jackson)
     implementation(libs.spring.boot.starter.web)
-    implementation(libs.spring.boot.starter.mail)
+    // 플랫폼 헬스체크(/actuator/health). 없어서 로드밸런서가 찔러 볼 엔드포인트가 하나도 없었다.
+    implementation(libs.spring.boot.starter.actuator)
     implementation(libs.kotlin.reflect)
     implementation(libs.spring.boot.starter.validation)
     implementation(libs.spring.boot.starter.data.jpa)

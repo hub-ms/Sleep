@@ -9,6 +9,8 @@ shared/google-services.json
 androidApp/google-services.json
 # Google Cloud 서비스 계정 키 — 커밋되면 히스토리에서 지울 수 없다
 androidApp/sleepapp-*.json
+# 릴리즈 서명 키스토어 — 커밋되면 히스토리에서 지울 수 없다
+*.jks
 tensorflow/
 local.properties
 SHA256SUMS.txt
@@ -39,6 +41,9 @@ ml/data/fusion_sync/
 ml/data/accel_domain/
 ml/data/audio_domain/
 ml/data/wisdm/
+ml/data/boas/
+ml/data/challenge2018/
+ml/data/newcastle/
 ml/data/desktop.ini
 ml/output/
 ml/dataset-metadata.json
@@ -69,9 +74,10 @@ Thumbs.db
 # 있지만 tar 는 그 규칙에 안 걸린다(edf.tar.gz 혼자 13GB).
 ml/data/*.tar.gz
 
-# Railway 는 git push 로 빌드한다. resources 를 통째로 제외하면 application.yml 도,
-# :shared 에서 복사해 오는 legal/*.json 도 없는 채로 배포돼 컨텍스트 기동부터 실패한다.
-# 설정 파일은 전부 ${VAR} 참조라 비밀값이 들어 있지 않으므로 커밋한다. 실제 값은
-# spring/.env(로컬) 와 Railway 환경변수(운영)에만 둔다.
+# 배포는 커밋된 소스로 이미지를 빌드하는 방식이라, resources 를 통째로 제외하면
+# application.yml 도, :shared 에서 복사해 오는 legal/*.json 도 없는 채로 배포돼
+# 컨텍스트 기동부터 실패한다. 설정 파일은 전부 ${VAR} 참조라 비밀값이 들어 있지
+# 않으므로 커밋한다. 실제 값은 spring/.env(로컬) 와 Secret Manager/Cloud Run
+# 환경변수(운영)에만 둔다.
 spring/src/main/resources/*
 !spring/src/main/resources/application.yml

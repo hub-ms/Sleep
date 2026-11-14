@@ -6,7 +6,6 @@ CREATE TABLE UserEntity (
     userId INTEGER NOT NULL PRIMARY KEY,
     email TEXT,
     nickname TEXT NOT NULL,
-    profileImageUrl TEXT,
     isPremium INTEGER AS Boolean NOT NULL DEFAULT 0,
     isActive INTEGER AS Boolean NOT NULL DEFAULT 1,
     lastLoginAt TEXT AS LocalDateTime,

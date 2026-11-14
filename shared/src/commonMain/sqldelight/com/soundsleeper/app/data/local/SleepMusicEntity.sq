@@ -11,7 +11,6 @@ CREATE TABLE SleepMusicEntity (
     volume REAL AS Float NOT NULL DEFAULT 0.8,
 
     isFavorite INTEGER AS Boolean NOT NULL DEFAULT 0,
-    isLooping INTEGER AS Boolean NOT NULL DEFAULT 1,
     isPremium INTEGER AS Boolean NOT NULL DEFAULT 0
 );
 

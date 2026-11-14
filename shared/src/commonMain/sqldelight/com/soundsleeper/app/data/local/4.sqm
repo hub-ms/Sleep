@@ -1,0 +1,82 @@
+-- 스키마 버전 4 -> 5
+--
+-- SleepSessionEntity 에 wakeTime(기상 시각) 컬럼을 추가한다. 지금까지는 DB 에 저장되지
+-- 않고 toDomain() 에서 항상 1970-01-01 로 하드코딩됐다(SleepSessionLocalMapper 참고).
+-- 기존 세션은 정확한 기상 시각을 다시 알아낼 방법이 없으므로, createdAt(세션 기록
+-- 시각 — 보통 기상 직후에 저장된다)을 대신 채워 넣는다. createdAt 은 UTC epoch millis라
+-- strftime 의 unixepoch 변환은 UTC 기준으로 나온다 — 마이그레이션 시점엔 그 세션이 기록된
+-- 기기의 로컬 타임존 오프셋을 알 수 없어 반영하지 못한다. 과거 세션에 한해서만의 근사치다.
+--
+-- 동시에 더 이상 Kotlin 코드 어디에서도 쓰이지 않는 sensorCsv/environmentCsv/updatedAt
+-- 컬럼을 제거한다(SleepSession.CsvData/Timestamp 도 같이 삭제됨). minSdk 31(SQLite 3.32)에는
+-- ALTER TABLE ... DROP COLUMN 이 없으므로 2.sqm 과 같은 방식(새 표로 옮겨 담기)을 쓴다.
+
+CREATE TABLE SleepSessionEntity_new (
+    sessionId TEXT NOT NULL PRIMARY KEY,
+    date TEXT NOT NULL,
+    wakeTime TEXT NOT NULL,
+
+    environmentHistory TEXT NOT NULL,
+    environmentStats TEXT NOT NULL,
+    environmentFlags TEXT NOT NULL,
+
+    awakeMinutes REAL NOT NULL,
+    lightMinutes REAL NOT NULL,
+    deepMinutes REAL NOT NULL,
+    remMinutes REAL NOT NULL,
+    targetMinutes REAL NOT NULL,
+    sleepLatencyMinutes REAL NOT NULL,
+    stageTimeline TEXT NOT NULL,
+    stagesDistribution TEXT NOT NULL,
+
+    wakeCount INTEGER NOT NULL,
+    sleepEfficiency INTEGER NOT NULL,
+
+    createdAt INTEGER NOT NULL,
+    playedMusicName TEXT
+);
+
+INSERT INTO SleepSessionEntity_new (
+    sessionId,
+    date,
+    wakeTime,
+    environmentHistory,
+    environmentStats,
+    environmentFlags,
+    awakeMinutes,
+    lightMinutes,
+    deepMinutes,
+    remMinutes,
+    targetMinutes,
+    sleepLatencyMinutes,
+    stageTimeline,
+    stagesDistribution,
+    wakeCount,
+    sleepEfficiency,
+    createdAt,
+    playedMusicName
+)
+SELECT
+    sessionId,
+    date,
+    strftime('%Y-%m-%dT%H:%M:%S', createdAt / 1000, 'unixepoch'),
+    environmentHistory,
+    environmentStats,
+    environmentFlags,
+    awakeMinutes,
+    lightMinutes,
+    deepMinutes,
+    remMinutes,
+    targetMinutes,
+    sleepLatencyMinutes,
+    stageTimeline,
+    stagesDistribution,
+    wakeCount,
+    sleepEfficiency,
+    createdAt,
+    playedMusicName
+FROM SleepSessionEntity;
+
+DROP TABLE SleepSessionEntity;
+
+ALTER TABLE SleepSessionEntity_new RENAME TO SleepSessionEntity;

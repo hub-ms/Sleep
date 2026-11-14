@@ -6,10 +6,12 @@ import kotlin.Int;
 import kotlin.collections.List;
 import kotlin.collections.Map;
 import kotlinx.datetime.LocalDate;
+import kotlinx.datetime.LocalDateTime;
 
 CREATE TABLE SleepSessionEntity (
     sessionId TEXT NOT NULL PRIMARY KEY,
     date TEXT AS LocalDate NOT NULL,
+    wakeTime TEXT AS LocalDateTime NOT NULL,
 
     environmentHistory TEXT AS List<EnvironmentFeature.Snapshot> NOT NULL,
     environmentStats TEXT AS EnvironmentFeature.Statistics NOT NULL,
@@ -28,10 +30,8 @@ CREATE TABLE SleepSessionEntity (
     wakeCount INTEGER AS Int NOT NULL,
     sleepEfficiency INTEGER AS Int NOT NULL,
 
-    sensorCsv TEXT NOT NULL ,
-    environmentCsv TEXT NOT NULL,
     createdAt INTEGER NOT NULL,
-    updatedAt INTEGER NOT NULL
+    playedMusicName TEXT
 );
 insertSession: INSERT OR REPLACE INTO SleepSessionEntity VALUES ?;
 getSessionByDate:
@@ -56,3 +56,4 @@ getSessionById:
 SELECT * FROM SleepSessionEntity
 WHERE sessionId = :sessionId;
 deleteSession: DELETE FROM SleepSessionEntity WHERE sessionId = ?;
+deleteAllSessions: DELETE FROM SleepSessionEntity;

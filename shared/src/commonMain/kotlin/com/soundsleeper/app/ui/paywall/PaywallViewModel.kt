@@ -2,6 +2,7 @@ package com.soundsleeper.app.ui.paywall
 
 import com.soundsleeper.app.domain.model.BillingProducts
 import com.soundsleeper.app.domain.model.BillingPurchaseState
+import com.soundsleeper.app.domain.model.PricingTier
 import com.soundsleeper.app.domain.model.User
 import com.soundsleeper.app.domain.repository.AuthRepository
 import com.soundsleeper.app.domain.repository.BillingRepository
@@ -81,7 +82,16 @@ class PaywallViewModel(
             runCatching { playBillingManager.queryProductDetails(BillingProducts.ALL_PRODUCTS) }
                 .onFailure { Napier.e("구독 상품 조회 실패: ${it.message}", it) }
 
+        // 그랜드파더링: 구가/신가 base plan 이 같은 결제 주기로 동시에 존재할 수 있으므로,
+        // 아래 distinctBy(주기) 전에 이 유저의 코호트에 해당하는 base plan 만 남긴다.
+        // 조회 실패 시에는 구가(기존 동작)로 안전하게 처리한다.
+        val pricingTier = billingRepository.getPricingTier()
+            .onFailure { Napier.e("요금제 코호트 조회 실패: ${it.message}", it) }
+            .getOrDefault(PricingTier(legacyEligible = true))
+        val allowedBasePlanIds = BillingProducts.basePlanIdsFor(pricingTier)
+
         val rawProducts = productsResult.getOrDefault(emptyList())
+            .filter { it.basePlanId in allowedBasePlanIds }
 
 // 2. 동일한 주기 내에서 '무료체험이 있는 플랜'이 리스트 앞쪽으로 오도록 우선순위 정렬을 합니다.
         val prioritizedProducts = rawProducts.sortedWith(

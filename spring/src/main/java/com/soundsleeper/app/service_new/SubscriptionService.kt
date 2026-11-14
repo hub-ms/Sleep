@@ -1,5 +1,6 @@
 package com.soundsleeper.app.service_new
 
+import com.soundsleeper.app.config.PricingProperties
 import com.soundsleeper.app.entity_new.SubscriptionEntity
 import com.soundsleeper.app.entity_new.SubscriptionStatusType
 import com.soundsleeper.app.exception.BillingException
@@ -8,6 +9,7 @@ import com.soundsleeper.app.repository_new.UserJpaRepository
 import com.soundsleeper.app.data.remote.dto.request.PurchaseVerifyRequest
 import com.soundsleeper.app.data.remote.dto.request.RestorePurchasesRequest
 import com.soundsleeper.app.data.remote.dto.response.SubscriptionResponse
+import com.soundsleeper.app.dto_new.response.PricingTierResponse
 import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
@@ -26,6 +28,7 @@ class SubscriptionService(
     private val googlePlayBillingService: GooglePlayBillingService,
     private val subscriptionRepository: SubscriptionJpaRepository,
     private val userRepository: UserJpaRepository,
+    private val pricingProperties: PricingProperties,
 ) {
     private val log = LoggerFactory.getLogger(SubscriptionService::class.java)
 
@@ -82,6 +85,18 @@ class SubscriptionService(
     fun currentStatus(userId: Long): SubscriptionResponse {
         val active = subscriptionRepository.findFirstByUserIdAndStatusInOrderByExpiryTimeDesc(userId, ACTIVE_STATUSES)
         return active?.toResponse() ?: SubscriptionResponse(isPremium = false)
+    }
+
+    // 가입일이 전환 시각보다 이전이면 구가를 유지한다. cutoff 가 비어 있으면(전환 전) 항상
+    // true — 신가 base plan 을 아직 안 만든 상태에서 괜히 신규 유저를 걸러내지 않도록.
+    fun pricingTier(userId: Long): PricingTierResponse {
+        val cutoff = pricingProperties.legacyCutoffAt ?: return PricingTierResponse(legacyEligible = true)
+        val createdAt = userRepository.findById(userId).orElse(null)
+            ?.createdAt
+            ?.atZone(ZoneId.systemDefault())
+            ?.toInstant()
+            ?: return PricingTierResponse(legacyEligible = true)
+        return PricingTierResponse(legacyEligible = createdAt.isBefore(cutoff))
     }
 
     @Transactional

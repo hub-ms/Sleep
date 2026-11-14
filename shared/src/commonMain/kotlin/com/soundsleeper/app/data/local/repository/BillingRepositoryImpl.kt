@@ -6,6 +6,7 @@ import com.soundsleeper.app.data.remote.mapper.toDomain
 import com.soundsleeper.app.data.remote.mapper.toPurchaseVerifyRequest
 import com.soundsleeper.app.data.remote.mapper.toRestorePurchasesRequest
 import com.soundsleeper.app.domain.model.BillingPurchaseResult
+import com.soundsleeper.app.domain.model.PricingTier
 import com.soundsleeper.app.domain.model.SubscriptionStatus
 import com.soundsleeper.app.domain.repository.BillingRepository
 
@@ -28,6 +29,10 @@ class BillingRepositoryImpl(
         billingApi.getStatus()
             .map { it.toDomain() }
             .applyEntitlement()
+
+    override suspend fun getPricingTier(): Result<PricingTier> =
+        billingApi.getPricingTier().map { it.toDomain() }
+
     private fun Result<SubscriptionStatus>.applyEntitlement(): Result<SubscriptionStatus> =
         onSuccess {
             userCacheManager.updatePremiumStatus(it)

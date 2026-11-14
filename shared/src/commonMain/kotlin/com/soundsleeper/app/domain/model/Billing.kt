@@ -67,6 +67,12 @@ data class SubscriptionStatus(
     val expiryTimeMillis: Long? = null,
     val willRenew: Boolean = false,
 )
+
+/** 서버가 가입일 기준으로 판정해 내려주는 요금제 코호트. true 면 구가 유지 대상. */
+data class PricingTier(
+    val legacyEligible: Boolean,
+)
+
 object BillingProducts {
     /**
      * Play Console 의 구독 상품 ID.
@@ -77,14 +83,31 @@ object BillingProducts {
      */
     const val PREMIUM_SUBSCRIPTION = "somniwave_premium"
 
-    // base plan ID 상수는 두지 않는다. Play Console 의 base plan ID 철자에 의존하는 대신
-    // 결제 주기(billingPeriodIso8601: P1M / P1Y)로 월간·연간을 판정한다 — 철자가 바뀌어도
-    // 화면이 조용히 깨지지 않는다.
+    // base plan ID 상수는 원래 두지 않았다 — 결제 주기(billingPeriodIso8601: P1M / P1Y)만으로
+    // 월간·연간을 판정하면 Play Console의 base plan ID 철자가 바뀌어도 화면이 깨지지 않기
+    // 때문이다. 하지만 그랜드파더링(기존/복귀 유저는 구가 유지, 신규 유저는 신가)이 들어오면
+    // 같은 주기에 가격이 다른 base plan 두 개가 동시에 존재하므로, 주기만으로는 둘을 구분할
+    // 수 없다 — 그래서 이 두 쌍만큼은 ID로 명시한다.
     //
-    // 참고로 현재 콘솔 구성은 기본 요금제 둘(`somniwave-premium-monthly`,
-    // `somniwave-premium-yearly`)과 연간에 붙은 오퍼 하나
-    // (`somniwave-premium-yearly-benefit`: 7일 무료 → 1년 반값 → 정상가)다.
-    // 오퍼는 카드가 아니라 가격 단계이므로 화면에는 카드가 두 장 그려진다.
+    // 기존 콘솔 구성(구가, 월 5,900 / 연 29,000): `somniwave-premium-monthly`,
+    // `somniwave-premium-yearly` + 연간 오퍼 `somniwave-premium-yearly-benefit`
+    // (7일 무료 → 1년 반값 → 정상가). 이미 구독 중인 유저가 걸려 있으므로 그대로 둔다.
+    //
+    // 신가(월 7,900 / 연 39,000)는 Play Console에 아직 없다 — 신규 전용 분기를 켜려면
+    // 아래 ID로 base plan을 새로 만들고 가격을 매겨야 한다.
+    const val LEGACY_MONTHLY_BASE_PLAN = "somniwave-premium-monthly"
+    const val LEGACY_YEARLY_BASE_PLAN = "somniwave-premium-yearly"
+    const val CURRENT_MONTHLY_BASE_PLAN = "somniwave-premium-monthly-v2"
+    const val CURRENT_YEARLY_BASE_PLAN = "somniwave-premium-yearly-v2"
+
+    /** [tier]에 해당하는 base plan ID만. Play Console에 신가 base plan이 없는 동안은
+     * legacyEligible이 아니어도 구가 ID가 섞여 보일 수 있다 — 콘솔에 신가를 만들고 나면
+     * 정확히 분리된다. */
+    fun basePlanIdsFor(tier: PricingTier): Set<String> = if (tier.legacyEligible) {
+        setOf(LEGACY_MONTHLY_BASE_PLAN, LEGACY_YEARLY_BASE_PLAN)
+    } else {
+        setOf(CURRENT_MONTHLY_BASE_PLAN, CURRENT_YEARLY_BASE_PLAN)
+    }
 
     // 구글 API 호출 시 사용할 상품 리스트
     val ALL_PRODUCTS = listOf(PREMIUM_SUBSCRIPTION)

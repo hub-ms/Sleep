@@ -2,6 +2,7 @@ package com.soundsleeper.app.data.remote.api
 
 import com.soundsleeper.app.data.remote.dto.request.PurchaseVerifyRequest
 import com.soundsleeper.app.data.remote.dto.request.RestorePurchasesRequest
+import com.soundsleeper.app.data.remote.dto.response.PricingTierResponse
 import com.soundsleeper.app.data.remote.dto.response.SubscriptionResponse
 import io.github.aakira.napier.Napier
 import io.ktor.client.*
@@ -46,4 +47,12 @@ class BillingApi(
         }
         response.body<SubscriptionResponse>()
     }.onFailure { Napier.e("getStatus 예외: ${it.message}", it) }
+
+    suspend fun getPricingTier(): Result<PricingTierResponse> = runCatching {
+        val response = client.get("api/billing/pricing-tier")
+        if (response.status.value >= 400) {
+            throw Exception("Get pricing tier failed: ${response.status}")
+        }
+        response.body<PricingTierResponse>()
+    }.onFailure { Napier.e("getPricingTier 예외: ${it.message}", it) }
 }

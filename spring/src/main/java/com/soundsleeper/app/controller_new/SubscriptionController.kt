@@ -5,6 +5,7 @@ import com.soundsleeper.app.service_new.SubscriptionService
 import com.soundsleeper.app.data.remote.dto.request.PurchaseVerifyRequest
 import com.soundsleeper.app.data.remote.dto.request.RestorePurchasesRequest
 import com.soundsleeper.app.data.remote.dto.response.SubscriptionResponse
+import com.soundsleeper.app.dto_new.response.PricingTierResponse
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -50,6 +51,14 @@ class SubscriptionController(
     ): ResponseEntity<SubscriptionResponse> {
         if (principal == null) return ResponseEntity.status(HttpStatus.FORBIDDEN).build()
         return ResponseEntity.ok(subscriptionService.currentStatus(principal.username.toLong()))
+    }
+
+    @GetMapping("/pricing-tier")
+    fun pricingTier(
+        @AuthenticationPrincipal principal: User?,
+    ): ResponseEntity<PricingTierResponse> {
+        if (principal == null) return ResponseEntity.status(HttpStatus.FORBIDDEN).build()
+        return ResponseEntity.ok(subscriptionService.pricingTier(principal.username.toLong()))
     }
 
     @ExceptionHandler(BillingException::class)

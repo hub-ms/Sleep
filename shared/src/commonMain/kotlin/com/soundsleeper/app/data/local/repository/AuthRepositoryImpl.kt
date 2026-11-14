@@ -6,11 +6,8 @@ import com.soundsleeper.app.data.local.dao.UserDao
 import com.soundsleeper.app.data.local.mapper.toUserDomain
 import com.soundsleeper.app.data.preferences.AppPreferencesManager
 import com.soundsleeper.app.data.remote.api.AuthApi
-import com.soundsleeper.app.data.remote.dto.request.EmailConnectRequest
-import com.soundsleeper.app.data.remote.dto.request.EmailVerifyRequest
 import com.soundsleeper.app.data.remote.dto.request.SocialConnectRequest
 import com.soundsleeper.app.data.remote.dto.response.AuthInfoResponse
-import com.soundsleeper.app.data.remote.dto.response.UserResponse
 import com.soundsleeper.app.data.remote.mapper.responseToUser
 import com.soundsleeper.app.data.auth.SessionManager
 import com.soundsleeper.app.domain.model.AuthStatus
@@ -90,28 +87,8 @@ class AuthRepositoryImpl(
         socialLogin(AuthProvider.KAKAO, token, restore).getOrThrow()
     }
 
-    override suspend fun verifyEmailToken(token: String): Result<User> =
-        authApi.verifyEmailToken(token)
-            .onSuccess { response ->
-                appPreferencesManager.saveProvider(AuthProvider.EMAIL)
-                saveAuthInfo(response)
-            }
-            .map { it.user.responseToUser() }
-
     override suspend fun connectSocial(provider: AuthProvider, jwt: String, socialToken: String): Result<Unit> =
         authApi.connectSocial(SocialConnectRequest(provider, socialToken))
-
-    override suspend fun sendAuthCode(email: String): Result<Unit> = authApi.sendAuthCode(email)
-
-    override suspend fun verifyAuthCode(email: String, code: String): Result<AuthInfoResponse> =
-        authApi.verifyAuthCode(EmailVerifyRequest(email = email, code = code))
-            .onSuccess { authInfo ->
-                appPreferencesManager.saveProvider(AuthProvider.EMAIL)
-                saveAuthInfo(authInfo)
-            }
-
-    override suspend fun connectEmail(jwt: String, email: String, code: String): Result<HttpResponse> =
-        authApi.connectEmail(EmailConnectRequest(email = email, code = code))
 
     override suspend fun refreshToken(refreshToken: String): Result<AuthInfoResponse> =
         authApi.refreshToken(refreshToken)
@@ -122,6 +99,7 @@ class AuthRepositoryImpl(
 
     override suspend fun logout(): Result<Unit> = runCatching {
         authApi.logout()
+        socialAuthManager.logout()
         sessionManager.clearSession()
         userCacheManager.clearUser()
         purchaseIdentityManager.reset()
@@ -129,6 +107,7 @@ class AuthRepositoryImpl(
 
     override suspend fun withdraw(reason: String?): Result<Unit> =
         authApi.withdraw(reason).onSuccess {
+            socialAuthManager.logout()
             sessionManager.clearSession()
             userCacheManager.clearUser()
             purchaseIdentityManager.reset()
@@ -139,50 +118,12 @@ class AuthRepositoryImpl(
     override suspend fun fetchConnectedProviders(): Result<Set<AuthProvider>> =
         authApi.getUserInfo().map { it.connectedProviders }
 
-    override suspend fun changePrimaryProvider(jwt: String, provider: AuthProvider): Result<HttpResponse> =
-        authApi.changePrimaryProvider(provider)
-            .onSuccess {
-                appPreferencesManager.saveProvider(provider)
-            }
-
     override suspend fun disconnectSocial(jwt: String, provider: AuthProvider): Result<HttpResponse> =
         authApi.disconnectSocial(provider)
-
-    override suspend fun disconnectEmail(jwt: String): Result<HttpResponse> =
-        authApi.disconnectEmail()
 
     override suspend fun resetLocalUserData(): Result<Unit> = runCatching {
         appPreferencesManager.resetLocalUserData()
     }
-
-    override suspend fun updateProfile(
-        nickname: String?,
-        email: String?,
-        imageBytes: ByteArray?,
-        resetImage: Boolean,
-        socialProvider: AuthProvider?,
-        socialAccessToken: String?,
-    ): Result<User> = authApi.updateProfile(
-        nickname = nickname,
-        email = email,
-        imageBytes = imageBytes,
-        resetImage = resetImage,
-        socialProvider = socialProvider,
-        socialAccessToken = socialAccessToken,
-    ).map { response ->
-        response.responseToUser().also {
-            userCacheManager.saveUser(it)
-        }
-    }
-
-    override suspend fun getChannelTalkHash(): Result<String> =
-        authApi.getChannelTalkHash().map { it.memberHash }
-
-    override suspend fun saveSocialUser(provider: AuthProvider, userResponse: UserResponse): Result<User> = runCatching {
-        userResponse.responseToUser().also {
-            userCacheManager.saveUser(it)
-        }
-    }.onFailure { e -> Napier.e("소셜 유저 저장 실패: ${e.message}") }
     private suspend fun saveAuthInfo(authInfoResponse: AuthInfoResponse) {
         saveSignupFlag(authInfoResponse)
 

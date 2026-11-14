@@ -8,25 +8,24 @@ package com.soundsleeper.app.platform
  */
 actual class SleepStageClassifier {
     actual companion object {
-        actual const val CONTEXT_LEN = 60
+        /** `ml/script/train.py` 의 CONTEXT_LEN 과 같아야 한다(androidMain 과도 같아야 한다). */
+        actual const val CONTEXT_LEN = 20
 
         // 모델이 없으므로 정규화 기준도 비어 있습니다. isReady()가 false라 참조되지 않습니다.
-        actual val ACCEL_CHANNEL_MEAN = floatArrayOf()
-        actual val ACCEL_CHANNEL_STD = floatArrayOf()
-        actual val AUDIO_MEL_MEAN = floatArrayOf()
-        actual val AUDIO_MEL_STD = floatArrayOf()
+        actual val RAW_CHANNEL_MEAN = floatArrayOf()
+        actual val RAW_CHANNEL_STD = floatArrayOf()
+        actual val SCALAR_MEAN = floatArrayOf()
+        actual val SCALAR_STD = floatArrayOf()
     }
 
     actual fun classifySleepStage(
-        accelData: List<List<FloatArray>>,
-        audioMelData: List<List<FloatArray>>?,
-        timeBucketId: Int,
+        rawData: List<List<FloatArray>>,
+        scalarData: List<FloatArray>,
     ): Int = 0
 
     actual fun classifyProbabilities(
-        accelData: List<List<FloatArray>>,
-        audioMelData: List<List<FloatArray>>?,
-        timeBucketId: Int,
+        rawData: List<List<FloatArray>>,
+        scalarData: List<FloatArray>,
     ): FloatArray = FloatArray(AccelChannels.NUM_CLASSES).also { it[0] = 1f }
 
     actual fun close() {}

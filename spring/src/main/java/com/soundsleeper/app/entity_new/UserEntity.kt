@@ -26,7 +26,9 @@ class UserEntity(
     var nicknameUpdatedAt: LocalDateTime? = null,
 
     var email: String? = null,
-    var profileImageUrl: String? = null,
+
+    @Column(name = "email_verified", nullable = false)
+    var emailVerified: Boolean = false,
 
     @Column(nullable = false)
     var isActive: Boolean = true,
@@ -49,9 +51,6 @@ class UserEntity(
     @Column(nullable = false)
     var isDeleted: Boolean = false,
 
-    @Enumerated(EnumType.STRING)
-    var primaryProvider: AuthProvider? = null,
-
     @ElementCollection(fetch = FetchType.LAZY)
     @CollectionTable(
         name = "user_connected_providers",
@@ -60,12 +59,4 @@ class UserEntity(
     @Column(name = "provider")
     @Enumerated(EnumType.STRING)
     var connectedProviders: MutableSet<AuthProvider> = mutableSetOf(),
-
-    @Column(nullable = false)
-    var email_verified: Boolean = false
-) {
-    fun updateEmail(newEmail: String) {
-        require(newEmail.isNotBlank()) { "이메일은 비어있을 수 없습니다" }
-        this.email = newEmail
-    }
-}
+)

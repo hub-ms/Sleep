@@ -15,14 +15,14 @@ import com.soundsleeper.app.platform.AndroidSocialAuthService
 import com.soundsleeper.app.AppConfig
 import com.soundsleeper.app.DatabaseHolder
 import com.soundsleeper.app.platform.SleepStageClassifier
-import com.soundsleeper.app.platform.AndroidBiometricAuthenticator
-import com.soundsleeper.app.platform.AndroidEmailLauncher
-import com.soundsleeper.app.platform.BiometricAuthenticator
-import com.soundsleeper.app.platform.EmailLauncher
 import com.soundsleeper.app.platform.SocialAuthManager
 import com.soundsleeper.app.platform.AndroidAudioSystem
+import com.soundsleeper.app.platform.AndroidHeartRateSource
+import com.soundsleeper.app.platform.HeartRateSource
 import com.soundsleeper.app.platform.BedtimeReminderScheduler
 import com.soundsleeper.app.platform.AndroidBedtimeReminderScheduler
+import com.soundsleeper.app.platform.WakeAlarmScheduler
+import com.soundsleeper.app.platform.AndroidWakeAlarmScheduler
 import com.soundsleeper.app.platform.ChatSupportManager
 import com.soundsleeper.app.platform.AndroidChatSupportManager
 import com.soundsleeper.app.platform.CrashReporter
@@ -32,6 +32,7 @@ import com.soundsleeper.app.data.local.generated.SleepDatabase
 import com.soundsleeper.app.data.local.repository.AuthRepositoryImpl
 import com.soundsleeper.app.data.local.repository.BillingRepositoryImpl
 import com.soundsleeper.app.data.local.repository.LegalRepositoryImpl
+import com.soundsleeper.app.data.local.repository.ProgressRepositoryImpl
 import com.soundsleeper.app.data.local.repository.SleepAdviceRepositoryImpl
 import com.soundsleeper.app.data.local.repository.SleepMusicRepositoryImpl
 import com.soundsleeper.app.data.local.repository.SleepSessionRepositoryImpl
@@ -40,15 +41,21 @@ import com.soundsleeper.app.data.local.repository.VersionRepositoryImpl
 import com.soundsleeper.app.data.remote.api.AuthApi
 import com.soundsleeper.app.data.remote.api.BillingApi
 import com.soundsleeper.app.data.remote.api.LegalApi
+import com.soundsleeper.app.domain.repository.ProgressRepository
+import com.soundsleeper.app.data.remote.api.ProgressApi
 import com.soundsleeper.app.domain.repository.SleepAdviceRepository
-import com.soundsleeper.app.data.remote.api.SleepAdviceApi
 import com.soundsleeper.app.data.remote.api.SleepApi
+import com.soundsleeper.app.data.remote.api.SleepAdviceApi
+import com.soundsleeper.app.data.remote.api.SleepSessionApi
+import com.soundsleeper.app.data.remote.api.VersionApi
 import com.soundsleeper.app.platform.PlayBillingManager
 import com.soundsleeper.app.platform.PurchaseIdentityManager
 import com.soundsleeper.app.data.remote.dto.response.AuthInfoResponse
 import com.soundsleeper.app.platform.AesGcmSecureStorage
 import com.soundsleeper.app.platform.AndroidTrackingManager
 import com.soundsleeper.app.platform.AndroidMusicPlayer
+import com.soundsleeper.app.platform.AndroidBrainwaveEngine
+import com.soundsleeper.app.platform.BrainwaveEngine
 import com.soundsleeper.app.platform.AudioSystem
 import com.soundsleeper.app.platform.MusicPlayer
 import com.soundsleeper.app.platform.SocialAuthService
@@ -102,6 +109,9 @@ fun androidModule(appConfig: AppConfig) = module {
     single<DatabaseDriverFactory> { DatabaseDriverFactory(androidContext()) }
 
     single<AudioSystem> { AndroidAudioSystem(androidContext()) }
+    // 스마트워치 심박. Health Connect 가 없거나 권한이 없으면 read() 가 null 을
+    // 돌려주고 모델은 hr_available=0 으로 동작한다 — 등록만으로 안전하다.
+    single<HeartRateSource> { AndroidHeartRateSource(androidContext()) }
 
     single<HttpClient> {
         val tokenRepository: TokenRepository = get()
@@ -206,29 +216,31 @@ fun androidModule(appConfig: AppConfig) = module {
 
     // ── 플랫폼 서비스 ────────────────────────────────────────
     single<SocialAuthManager> { SocialAuthManager(androidContext(), appConfig.googleOAuthClientId) }
-    single<BiometricAuthenticator> { AndroidBiometricAuthenticator() }
-    // 예전에는 Koin 에 없어서 EmailAuthScreen 이 아무것도 하지 않는 익명 구현을 직접
-    // 넘기고 있었다 - 인증 메일을 보낸 뒤 메일앱이 열리지 않던 원인.
-    single<EmailLauncher> { AndroidEmailLauncher(androidContext()) }
     single<BedtimeReminderScheduler> { AndroidBedtimeReminderScheduler(androidContext()) }
-    single<ChatSupportManager> { AndroidChatSupportManager(androidContext(), appConfig.channelTalkPluginKey) }
+    single<WakeAlarmScheduler> { AndroidWakeAlarmScheduler(androidContext()) }
+    single<ChatSupportManager> { AndroidChatSupportManager(androidContext(), appConfig.kakaoChannelPublicId) }
     single<CrashReporter> { FirebaseCrashReporter() }
     // ── API ─────────────────────────────────────────────────
     single { AuthApi(get()) }
     single { BillingApi(get()) }
     single { SleepAdviceApi(get()) }
+    single { SleepSessionApi(get()) }
     single { SleepApi(get()) }
     single { LegalApi(get()) }
+    single { ProgressApi(get()) }
+    single { VersionApi(get(), appConfig.baseUrl) }
 
     single { PlayBillingManager(androidContext()) }
     single { PurchaseIdentityManager() }
     single<BillingRepository> { BillingRepositoryImpl(get(), get()) }
     single<SleepAdviceRepository> { SleepAdviceRepositoryImpl(get(), get()) }
+    single<ProgressRepository> { ProgressRepositoryImpl(get()) }
 
     single<TokenRepository> {
         TokenRepositoryImpl(get(), get(), get())
     }
     single<MusicPlayer> { AndroidMusicPlayer() }
+    single<BrainwaveEngine> { AndroidBrainwaveEngine() }
     single<AuthRepository> {
         AuthRepositoryImpl(get(), get(), get(), get(), get(), get(), get(), get(), get())
     }
@@ -236,10 +248,12 @@ fun androidModule(appConfig: AppConfig) = module {
         SleepMusicRepositoryImpl(get())
     }
     single<SleepSessionRepository> {
-        SleepSessionRepositoryImpl(get(),get(), get(), get(), get(), get(),get())
+        // 마지막 get() 은 HeartRateSource — 워치 심박. Koin 에 등록돼 있으면 주입되고,
+        // 없으면 null 로 떨어져 모델이 hr_available=0 으로 동작한다.
+        SleepSessionRepositoryImpl(get(), get(), get(), get(), get(), get(), get(), get())
     }
     single<VersionRepository> {
-        VersionRepositoryImpl()
+        VersionRepositoryImpl(get())
     }
 
     single<LegalRepository> {
@@ -253,9 +267,10 @@ fun androidModule(appConfig: AppConfig) = module {
             sensorBridge = get(),
             musicPlayer = get(),
             activeSessionStore = get(),
+            wakeAlarmScheduler = get(),
             sleepSettingRepository = get(),
             audioSystem = get(),
-            // 모델 파일(assets/sleep_model.tflite)이 없을 때 mock 수면단계로 측정을 진행할지.
+            // 모델 파일(composeResources/files/sleep_model.tflite)이 없을 때 mock 수면단계로 측정을 진행할지.
             // 디버그 빌드에서만 허용한다 — 릴리즈는 모델이 없으면 지금처럼 측정을 거부해야 한다
             // (SleepStageClassifier.mockModeEnabled 의 설명 참고).
             allowMockModel = appConfig.isDebug

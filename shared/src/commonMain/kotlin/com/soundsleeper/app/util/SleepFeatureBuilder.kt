@@ -79,8 +79,14 @@ object SleepFeatureBuilder {
      *
      * @return (trend, variability)
      */
-    fun computeCausalTrendVariability(recentMeans: List<Float>, currentMean: Float): Pair<Float, Float> {
-        val window = recentMeans + currentMean
+    fun computeCausalTrendVariability(
+        recentMeans: List<Float>,
+        currentMean: Float,
+        lookback: Int = AccelChannels.LOOKBACK_3MIN,
+    ): Pair<Float, Float> {
+        // preprocess.py 의 causal_trend_variability 와 같은 창: 과거 (lookback-1) 개 + 현재 1개.
+        val window = if (lookback > 1) recentMeans.takeLast(lookback - 1) + currentMean
+        else listOf(currentMean)
         if (window.size < 3) return 0f to 0f
 
         val n = window.size
@@ -104,30 +110,15 @@ object SleepFeatureBuilder {
     }
 
     /**
-     * 한 에포크의 (WINDOW_SIZE × NUM_CHANNELS) 모델 입력을 조립합니다.
-     * 채널 순서는 [AccelChannels]의 CH_* 정의를 따릅니다.
+     * 한 에포크의 raw_input (WINDOW_SIZE × NUM_CHANNELS=4) 을 조립합니다.
+     * 채널 순서는 [AccelChannels] 의 CH_* 정의이고 `preprocess.py` 의 build_epoch_raw 와 같습니다.
      *
-     * @param resampled WINDOW_SIZE개로 리샘플된 원시 샘플. 각 FloatArray의 앞 3개가 accel x/y/z입니다.
+     * 💡 예전에는 여기서 7채널을 만들면서 activity_variability / activity_trend / time_feature 를
+     * 1500 번 복제해 넣었습니다. 그 셋은 에포크 안에서 상수라 입력의 43% 가 같은 값의 반복이었습니다.
+     * 지금은 파형 4채널만 만들고 상수는 [buildEpochScalars] 로 보냅니다.
      */
-    fun buildEpochChannels(
-        resampled: List<FloatArray>,
-        variability: Float,
-        trend: Float,
-        timeFeature: Float,
-    ): List<FloatArray> {
-        var sumX = 0.0
-        var sumY = 0.0
-        var sumZ = 0.0
-        for (sample in resampled) {
-            sumX += sample.getOrElse(AccelChannels.CH_ACCEL_X) { 0f }
-            sumY += sample.getOrElse(AccelChannels.CH_ACCEL_Y) { 0f }
-            sumZ += sample.getOrElse(AccelChannels.CH_ACCEL_Z) { 1f }
-        }
-        val n = resampled.size.coerceAtLeast(1)
-        val avgX = (sumX / n).toFloat()
-        val avgY = (sumY / n).toFloat()
-        val avgZ = (sumZ / n).toFloat()
-
+    fun buildEpochChannels(resampled: List<FloatArray>): List<FloatArray> {
+        val (avgX, avgY, avgZ) = epochMeanAccel(resampled)
         return resampled.map { sample ->
             val x = sample.getOrElse(AccelChannels.CH_ACCEL_X) { 0f }
             val y = sample.getOrElse(AccelChannels.CH_ACCEL_Y) { 0f }
@@ -137,11 +128,206 @@ object SleepFeatureBuilder {
                 it[AccelChannels.CH_ACCEL_Y] = y
                 it[AccelChannels.CH_ACCEL_Z] = z
                 it[AccelChannels.CH_TILT] = computeTilt(x, y, z, avgX, avgY, avgZ)
-                it[AccelChannels.CH_ACTIVITY_VARIABILITY] = variability
-                it[AccelChannels.CH_ACTIVITY_TREND] = trend
-                it[AccelChannels.CH_TIME_FEATURE] = timeFeature
             }
         }
+    }
+
+    /** 에포크 평균 가속도 (gravity_x/y/z). Double 로 누적해 학습 쪽 float64 와 맞춥니다. */
+    fun epochMeanAccel(resampled: List<FloatArray>): Triple<Float, Float, Float> {
+        if (resampled.isEmpty()) return Triple(0f, 0f, 1f)
+        var sx = 0.0
+        var sy = 0.0
+        var sz = 0.0
+        for (sample in resampled) {
+            sx += sample.getOrElse(AccelChannels.CH_ACCEL_X) { 0f }
+            sy += sample.getOrElse(AccelChannels.CH_ACCEL_Y) { 0f }
+            sz += sample.getOrElse(AccelChannels.CH_ACCEL_Z) { 1f }
+        }
+        val n = resampled.size
+        return Triple((sx / n).toFloat(), (sy / n).toFloat(), (sz / n).toFloat())
+    }
+
+    /**
+     * 한 에포크의 scalar_input (NUM_SCALARS=19) 를 조립합니다.
+     * 순서·정의는 `preprocess.py` 의 build_epoch_scalars / build_hr_scalars 와
+     * **완전히 같아야** 합니다 — 어긋나면 모델이 조용히 엉뚱한 특징을 받습니다
+     * (SleepFeatureBuilderParityTest 가 검사합니다).
+     *
+     * 심박 6열은 [bpmHistory] 가 null 이거나 창이 모자라면 **전부 0** 입니다. 폰에는 심박
+     * 센서가 없기 때문인데, 이게 안전한 이유는 학습에서 `train.py --hr-dropout` 이 창 단위로
+     * 심박을 꺼 가며 **정확히 이 상태**를 보여 줬기 때문입니다. 워치(Health Connect)가
+     * 붙으면 [bpmHistory] 만 넘기면 됩니다.
+     *
+     * ⚠️ 심박 특징을 개별 인자로 받지 않고 **이력(history)** 으로 받는 이유: 5개 중 4개가
+     * 여러 에포크 창을 봐야 하고(var5·var15·rmssd·rel), 그 창 정의가 파이썬과 어긋나면
+     * 조용히 틀린다. 창 계산을 [computeHrScalars] 한 곳에 모아 파이썬
+     * `build_hr_scalars` 를 그대로 옮긴다.
+     *
+     * 호흡 주기성(breath_regularity)은 초음파 호흡 측정에서 추출한 값입니다.
+     * 앱에서 초음파 호흡 측정이 활성화되면 [breathRegularity] 에 0~1 값이 채워지고,
+     * 없으면 0 입니다. 학습에서도 이 열이 전부 0 이므로 모델은 0 상태에서도
+     * 동작하도록 학습됩니다(심박 hr_dropout 과 동일).
+     *
+     * @param rawEpoch [buildEpochChannels] 가 만든 4채널 에포크(tilt 평균 계산에 쓴다)
+     * @param recentMeans 과거 에포크들의 활동량 평균(시간순, 현재 에포크는 포함하지 않음)
+     * @param actMean 현재 에포크의 활동량 평균
+     * @param timeFeature 세션 경과시간 / 8시간 (0~1)
+     * @param bpmHistory 세션 시작부터 **현재 에포크까지**의 에포크별 BPM(시간순).
+     *   심박이 없는 에포크는 null. 전체가 null 이면 심박 열이 전부 0 이 됩니다.
+     *   `hr_rel` 의 분모가 **누적** 중앙값이라 창 길이가 아니라 **세션 전체**가 필요합니다.
+     * @param breathRegularity 호흡 주기성(0~1). 초음파 호흡 파형의 자기상관 주기성.
+     *   깊은수면은 규칙적(0.62), Wake 는 불규칙(0.19). 없으면 0.
+     */
+    fun buildEpochScalars(
+        rawEpoch: List<FloatArray>,
+        recentMeans: List<Float>,
+        actMean: Float,
+        timeFeature: Float,
+        bpmHistory: List<Float?>? = null,
+        breathRegularity: Float = 0f,
+    ): FloatArray {
+        // 3분·5분 두 창에서 각각 추세와 변동성을 구한다(논문 3의 이중 창 근거).
+        val (trend3, var3) =
+            computeCausalTrendVariability(recentMeans, actMean, AccelChannels.LOOKBACK_3MIN)
+        val (trend5, var5) =
+            computeCausalTrendVariability(recentMeans, actMean, AccelChannels.LOOKBACK_5MIN)
+        val (cycSin, cycCos) = circadianChannels(timeFeature)
+        val (gx, gy, gz) = epochMeanAccel(rawEpoch)
+        // tilt 평균 — 자세(gravity)와 무관한 "이 에포크에 얼마나 움직였나".
+        var tiltSum = 0.0
+        for (sample in rawEpoch) tiltSum += sample.getOrElse(AccelChannels.CH_TILT) { 0f }
+        val tiltMean = if (rawEpoch.isEmpty()) 0f else (tiltSum / rawEpoch.size).toFloat()
+
+        return FloatArray(AccelChannels.NUM_SCALARS).also {
+            it[AccelChannels.SC_ACT_VAR_3MIN] = var3
+            it[AccelChannels.SC_ACT_TREND_3MIN] = trend3
+            it[AccelChannels.SC_ACT_VAR_5MIN] = var5
+            it[AccelChannels.SC_ACT_TREND_5MIN] = trend5
+            it[AccelChannels.SC_ACT_MEAN_LOG] = ln(1.0 + maxOf(actMean.toDouble(), 0.0)).toFloat()
+            it[AccelChannels.SC_TIME_FEATURE] = timeFeature
+            it[AccelChannels.SC_CYCLE_SIN] = cycSin
+            it[AccelChannels.SC_CYCLE_COS] = cycCos
+            it[AccelChannels.SC_GRAVITY_X] = gx
+            it[AccelChannels.SC_GRAVITY_Y] = gy
+            it[AccelChannels.SC_GRAVITY_Z] = gz
+            it[AccelChannels.SC_TILT_MEAN] = tiltMean
+            // 심박 6열. 창이 모자라면 computeHrScalars 가 전부 0 + 플래그 0 을 돌려주고,
+            // 그건 학습의 드롭아웃 상태와 같다.
+            if (bpmHistory != null) {
+                val hr = computeHrScalars(bpmHistory)
+                it[AccelChannels.SC_HR_DBPM] = hr[0]
+                it[AccelChannels.SC_HR_VAR5] = hr[1]
+                it[AccelChannels.SC_HR_REL] = hr[2]
+                it[AccelChannels.SC_HR_VAR15] = hr[3]
+                it[AccelChannels.SC_HR_RMSSD] = hr[4]
+                it[AccelChannels.SC_HR_AVAILABLE] = hr[5]
+            }
+            // 호흡 주기성 — 초음파 호흡 측정에서 추출한 값. 없으면 0.
+            it[AccelChannels.SC_BREATH_REGULARITY] = breathRegularity
+        }
+    }
+
+    /**
+     * 한 에포크 구간에서 워치가 준 bpm 표본들을 **그 에포크의 대표 bpm** 하나로 줄입니다.
+     * 표본이 없으면 null(= 그 에포크는 심박 없음).
+     *
+     * **중앙값**인 이유: 학습 데이타의 에포크 bpm 도 중앙값이다
+     * (`ml/script/make_dataset.py` 의 `heart_rate_for_epoch` 가 구간 표본의 median 을
+     * 취한다). 평균을 쓰면 학습과 다른 통계가 들어가고, 워치가 간혹 뱉는 튀는 표본
+     * 하나에 끌린다 — 실제 데이타에 96 → 56 → 50 bpm 같은 구간이 있다.
+     */
+    fun epochBpmFromSamples(samples: FloatArray): Float? {
+        if (samples.isEmpty()) return null
+        val sorted = samples.sortedArray()
+        val mid = sorted.size / 2
+        return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2f
+    }
+
+    /**
+     * 에포크별 BPM 이력에서 **현재(마지막) 에포크**의 심박 6열을 만듭니다.
+     * 파이썬 `preprocess.build_hr_scalars` 의 마지막 행과 같은 값이어야 합니다.
+     *
+     * 돌려주는 순서: `[hr_dbpm, hr_var5, hr_rel, hr_var15, hr_rmssd, hr_available]`.
+     *
+     * 규칙(파이썬과 동일):
+     *  · 모든 창이 **인과적**이다 — 과거만 본다. 앱은 스트리밍이라 미래 창을 쓰면
+     *    학습/서빙이 어긋난다.
+     *  · 가용 판정은 **hr_var5 기준**이다. `hr_dbpm` 은 첫 에포크에서 반드시 결측이라
+     *    그걸 기준으로 삼으면 세션마다 첫 에포크를 통째로 버린다.
+     *  · 표준편차는 **모표준편차**(ddof=0)다 — numpy `np.std` 기본값과 맞춘다.
+     *  · 가용인데 특정 창이 아직 모자라면 그 열만 0 이다(플래그는 1). 값 0 은
+     *    "이 창에서는 정의되지 않음"을 뜻하고 정규화 통계도 그렇게 본다.
+     */
+    fun computeHrScalars(bpmHistory: List<Float?>): FloatArray {
+        val out = FloatArray(AccelChannels.NUM_HR_COLUMNS)
+        val n = bpmHistory.size
+        if (n == 0) return out
+        val i = n - 1
+
+        // 에포크 간 차분. 양쪽이 다 있어야 정의된다(파이썬도 같다).
+        fun diffAt(k: Int): Float? {
+            if (k <= 0) return null
+            val a = bpmHistory[k] ?: return null
+            val b = bpmHistory[k - 1] ?: return null
+            return a - b
+        }
+
+        // 모표준편차(ddof=0). 유효 값이 2개 미만이면 null.
+        fun stdOfWindow(span: Int): Float? {
+            val vals = ArrayList<Float>(span)
+            for (k in maxOf(0, i - span + 1)..i) bpmHistory[k]?.let { vals.add(it) }
+            if (vals.size < 2) return null
+            var mean = 0.0
+            for (v in vals) mean += v
+            mean /= vals.size
+            var sq = 0.0
+            for (v in vals) sq += (v - mean) * (v - mean)
+            return sqrt(sq / vals.size).toFloat()
+        }
+
+        val var5 = stdOfWindow(AccelChannels.HR_VAR_LOOKBACK) ?: return out
+        // 가용하지 않으면 전부 0 으로 둔 채 돌려준다.
+
+        out[1] = var5
+        out[AccelChannels.NUM_HR_COLUMNS - 1] = 1f
+        diffAt(i)?.let { out[0] = abs(it) }
+        stdOfWindow(AccelChannels.HR_VAR15_LOOKBACK)?.let { out[3] = it }
+
+        // hr_rmssd: 최근 창의 차분 RMS. 유효 차분이 2개 미만이면 0 으로 둔다.
+        val diffs = ArrayList<Float>(AccelChannels.HR_RMSSD_LOOKBACK)
+        for (k in maxOf(0, i - AccelChannels.HR_RMSSD_LOOKBACK + 1)..i) {
+            diffAt(k)?.let { diffs.add(it) }
+        }
+        if (diffs.size >= 2) {
+            var sq = 0.0
+            for (v in diffs) sq += v.toDouble() * v
+            out[4] = sqrt(sq / diffs.size).toFloat()
+        }
+
+        // hr_rel: 현재 bpm ÷ **누적** 중앙값(세션 시작부터 지금까지의 유효 bpm).
+        val cur = bpmHistory[i]
+        if (cur != null) {
+            val past = ArrayList<Float>(n)
+            for (k in 0..i) bpmHistory[k]?.let { past.add(it) }
+            if (past.isNotEmpty()) {
+                past.sort()
+                val mid = past.size / 2
+                val med = if (past.size % 2 == 1) past[mid]
+                else (past[mid - 1] + past[mid]) / 2f
+                if (med > 0f) out[2] = cur / med
+            }
+        }
+        return out
+    }
+
+    /**
+     * 수면주기(90분) 위상의 sin/cos. `preprocess.py` 의 circadian_channels 와 같습니다.
+     * time_feature(0~1)를 경과 시간으로 되돌린 뒤 90분 주기의 위상으로 바꿉니다.
+     */
+    fun circadianChannels(timeFeature: Float): Pair<Float, Float> {
+        val elapsedMs = timeFeature.toDouble() * AccelChannels.TIME_FEATURE_SPAN_MS
+        val phase = 2.0 * PI * elapsedMs / AccelChannels.SLEEP_CYCLE_MS
+        return sin(phase).toFloat() to cos(phase).toFloat()
     }
 
     /** 에포크의 평균 활동량(가속도 벡터 크기의 평균). 추세/변동성 버퍼에 쌓는 값입니다. */

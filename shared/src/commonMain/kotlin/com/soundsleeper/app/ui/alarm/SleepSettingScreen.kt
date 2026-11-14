@@ -1,33 +1,23 @@
 ﻿package com.soundsleeper.app.ui.alarm
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.tween
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.FlingBehavior
 import androidx.compose.foundation.gestures.ScrollScope
-import androidx.compose.foundation.gestures.detectDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.snapping.SnapPosition
 import androidx.compose.foundation.gestures.snapping.rememberSnapFlingBehavior
 import androidx.compose.foundation.interaction.collectIsDraggedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -61,32 +51,29 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.domain.model.Alarm
 import com.soundsleeper.app.enum_.PermissionType
 import com.soundsleeper.app.platform.rememberPermissionHandler
-import com.soundsleeper.app.resources.common_off
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.alarm_sound_enable_first_hint
 import com.soundsleeper.app.resources.alarm_sound_label
-import com.soundsleeper.app.resources.alarm_sound_selection_description
 import com.soundsleeper.app.resources.alarm_time_setting_description
 import com.soundsleeper.app.resources.bedtime_reminder_label
+import com.soundsleeper.app.resources.wake_alarm_reliability_hint
+import com.soundsleeper.app.resources.wake_alarm_reliability_action
 import com.soundsleeper.app.resources.bedtime_setting_description
+import com.soundsleeper.app.resources.change_alarm_sound
+import com.soundsleeper.app.resources.common_off
 import com.soundsleeper.app.resources.ic_alarm
 import com.soundsleeper.app.resources.ic_caret_right
 import com.soundsleeper.app.resources.ic_music_note
@@ -94,27 +81,32 @@ import com.soundsleeper.app.resources.ic_sleep
 import com.soundsleeper.app.resources.ic_volume_high
 import com.soundsleeper.app.resources.ic_volume_low
 import com.soundsleeper.app.resources.ic_volume_mute
+import com.soundsleeper.app.resources.mypage_sleep_alarm_setting
 import com.soundsleeper.app.resources.setting_alarm
 import com.soundsleeper.app.resources.setting_smart_alarm
-import com.soundsleeper.app.resources.setting_vibration
 import com.soundsleeper.app.resources.sleep_reminder_off_message
 import com.soundsleeper.app.resources.sleep_reminder_on_message
-import com.soundsleeper.app.resources.sleep_setting_open_label
-import com.soundsleeper.app.resources.smart_alarm_range_minutes
+import com.soundsleeper.app.resources.smart_alarm_range_desc_15
+import com.soundsleeper.app.resources.smart_alarm_range_desc_30
+import com.soundsleeper.app.resources.smart_alarm_range_desc_60
+import com.soundsleeper.app.resources.smart_alarm_range_desc_common
+import com.soundsleeper.app.resources.smart_alarm_range_desc_default
 import com.soundsleeper.app.resources.volume_level_label
 import com.soundsleeper.app.resources.wake_label
-import com.soundsleeper.app.resources.mypage_sleep_alarm_setting
 import com.soundsleeper.app.ui.component.CircleCanvas
+import com.soundsleeper.app.ui.component.DialTrack
 import com.soundsleeper.app.ui.component.ScreenTopBar
 import com.soundsleeper.app.ui.component.SelectableCard
-import com.soundsleeper.app.ui.component.SegmentedControl
 import com.soundsleeper.app.ui.component.ToggleSettingItem
-import com.soundsleeper.app.ui.home.MusicTimerSection
 import com.soundsleeper.app.ui.theme.IconSize
+import com.soundsleeper.app.ui.theme.SleepTheme
 import com.soundsleeper.app.ui.theme.SleepTheme.background
+import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 import com.soundsleeper.app.ui.theme.SleepTheme.primary
+import com.soundsleeper.app.ui.theme.SleepTheme.warning
 import com.soundsleeper.app.ui.theme.SleepTheme.secondary
 import com.soundsleeper.app.ui.theme.SleepTheme.surface
+import com.soundsleeper.app.ui.theme.SleepTheme.textSecondary
 import com.soundsleeper.app.ui.theme.bodyHighlight
 import com.soundsleeper.app.ui.theme.bodyText
 import com.soundsleeper.app.ui.theme.caption
@@ -134,13 +126,16 @@ import kotlin.math.roundToInt
  * 꺼진 상태의 글자·아이콘 색.
  *
  * 이 화면에는 켜짐/꺼짐이 네 군데(취침 아이콘, 기상 아이콘, 숫자 피커, 알람음 줄) 있고
- * 전부 같은 흐림이어야 한 가지 상태로 읽힌다. 예전에는 `Color.White.copy(0.4f)` 가
+ * 전부 같은 흐림이어야 한 가지 상태로 읽힌다. 예전에는 `onBackground.copy(0.4f)` 가
  * 네 군데에 각각 적혀 있어서, 한 곳만 고치면 조용히 어긋났다.
  */
-private val DISABLED_TINT = Color.White.copy(alpha = 0.4f)
+private val DISABLED_TINT: Color
+    @Composable get() = onBackground.copy(alpha = 0.4f)
 
 enum class Setting(val labelRes: StringResource) {
-    ALARM(Res.string.setting_alarm), VIBRATION(Res.string.setting_vibration), SMART_ALARM(Res.string.setting_smart_alarm)
+    BEDTIME_REMINDER(Res.string.bedtime_reminder_label), ALARM(Res.string.setting_alarm), SMART_ALARM(
+        Res.string.setting_smart_alarm
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -154,19 +149,22 @@ fun SleepSettingContent(
     onToggleAlarm: () -> Unit,
     onSelectAlarmSound: (Alarm.Sound) -> Unit,
     onChangeVolume: (Float) -> Unit,
-    onToggleVibration: () -> Unit,
     onToggleSmartAlarm: () -> Unit,
     onSelectSmartAlarmRange: (Int) -> Unit,
     onToggleSleepReminder: (Boolean) -> Unit,
     onStopAlarmPreview: () -> Unit = {},
     onBackClick: () -> Unit = {},
+    /** 기상 알람 백업 예약에 필요한 권한(정확한 알람/전체화면 알림)이 이미 다 있으면 안내를 숨긴다. */
+    showWakeAlarmReliabilityHint: Boolean = false,
+    onRequestWakeAlarmReliability: () -> Unit = {},
 ) {
+    var showSoundSelection by remember { mutableStateOf(false) }
+    val soundSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(background)
-            // systemBarsPadding 이 내비게이션 바까지 포함하므로 navigationBarsPadding 을
-            // 겹쳐 주지 않는다 - 예전에는 둘을 함께 걸어 아래 여백이 두 번 들어갔다.
             .systemBarsPadding()
     ) {
         Column(
@@ -181,10 +179,141 @@ fun SleepSettingContent(
             )
             AlarmStatusCard(
                 alarmState = alarmState,
-                modifier = Modifier.padding(horizontal = 16.dp),
+                onChangeAlarmSound = {
+                    showSoundSelection = true
+                }
             )
+            if (showWakeAlarmReliabilityHint && alarmState.isAlarmEnabled) {
+                WakeAlarmReliabilityHint(onClick = onRequestWakeAlarmReliability)
+            }
+            if (showSoundSelection) {
+                ModalBottomSheet(
+                    onDismissRequest = {
+                        showSoundSelection = false
+                        onStopAlarmPreview()
+                    },
+                    sheetState = soundSheetState,
+                    containerColor = surface,
+                    contentColor = onBackground,
+                    dragHandle = {
+                        Box(
+                            modifier = Modifier
+                                .padding(vertical = 12.dp)
+                                .width(40.dp)
+                                .height(4.dp)
+                                .background(
+                                    onBackground,
+                                    RoundedCornerShape(2.dp)
+                                )
+                        )
+                    }
+                ) {
+                    var currentVolume by remember { mutableFloatStateOf(0.5f) }
+                    var selectedVolume by remember { mutableFloatStateOf(snapVolume(currentVolume)) }
+                    LaunchedEffect(currentVolume) { selectedVolume = snapVolume(currentVolume) }
+                    val accentColor = when (selectedVolume) {
+                        in 0f..0.2f, in 0.8f..1.0f -> warning
+                        else -> primary
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.alarm_sound_label),
+                            style = MaterialTheme.typography.bodyText,
+                            color = onBackground,
+                            fontWeight = FontWeight.Bold
+                        )
+                        alarmState.alarmSounds.forEach { sound ->
+                            SelectableCard(
+                                text = stringResource(ResourceMapper.getAlarmTitleRes(sound.id)),
+                                isSelected = sound.id == alarmState.selectedAlarmSound.id,
+                                onClick = { onSelectAlarmSound(sound) },
+                            )
+                        }
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally
+                        ) {
+                            Text(
+                                text = stringResource(Res.string.volume_level_label),
+                                style = MaterialTheme.typography.bodyText,
+                                color = onBackground,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "${(selectedVolume * 100).roundToInt()}",
+                                    style = MaterialTheme.typography.bodyHighlight,
+                                    fontWeight = FontWeight.Bold,
+                                    color = accentColor,
+                                    modifier = Modifier.width(VOLUME_VALUE_TEXT_WIDTH),
+                                    textAlign = TextAlign.Center
+                                )
+                                DialTrack(
+                                    fraction = currentVolume, // 볼륨은 0f..1f 자체가 분할 비율이 됨
+                                    dotCount = (1f / 0.1f).roundToInt(),
+                                    progressBrush = Brush.horizontalGradient(listOf(primary, secondary)),
+                                    trackColor = onBackground.copy(0.1f),
+                                    dotColor = onBackground.copy(0.4f),
+                                    selectedItem = currentVolume,
+                                    fillFromEnd = false,
+                                    onSelectItem = onChangeVolume,
+                                    fractionToItem = { inputFraction ->
+                                        // [핵심] 터치 비율을 받아서 볼륨 스냅 함수(snapVolume)를 적용하여 Float 반환
+                                        snapVolume(inputFraction)
+                                    }
+                                ) {
+                                    Surface(
+                                        modifier = Modifier.size(32.dp),
+                                        shape = RoundedCornerShape(16.dp),
+                                        color = onBackground,
+                                        shadowElevation = 4.dp
+                                    ) {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                modifier = Modifier.size(32.dp).padding(4.dp),
+                                                painter = volumeIconFor(currentVolume),
+                                                contentDescription = null,
+                                                tint = accentColor
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(16.dp))
+                        val volumePercent = (selectedVolume * 100).roundToInt()
+                        val volumeHint = when {
+                            volumePercent == 0 -> "볼륨이 꺼져 있어 알람을 들을 수 없어요"
+                            volumePercent <= 20 -> "볼륨이 매우 낮아요. 알람을 놓칠 수 있어요"
+                            volumePercent <= 50 -> "볼륨이 중간이에요. 조용한 환경에서는 충분할 수 있어요"
+                            volumePercent <= 80 -> "볼륨이 높아요. 대부분의 환경에서 알람을 들을 수 있어요"
+                            else -> "볼륨이 최대예요. 확실히 알람을 들을 수 있어요"
+                        }
+                        Text(
+                            text = volumeHint,
+                            style = MaterialTheme.typography.caption,
+                            color = SleepTheme.textSecondary,
+                            modifier = Modifier.align(Alignment.CenterHorizontally)
+                        )
+                    }
+                }
+            }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -195,7 +324,7 @@ fun SleepSettingContent(
                     PickerStateIcon(
                         painter = painterResource(Res.drawable.ic_sleep),
                         contentDescription = stringResource(Res.string.bedtime_setting_description),
-                        activeColor = secondary,
+                        activeColor = primary,
                         isEnabled = alarmState.isReminderEnabled,
                     )
                     CommonTimeSection(
@@ -203,7 +332,7 @@ fun SleepSettingContent(
                         selectedHour = alarmState.reminderHour,
                         selectedMinute = alarmState.reminderMinute,
                         isEnabled = alarmState.isReminderEnabled,
-                        shadowColor = secondary,
+                        shadowColor = primary,
                         onChangeHour = onChangeReminderHour,
                         onChangeMinute = onChangeReminderMinute,
                     )
@@ -215,7 +344,7 @@ fun SleepSettingContent(
                     PickerStateIcon(
                         painter = painterResource(Res.drawable.ic_alarm),
                         contentDescription = stringResource(Res.string.alarm_time_setting_description),
-                        activeColor = primary,
+                        activeColor = secondary,
                         isEnabled = alarmState.isAlarmEnabled,
                     )
                     CommonTimeSection(
@@ -223,23 +352,18 @@ fun SleepSettingContent(
                         selectedHour = alarmState.alarmHour,
                         selectedMinute = alarmState.alarmMinute,
                         isEnabled = alarmState.isAlarmEnabled,
-                        shadowColor = primary,
+                        shadowColor = secondary,
                         onChangeHour = onChangeAlarmHour,
                         onChangeMinute = onChangeAlarmMinute,
                     )
                 }
             }
             AlarmTopStatusSection(
-                modifier = Modifier.padding(horizontal = 16.dp),
                 alarmState = alarmState,
                 onToggleAlarm = onToggleAlarm,
-                onSelectAlarmSound = onSelectAlarmSound,
-                onChangeVolume = onChangeVolume,
-                onToggleVibration = onToggleVibration,
                 onToggleSmartAlarm = onToggleSmartAlarm,
                 onSelectSmartAlarmRange = onSelectSmartAlarmRange,
                 onToggleSleepReminder = onToggleSleepReminder,
-                onStopAlarmPreview = onStopAlarmPreview,
             )
         }
     }
@@ -248,31 +372,24 @@ fun SleepSettingContent(
 @Composable
 @ExperimentalMaterial3Api
 fun AlarmTopStatusSection(
-    modifier: Modifier = Modifier,
     alarmState: AlarmContract.State,
     onToggleAlarm: () -> Unit,
-    onSelectAlarmSound: (Alarm.Sound) -> Unit,
-    onChangeVolume: (Float) -> Unit,
-    onToggleVibration: () -> Unit,
     onToggleSmartAlarm: () -> Unit,
     onSelectSmartAlarmRange: (Int) -> Unit,
     onToggleSleepReminder: (Boolean) -> Unit,
-    onStopAlarmPreview: () -> Unit = {},
 ) {
     val scrollState = rememberScrollState()
-    var showSoundSelection by remember { mutableStateOf(false) }
-    val soundSheetState = rememberModalBottomSheetState()
+
 
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val permissionHandler = rememberPermissionHandler(onResult = { _, _ -> })
-    val alarmTitle =
-        stringResource(ResourceMapper.getAlarmTitleRes(alarmState.selectedAlarmSound.id))
     val sleepReminderOnMessage = stringResource(Res.string.sleep_reminder_on_message)
     val sleepReminderOffMessage = stringResource(Res.string.sleep_reminder_off_message)
 
     Surface(
-        modifier = modifier
+        modifier = Modifier
+            .padding(8.dp)
             .fillMaxWidth()
             .wrapContentHeight()
             .background(
@@ -283,11 +400,13 @@ fun AlarmTopStatusSection(
         color = Color.Transparent
     ) {
         Column(
-            modifier = Modifier.padding(8.dp).verticalScroll(scrollState),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            modifier = Modifier
+                .padding(8.dp)
+                .verticalScroll(scrollState),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             ToggleSettingItem(
-                title = stringResource(Res.string.bedtime_reminder_label),
+                title = stringResource(Setting.BEDTIME_REMINDER.labelRes),
                 checked = alarmState.isReminderEnabled,
                 onCheckedChange = {
                     if (it) {
@@ -311,56 +430,6 @@ fun AlarmTopStatusSection(
             )
 
             if (alarmState.isAlarmEnabled) {
-                // 선택된 사운드만 보여주고 바꿀 방법이 없었다. 행 전체를 눌러 바텀시트를 연다.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable { showSoundSelection = true }
-                        .padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = stringResource(Res.string.alarm_sound_label),
-                        color = Color.White,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Text(
-                            text = alarmTitle,
-                            style = MaterialTheme.typography.bodyText,
-                            fontWeight = FontWeight.Bold,
-                            color = Color.White
-                        )
-                        Icon(
-                            modifier = Modifier.size(IconSize.Default),
-                            painter = painterResource(Res.drawable.ic_caret_right),
-                            contentDescription = stringResource(Res.string.alarm_sound_selection_description),
-                            tint = Color.White
-                        )
-                    }
-                }
-                Text(
-                    text = stringResource(Res.string.volume_level_label),
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Bold
-                )
-                VerticalVolumeDial(
-                    volume = alarmState.appVolume,
-                    onChangeVolume = onChangeVolume,
-                )
-                ToggleSettingItem(
-                    title = stringResource(Setting.VIBRATION.labelRes),
-                    checked = alarmState.isVibrationEnabled,
-                    onCheckedChange = {
-                        onToggleVibration()
-                    }
-                )
                 ToggleSettingItem(
                     title = stringResource(Setting.SMART_ALARM.labelRes),
                     checked = alarmState.isSmartAlarmEnabled,
@@ -368,68 +437,104 @@ fun AlarmTopStatusSection(
                         onToggleSmartAlarm()
                     }
                 )
+
                 if (alarmState.isSmartAlarmEnabled) {
-                    SegmentedControl(
-                        items = alarmState.smartAlarmRangeList,
-                        selectedItem = alarmState.selectedSmartAlarmRange,
-                        onSelectItem = onSelectSmartAlarmRange,
-                    ) {
-                        stringResource(Res.string.smart_alarm_range_minutes, it)
+                    // 스마트 알람 영역 내부 구현 예시
+                    val sortedRanges =
+                        remember(alarmState.smartAlarmRangeList) { alarmState.smartAlarmRangeList.sorted() }
+
+                    if (sortedRanges.isNotEmpty()) {
+
+                        // 인덱스를 fraction으로 매핑하는 헬퍼 (기존 작성 구조 유지)
+                        fun fractionForIndex(index: Int): Float =
+                            if (sortedRanges.size <= 1) 1f else 1f - index / (sortedRanges.size - 1f)
+
+                        val selectedIndex = sortedRanges.indexOf(alarmState.selectedSmartAlarmRange)
+                            .coerceAtLeast(0)
+                        val selectedMinutes = sortedRanges[selectedIndex]
+                        val currentFraction = fractionForIndex(selectedIndex)
+
+
+
+                        DialTrack(
+                            fraction = currentFraction,
+                            dotCount = sortedRanges.size - 1,
+                            progressBrush = Brush.horizontalGradient(listOf(primary, secondary)),
+                            trackColor = onBackground.copy(0.1f),
+                            dotColor = onBackground.copy(0.4f),
+                            selectedItem = selectedMinutes,
+                            fillFromEnd = true, // 끝에서부터 채우는 사양 대응
+                            onSelectItem = onSelectSmartAlarmRange,
+                            fractionToItem = { inputFraction ->
+                                val totalSteps = sortedRanges.size - 1
+                                // fillFromEnd 가 참이므로 비율 뒤집기 보정
+                                val invertedFraction = 1f - inputFraction
+                                val nearestIndex = (invertedFraction * totalSteps).roundToInt()
+                                    .coerceIn(0, totalSteps)
+                                sortedRanges[nearestIndex]
+                            }
+                        ) {
+                            // 스마트 알람용 핸들 UI
+                            Surface(
+                                modifier = Modifier.size(32.dp),
+                                shape = RoundedCornerShape(16.dp),
+                                color = onBackground,
+                                shadowElevation = 4.dp
+                            ) {}
+                        }
+                        Text(
+                            text = stringResource(
+                                Res.string.smart_alarm_range_desc_common,
+                                selectedMinutes
+                            ),
+                            style = MaterialTheme.typography.caption,
+                            color = textSecondary,
+                        )
+                        Text(
+                            text = smartAlarmRangeDescription(selectedMinutes),
+                            style = MaterialTheme.typography.caption,
+                            color = textSecondary,
+                        )
                     }
                 }
-
             }
-
-
         }
     }
+}
 
-    if (showSoundSelection) {
-        ModalBottomSheet(
-            onDismissRequest = {
-                showSoundSelection = false
-                onStopAlarmPreview()
-            },
-            sheetState = soundSheetState,
-            containerColor = surface,
-            contentColor = MaterialTheme.colorScheme.onSurface,
-            dragHandle = {
-                Box(
-                    modifier = Modifier
-                        .padding(vertical = 12.dp)
-                        .width(40.dp)
-                        .height(4.dp)
-                        .background(
-                            Color.White,
-                            RoundedCornerShape(2.dp)
-                        )
-                )
-            }
+/**
+ * 기상 알람이 OS 백업 알람(정확한 알람/전체화면 알림 권한)까지 받을 수 있게 안내하는
+ * 인라인 힌트. 진입할 때마다 뜨는 모달 다이얼로그 대신, AlarmStatusCard의 "기상 알람을
+ * 먼저 활성화해주세요" 같은 인라인 톤을 그대로 따른다 — 이 화면에서 모달을 또 띄우면
+ * 지난 폴리싱에서 뺀 배터리 최적화 다이얼로그와 같은 불만이 반복된다.
+ */
+@Composable
+private fun WakeAlarmReliabilityHint(onClick: () -> Unit) {
+    Surface(
+        modifier = Modifier
+            .padding(8.dp)
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(16.dp),
+        color = surface,
+    ) {
+        Row(
+            modifier = Modifier.padding(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .navigationBarsPadding()
-                    .padding(horizontal = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Text(
-                    text = stringResource(Res.string.alarm_sound_label),
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                // 언어 설정 화면(LanguageSettingContent)과 같은 컴포넌트를 쓴다.
-                // 예전에는 "목록에서 하나 고르고 체크 표시" 라는 같은 패턴이 두 벌로
-                // 구현돼 있었다 - 여기는 배경 하이라이트 + 직접 짠 Row, 언어 설정은
-                // SelectableCard. 고르는 행위가 같으면 모양도 같아야 한다.
-                alarmState.alarmSounds.forEach { sound ->
-                    SelectableCard(
-                        text = stringResource(ResourceMapper.getAlarmTitleRes(sound.id)),
-                        isSelected = sound.id == alarmState.selectedAlarmSound.id,
-                        onClick = { onSelectAlarmSound(sound) },
-                    )
-                }
-            }
+            Text(
+                text = stringResource(Res.string.wake_alarm_reliability_hint),
+                style = MaterialTheme.typography.caption,
+                color = textSecondary,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                text = stringResource(Res.string.wake_alarm_reliability_action),
+                style = MaterialTheme.typography.caption,
+                color = primary,
+                fontWeight = FontWeight.Bold,
+            )
         }
     }
 }
@@ -487,37 +592,30 @@ fun PickerStateIcon(
 @Composable
 fun AlarmStatusCard(
     alarmState: AlarmContract.State,
-    onClick: (() -> Unit)? = null,
-    modifier: Modifier = Modifier,
+    onChangeAlarmSound: (() -> Unit)? = null,
 ) {
     Surface(
-        modifier = modifier
+        modifier = Modifier
+            .padding(8.dp)
             .fillMaxWidth()
             .wrapContentHeight()
             .background(
                 color = surface,
                 shape = RoundedCornerShape(16.dp)
-            )
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(onClickLabel = stringResource(Res.string.sleep_setting_open_label)) { onClick() }
-                } else {
-                    Modifier
-                }
             ),
         shape = RoundedCornerShape(16.dp),
         color = Color.Transparent
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(IntrinsicSize.Min),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 BedtimeStatusColumn(
                     modifier = Modifier.weight(1f),
@@ -528,15 +626,10 @@ fun AlarmStatusCard(
                     alarmState = alarmState,
                 )
             }
-            // 알람음은 취침·기상 어느 쪽에도 속하지 않으므로 두 칸 아래 전폭 한 줄로 둔다.
-            //
-            // 알람이 꺼져 있을 때 이 줄을 통째로 숨긴 적이 있다(기상 칸이 이미 "꺼짐"을
-            // 말하니 같은 사실을 두 번 적는 셈이라는 이유였다). 그랬더니 카드 높이가
-            // 토글에 따라 달라졌고, 무엇보다 알람음이라는 기능이 있다는 사실 자체가
-            // 사라져서 "알람음은 어디서 고르지?"가 됐다. 줄은 남기고 흐리게 둔다.
             AlarmSoundRow(
                 alarmState = alarmState,
                 selectedAlarm = alarmState.selectedAlarmSound,
+                onChangeAlarmSound = onChangeAlarmSound
             )
         }
     }
@@ -548,17 +641,21 @@ private fun BedtimeStatusColumn(
     alarmState: AlarmContract.State,
     modifier: Modifier = Modifier,
 ) {
-    val reminderMinutes = (alarmState.reminderHour * 60 + alarmState.reminderMinute).toLocalDateTime()
+    val reminderMinutes =
+        (alarmState.reminderHour * 60 + alarmState.reminderMinute).toLocalDateTime()
     val offText = stringResource(Res.string.common_off)
-    val reminderString = if (!alarmState.isReminderEnabled) offText else reminderMinutes.to24TimeString()
+    val reminderString =
+        if (!alarmState.isReminderEnabled) offText else reminderMinutes.to24TimeString()
     StatusColumn(
         modifier = modifier,
+        isEnabled = alarmState.isReminderEnabled,
         icon = painterResource(Res.drawable.ic_sleep),
-        iconTint = if (alarmState.isReminderEnabled) secondary else DISABLED_TINT,
+        iconTint = if (alarmState.isReminderEnabled) primary else DISABLED_TINT,
         label = stringResource(Res.string.bedtime_reminder_label),
         value = reminderString,
     )
 }
+
 @Composable
 private fun WakeStatusColumn(
     alarmState: AlarmContract.State,
@@ -574,20 +671,22 @@ private fun WakeStatusColumn(
     }
     StatusColumn(
         modifier = modifier,
+        isEnabled = alarmState.isAlarmEnabled,
         icon = painterResource(Res.drawable.ic_alarm),
-        iconTint = if (alarmState.isAlarmEnabled) primary else DISABLED_TINT,
+        iconTint = if (alarmState.isAlarmEnabled) secondary else DISABLED_TINT,
         label = stringResource(Res.string.wake_label),
         value = alarmString,
     )
 }
+
 @Composable
 private fun StatusColumn(
     icon: Painter,
+    isEnabled: Boolean,
     iconTint: Color,
     label: String,
     value: String,
     modifier: Modifier = Modifier,
-    captionContent: (@Composable () -> Unit)? = null,
 ) {
     Column(
         modifier = modifier,
@@ -598,29 +697,41 @@ private fun StatusColumn(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(
-                painter = icon,
-                contentDescription = null,
-                tint = iconTint,
-                modifier = Modifier.size(IconSize.Default)
-            )
+            Box(
+                modifier = Modifier.size(IconSize.Default),
+                contentAlignment = Alignment.Center
+            ) {
+                if (isEnabled) {
+                    Icon(
+                        painter = icon,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(IconSize.Default).blur(4.dp)
+                    )
+                }
+                Icon(
+                    painter = icon,
+                    contentDescription = null,
+                    tint = iconTint,
+                    modifier = Modifier.size(IconSize.Default)
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.caption,
-                color = Color.White
+                color = onBackground
             )
-            // 진동/스마트알람 뱃지는 기상 아이콘 오른쪽에 바로 붙여 둔다.
-            if (captionContent != null) captionContent()
         }
         Text(
             text = value,
             style = MaterialTheme.typography.sectionTitle,
-            color = Color.White,
+            color = onBackground,
             maxLines = 1,
             textAlign = TextAlign.Center
         )
     }
 }
+
 /**
  * 선택된 알람음 한 줄.
  *
@@ -628,11 +739,16 @@ private fun StatusColumn(
  * 비활성 색으로 두고 제목 자리에 먼저 알람을 켜라는 안내를 넣는다. 비활성 색은 같은
  * 화면의 취침·기상 아이콘(PickerStateIcon / BedtimeStatusColumn / WakeStatusColumn)이
  * 쓰는 `White 40%` 와 **같은 값**이어야 "꺼져 있다"가 한 가지 모양으로 읽힌다.
+ *
+ * [onEditClick]은 [AlarmStatusCard]가 받은 것과 같은 콜백이다(수면 및 알람 설정 화면으로
+ * 이동) — 카드 전체를 눌러도 같은 곳으로 가지만, 연필 아이콘이 "여기서 바꿀 수 있다"는
+ * 걸 더 뚜렷하게 보여준다. 이미 설정 화면 안(onEditClick == null)이면 숨긴다.
  */
 @Composable
 private fun AlarmSoundRow(
     alarmState: AlarmContract.State,
     selectedAlarm: Alarm.Sound,
+    onChangeAlarmSound: (() -> Unit)? = null,
 ) {
     val isEnabled = alarmState.isAlarmEnabled
     Row(
@@ -640,58 +756,44 @@ private fun AlarmSoundRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        BouncingPreviewIcon(
-            // 꺼져 있으면 튀어오를 이유도 없다.
-            isPlaying = alarmState.isAlarmPreviewPlaying && isEnabled,
-            tint = if (isEnabled) primary else DISABLED_TINT
-        )
+        Box(
+            modifier = Modifier.size(IconSize.Default),
+            contentAlignment = Alignment.Center
+        ) {
+            if (alarmState.isAlarmEnabled) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_music_note),
+                    contentDescription = null,
+                    tint = primary,
+                    modifier = Modifier.size(IconSize.Default).blur(4.dp)
+                )
+            }
+            Icon(
+                modifier = Modifier.size(IconSize.Default),
+                painter = painterResource(Res.drawable.ic_music_note),
+                contentDescription = null,
+                tint = if (isEnabled) primary else DISABLED_TINT
+            )
+        }
         Text(
-            modifier = Modifier.basicMarquee(),
             text = if (isEnabled) stringResource(ResourceMapper.getAlarmTitleRes(selectedAlarm.id))
             else stringResource(Res.string.alarm_sound_enable_first_hint),
-            style = MaterialTheme.typography.bodyMedium,
-            color = if (isEnabled) Color.White else DISABLED_TINT,
-            maxLines = 1
+            style = MaterialTheme.typography.caption,
+            color = if (isEnabled) onBackground else DISABLED_TINT,
         )
-    }
-}
-
-@Composable
-fun BouncingPreviewIcon(
-    isPlaying: Boolean,
-    tint: Color,
-) {
-    val offsetY = remember { Animatable(0f) }
-
-    LaunchedEffect(isPlaying) {
-        if (isPlaying) {
-            // 위아래로 무한 반복 바운스
-            offsetY.animateTo(
-                targetValue = -6f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(durationMillis = 500, easing = FastOutSlowInEasing),
-                    repeatMode = RepeatMode.Reverse
-                )
-            )
-        } else {
-            offsetY.animateTo(
-                targetValue = 0f,
-                animationSpec = tween(durationMillis = 200, easing = FastOutSlowInEasing)
+        if (onChangeAlarmSound != null && alarmState.isAlarmEnabled) {
+            Icon(
+                modifier = Modifier
+                    .size(IconSize.Default)
+                    .clickable { onChangeAlarmSound() },
+                painter = painterResource(Res.drawable.ic_caret_right),
+                contentDescription = stringResource(Res.string.change_alarm_sound),
+                tint = onBackground
             )
         }
     }
-
-    Icon(
-        modifier = Modifier
-            .size(IconSize.Default)
-            .graphicsLayer {
-                translationY = offsetY.value
-            },
-        painter = painterResource(Res.drawable.ic_music_note),
-        contentDescription = null,
-        tint = tint
-    )
 }
+
 @Composable
 fun CommonTimeSection(
     pickerKey: String,
@@ -854,7 +956,7 @@ fun CommonTimePicker(
                                 blurRadius = 16f
                             ) else Shadow.None
                         ),
-                        color = if (isEnabled) Color.White else DISABLED_TINT,
+                        color = if (isEnabled) onBackground else DISABLED_TINT,
                     )
                 }
             }
@@ -906,138 +1008,9 @@ private fun snapVolume(raw: Float): Float =
     (round(raw / VOLUME_STEP) * VOLUME_STEP).coerceIn(0f, 1f)
 
 @Composable
-fun VerticalVolumeDial(
-    volume: Float,
-    onChangeVolume: (Float) -> Unit,
-) {
-    val trackHeight = 16.dp
-    val handleSize = 32.dp
-    val handleSizePx = with(LocalDensity.current) { handleSize.toPx() }
-
-    // 트랙이 surface 색이면 이 슬라이더가 놓인 카드(AlarmTopStatusSection)도 surface 라
-    // 배경에 녹아 트랙이 보이지 않았다. 팔레트가 더 어두워지면서 더 심해졌다.
-    val trackColor = Color.White.copy(alpha = 0.12f)
-    val dotColor = Color.White.copy(alpha = 0.35f)
-    val progressBrush = Brush.horizontalGradient(
-        colors = listOf(primary, secondary)
-    )
-
-    // 300dp 고정 폭은 좁은 화면에서 잘렸다. 실제로 측정된 폭으로 이동 거리를 계산한다.
-    var trackWidthPx by remember { mutableFloatStateOf(0f) }
-    val travelRangePx = (trackWidthPx - handleSizePx).coerceAtLeast(1f)
-
-    var selectedVolume by remember { mutableFloatStateOf(snapVolume(volume)) }
-    LaunchedEffect(volume) { selectedVolume = snapVolume(volume) }
-
-    val displayVolume by animateFloatAsState(targetValue = selectedVolume, label = "volumeHandle")
-    val handleFraction = displayVolume.coerceIn(0f, 1f)
-
-    fun applyFromX(x: Float) {
-        val snapped = snapVolume((x - handleSizePx / 2f) / travelRangePx)
-        if (snapped != selectedVolume) {
-            selectedVolume = snapped
-            onChangeVolume(snapped)
-        }
-    }
-
-    val accentColor = when (selectedVolume) {
-        in 0f..0.2f, in 0.8f..1.0f -> MaterialTheme.colorScheme.error
-        else -> primary
-    }
-
-    var isDragging by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        // 볼륨 크기 텍스트는 슬라이더 핸들을 따라다니지 않고, 슬라이더 왼쪽에 고정해 둔다.
-        Text(
-            text = "${(selectedVolume * 100).roundToInt()}",
-            style = MaterialTheme.typography.bodyHighlight,
-            fontWeight = FontWeight.Bold,
-            color = accentColor,
-            modifier = Modifier.width(VOLUME_VALUE_TEXT_WIDTH),
-            textAlign = TextAlign.Center
-        )
-        Box(
-            modifier = Modifier
-                .weight(1f)
-                .height(handleSize)
-                .onSizeChanged { trackWidthPx = it.width.toFloat() }
-                .pointerInput(travelRangePx) {
-                    detectTapGestures { offset -> applyFromX(offset.x) }
-                }
-                .pointerInput(travelRangePx) {
-                    detectDragGestures(
-                        onDragStart = { offset ->
-                            isDragging = true
-                            applyFromX(offset.x)
-                        },
-                        onDrag = { change, _ ->
-                            change.consume()
-                            applyFromX(change.position.x)
-                        },
-                        onDragEnd = { isDragging = false },
-                        onDragCancel = { isDragging = false }
-                    )
-                },
-            contentAlignment = Alignment.BottomStart
-        ) {
-            Box(
-                modifier = Modifier.fillMaxWidth().height(handleSize),
-                contentAlignment = Alignment.CenterStart
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(trackHeight)
-                        .clip(RoundedCornerShape(50.dp))
-                        .background(trackColor)
-                ) {
-                    Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = handleSize / 2)) {
-                        // 눈금 개수를 스냅 단계 수와 맞춰, 실제 조절 단위를 눈으로 알 수 있게 한다.
-                        val dotCount = (1f / VOLUME_STEP).roundToInt()
-                        val spacing = size.width / dotCount
-                        for (i in 0..dotCount) {
-                            drawCircle(
-                                color = dotColor,
-                                radius = 1.5.dp.toPx(),
-                                center = Offset(i * spacing, size.height / 2)
-                            )
-                        }
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth(handleFraction)
-                        .height(trackHeight)
-                        .background(progressBrush, RoundedCornerShape(50.dp))
-                )
-            }
-
-            Surface(
-                modifier = Modifier
-                    .width(handleSize)
-                    .height(handleSize)
-                    .offset { IntOffset((travelRangePx * handleFraction).roundToInt(), 0) },
-                // 캡슐 모양이라 위로 늘어나도 자연스럽게 이어진다.
-                shape = RoundedCornerShape(handleSize / 2),
-                color = Color.White,
-                shadowElevation = 4.dp
-            ) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.BottomCenter
-                ) {
-                    Icon(
-                        modifier = Modifier.size(handleSize).padding(4.dp),
-                        painter = volumeIconFor(selectedVolume),
-                        contentDescription = null,
-                        tint = accentColor
-                    )
-                }
-            }
-        }
-    }
+private fun smartAlarmRangeDescription(minutes: Int): String = when (minutes) {
+    15 -> stringResource(Res.string.smart_alarm_range_desc_15)
+    30 -> stringResource(Res.string.smart_alarm_range_desc_30)
+    60 -> stringResource(Res.string.smart_alarm_range_desc_60)
+    else -> stringResource(Res.string.smart_alarm_range_desc_default)
 }

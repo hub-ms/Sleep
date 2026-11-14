@@ -13,7 +13,6 @@ fun SleepMusicEntity.toSleepMusicDomain(): SleepMusic {
         volume = volume,
 
         isFavorite = isFavorite,
-        isLooping = isLooping,
         isPremium = isPremium
     )
 }
@@ -27,7 +26,6 @@ fun List<SleepMusicEntity>.toSleepMusicDomainList(): List<SleepMusic> {
             duration = entity.duration,
             volume = entity.volume,
             isFavorite = entity.isFavorite,
-            isLooping = entity.isLooping,
             isPremium = entity.isPremium
         )
     }
@@ -42,7 +40,6 @@ fun SleepMusic.toEntity(): SleepMusicEntity {
         volume = volume,
 
         isFavorite = isFavorite,
-        isLooping = isLooping,
         isPremium = isPremium
     )
 }

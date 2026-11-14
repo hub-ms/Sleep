@@ -14,11 +14,10 @@ import java.time.LocalDateTime
  */
 class WithdrawnAccountException(
     val restorableUntil: LocalDateTime?,
-    message: String = if (restorableUntil != null) {
-        "탈퇴 신청한 계정입니다. 복구하시겠어요?"
+    val isRestorable: Boolean = restorableUntil != null,
+    message: String = if (isRestorable) {
+        "탈퇴 신청한 지 7일이 경과하였습니다. 계정을 복구하시겠어요?"
     } else {
-        "이미 삭제된 계정입니다. 새로 가입해 주세요."
+        "재가입은 탈퇴 시점부터 7일 후부터 가능합니다."
     }
-) : RuntimeException(message) {
-    val isRestorable: Boolean get() = restorableUntil != null
-}
+) : RuntimeException(message)

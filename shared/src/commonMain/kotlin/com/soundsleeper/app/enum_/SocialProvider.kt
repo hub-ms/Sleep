@@ -2,8 +2,7 @@ package com.soundsleeper.app.enum_
 
 enum class AuthProvider {
     KAKAO,
-    GOOGLE,
-    EMAIL;
+    GOOGLE;
 
-    val isSocial: Boolean get() = this == KAKAO || this == GOOGLE
+//    val isSocial: Boolean get() = this == KAKAO || this == GOOGLE
 }

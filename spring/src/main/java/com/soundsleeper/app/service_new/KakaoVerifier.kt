@@ -6,6 +6,7 @@ import org.springframework.http.HttpEntity
 import org.springframework.http.HttpHeaders
 import org.springframework.http.HttpMethod
 import org.springframework.stereotype.Component
+import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestTemplate
 import kotlin.collections.get
 
@@ -17,15 +18,18 @@ class KakaoVerifier : SocialVerifier {
             set("Authorization", "Bearer $accessToken")
         }
 
-        val response = RestTemplate().exchange(
-            url,
-            HttpMethod.GET,
-            HttpEntity<Any>(headers),
-            Map::class.java
-        ).body ?: throw IllegalArgumentException("카카오 토큰 검증 실패")
+        val response = try {
+            RestTemplate().exchange(
+                url,
+                HttpMethod.GET,
+                HttpEntity<Any>(headers),
+                Map::class.java
+            ).body ?: throw IllegalArgumentException("카카오 토큰 검증 실패")
+        } catch (e: RestClientException) {
+            throw IllegalArgumentException("카카오 토큰 검증 실패: ${e.message}", e)
+        }
 
         val kakaoAccount = response["kakao_account"] as? Map<*, *>
-        val profile = kakaoAccount?.get("profile") as? Map<*, *>
         val properties = response["properties"] as? Map<*, *>
 
         val kakaoId = (response["id"] as? Number)?.toString()
@@ -38,13 +42,10 @@ class KakaoVerifier : SocialVerifier {
         // socialId + provider 로 하므로(AuthInfoEntity 의 유니크 제약) 로그인에는 지장이 없다.
         val email = kakaoAccount?.get("email") as? String
         val nickname = properties?.get("nickname") as? String ?: "KakaoUser"
-        val profileImageUrl = profile?.get("profile_image_url") as? String
-            ?: properties?.get("profile_image") as? String
 
         return SocialLoginInfo(
             email = email,
             nickname = nickname,
-            profileImageUrl = profileImageUrl,
             socialId = kakaoId,
             provider = AuthProvider.KAKAO
         )

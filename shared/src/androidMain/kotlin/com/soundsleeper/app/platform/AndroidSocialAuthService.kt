@@ -18,11 +18,10 @@ import kotlin.time.ExperimentalTime
 class AndroidSocialAuthService(
     private val socialAuthManager: SocialAuthManager
 ) : SocialAuthService {
-    override suspend fun getSocialToken(provider: AuthProvider): Result<String> {
+    override suspend fun getSocialToken(provider: AuthProvider, silent: Boolean): Result<String> {
         val token = when (provider) {
-            AuthProvider.GOOGLE -> socialAuthManager.getGoogleToken()
+            AuthProvider.GOOGLE -> socialAuthManager.getGoogleToken(silent)
             AuthProvider.KAKAO -> socialAuthManager.getKakaoToken()
-            else -> null
         }
         return if (token != null) Result.success(token) else Result.failure(Exception("Login Failed"))
     }

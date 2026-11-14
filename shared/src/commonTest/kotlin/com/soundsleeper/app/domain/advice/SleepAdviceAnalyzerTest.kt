@@ -190,4 +190,61 @@ class SleepAdviceAnalyzerTest {
             "지적사항이 있는데 GOOD_NIGHT 가 함께 반환됐다",
         )
     }
+
+    // ── 개인 기준선 비교 ──────────────────────────────────────
+
+    /** recentAverage 의 분(分) 필드는 "기간 합계" 다(ReportViewModel.loadPeriodReportData 참고). */
+    private fun personalBaseline(sleepMinutesSum: Double, totalMinutesSum: Double) = healthyNight(
+        awakeMinutes = 0.0,
+        lightMinutes = 0.0,
+        deepMinutes = 0.0,
+        remMinutes = totalMinutesSum - sleepMinutesSum,
+        sleepMinutes = sleepMinutesSum,
+    )
+
+    /** 효율 86%(전역 기준 85%는 통과), 본인 평균은 96% — 10%p 차이. */
+    private fun todayAboveGlobalThresholdButBelowBaseline() = healthyNight(
+        awakeMinutes = 70.0, lightMinutes = 200.0, deepMinutes = 120.0, remMinutes = 110.0, sleepMinutes = 430.0,
+    )
+
+    @Test
+    fun efficiencyBelowPersonalBaselineRequiresEnoughSamples() {
+        val baseline = personalBaseline(sleepMinutesSum = 960.0, totalMinutesSum = 1000.0) // 평균 96%
+
+        val tooFewSamples = SleepAdviceAnalyzer.analyze(
+            todayAboveGlobalThresholdButBelowBaseline(),
+            recentAverage = baseline,
+            recentSampleCount = 3,
+        )
+        assertFalse(
+            SleepAdviceAnalyzer.FindingCode.EFFICIENCY_BELOW_PERSONAL_BASELINE in tooFewSamples.map { it.code },
+            "표본이 7일 미만이면 개인 기준선 판정이 나오면 안 된다",
+        )
+    }
+
+    @Test
+    fun efficiencyBelowPersonalBaselineFiresWithEnoughSamples() {
+        val today = todayAboveGlobalThresholdButBelowBaseline() // 86%
+        val baseline = personalBaseline(sleepMinutesSum = 960.0, totalMinutesSum = 1000.0) // 평균 96%
+
+        val findings = SleepAdviceAnalyzer.analyze(today, recentAverage = baseline, recentSampleCount = 14)
+        assertFalse(
+            SleepAdviceAnalyzer.FindingCode.LOW_SLEEP_EFFICIENCY in findings.map { it.code },
+            "이 테스트는 전역 기준은 통과한 상태에서 개인 기준선만 걸리는 경우를 확인한다",
+        )
+        val finding = findings.singleOrNull { it.code == SleepAdviceAnalyzer.FindingCode.EFFICIENCY_BELOW_PERSONAL_BASELINE }
+        assertTrue(finding != null, "전역 기준을 넘었어도 본인 평균보다 10%p 이상 낮으면 잡혀야 한다: $findings")
+        assertEquals(14, finding.baselineSampleCount)
+    }
+
+    @Test
+    fun latencyWorseningTrendFiresWhenFifteenMinutesSlowerThanBaseline() {
+        val today = healthyNight(sleepLatencyMinutes = 40.0)
+        val baseline = healthyNight(sleepLatencyMinutes = 20.0) // recentAverage.sleepLatencyMinutes 는 이미 일별 평균
+
+        val findings = SleepAdviceAnalyzer.analyze(today, recentAverage = baseline, recentSampleCount = 10)
+        val finding = findings.singleOrNull { it.code == SleepAdviceAnalyzer.FindingCode.LATENCY_WORSENING_TREND }
+        assertTrue(finding != null, "본인 평균보다 15분 이상 오래 걸렸으면 잡혀야 한다: $findings")
+        assertEquals(20.0, finding.baselineValue)
+    }
 }

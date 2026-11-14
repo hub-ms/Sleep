@@ -10,6 +10,7 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 object ChartUtil {
@@ -19,6 +20,16 @@ object ChartUtil {
     private const val NOISE_BUCKET_MINUTES = 10
 
     private const val NOISE_BUCKET_SAMPLE_COUNT = NOISE_BUCKET_MINUTES * 60 / SAMPLE_INTERVAL_SECONDS
+
+    /** 소음 Y축 눈금 칸 수(라벨은 +1 개). */
+    const val NOISE_AXIS_STEPS = 4
+    /**
+     * 소음 Y축의 최소 폭(dB).
+     *
+     * 조용한 밤은 10분 평균의 편차가 1dB 도 안 돼서, 범위를 그대로 쓰면 눈금이 전부 같은
+     * 숫자가 되고 곡선은 잡음 수준의 흔들림을 화면 전체로 확대해 보여준다.
+     */
+    private const val MIN_NOISE_AXIS_SPAN = 4f
     private val TIME_FORMATTER = LocalTime.Format {
         hour()          // 시 (2자리 자동으로 맞춰짐)
         char(':')       // 구분자
@@ -63,33 +74,60 @@ object ChartUtil {
     fun generateYLabels(
         inputTimes: List<LocalDateTime> = emptyList(),
         inputNoises: List<Float> = emptyList(),
-        inputLatencyMinutes: List<Double> = emptyList()
+        inputLatencyMinutes: List<Double> = emptyList(),
+        // 🐛 버그 수정: 분(分) 단위만 썼더니 60분이 넘으면 "135분"처럼 어색하게 보였다.
+        // 기본값은 기존 동작(한국어 "분") 그대로 두고, 호출부가 현지화된 단위 문자열을
+        // 넘기면 그걸 쓴다.
+        hourUnit: String = "시간",
+        minuteUnit: String = "분",
     ): List<String> = when {
         inputTimes.isNotEmpty() -> {
             val (minBound, maxBound) = calculateTimeRange(inputTimes)
             listOf(relativeMinutesToTimeString(minBound), relativeMinutesToTimeString(maxBound))
         }
         inputNoises.isNotEmpty() -> {
-            // 20~100dB 로 고정돼 있었는데, 정작 곡선은 실제 데이터 범위에 맞춰 그려져서
-            // 눈금과 선의 높이가 서로 맞지 않았다. 10분 평균을 쓰면 값의 폭이 더 좁아져
-            // 이 어긋남이 눈에 띈다. 곡선과 같은 데이터에서 눈금을 만든다.
-            val minValue = inputNoises.min()
-            val maxValue = inputNoises.max()
-            // 값이 거의 일정한 밤이면 범위가 0에 가까워 눈금이 전부 같은 숫자가 된다.
-            // 최소 폭을 줘서 눈금이 의미를 갖게 한다.
-            val lower = floor(minValue).toInt()
-            val upper = ceil(maxValue).toInt().coerceAtLeast(lower + 4)
-            val steps = 4
-            (0..steps).map { i ->
-                (lower + (upper - lower) * i / steps).toString()
+            val (lower, upper) = noiseAxisBounds(inputNoises)
+            // 정수 나눗셈으로 계산하던 시절에는 lower=31, upper=41 일 때
+            // 31,33,36,38,41(간격 2,3,2,3)이 **균등 간격** 눈금 위에 찍혀 축이 비선형으로
+            // 읽혔다. 실수로 나눈 뒤 반올림한다.
+            (0..NOISE_AXIS_STEPS).map { i ->
+                (lower + (upper - lower) * i / NOISE_AXIS_STEPS).roundToInt().toString()
             }
         }
         inputLatencyMinutes.isNotEmpty() -> {
             val (minBound, maxBound) = calculateLatencyMinutesRange(inputLatencyMinutes)
-            listOf("${minBound}분", "${maxBound}분")
+            listOf(
+                formatMinutesLabel(minBound, hourUnit, minuteUnit),
+                formatMinutesLabel(maxBound, hourUnit, minuteUnit)
+            )
         }
         else -> listOf("0", "25", "50", "75", "100")
     }
+
+    /** 분을 60 넘으면 "N시간M분", 아니면 "N분"으로. [DateTimeUtil.formatSleepDurationFromMillis]와 같은 규칙. */
+    private fun formatMinutesLabel(totalMinutes: Int, hourUnit: String, minuteUnit: String): String {
+        val hours = totalMinutes / 60
+        val minutes = totalMinutes % 60
+        return if (hours == 0) "$minutes$minuteUnit" else "$hours$hourUnit $minutes$minuteUnit"
+    }
+    /**
+     * 소음 그래프의 Y축 범위. **눈금 라벨과 곡선이 반드시 이 값을 함께 써야 한다.**
+     *
+     * 예전에는 라벨만 최소 폭 4dB 를 보장하고(`coerceAtLeast(lower + 4)`) 곡선은 실제
+     * min~max 를 그대로 썼다. 야간 소음 편차는 보통 4dB 미만이라 거의 매번 둘의 스케일이
+     * 달라졌고, 눈금선과 선의 높이가 서로 맞지 않는 것처럼 보였다.
+     */
+    fun noiseAxisBounds(values: List<Float>): Pair<Float, Float> {
+        if (values.isEmpty()) return 0f to MIN_NOISE_AXIS_SPAN
+        val lower = floor(values.min())
+        val rawSpan = max(ceil(values.max()) - lower, MIN_NOISE_AXIS_SPAN)
+        // 폭을 눈금 칸 수의 배수로 올림한다. 이렇게 하지 않으면 칸 하나가 2.5dB 같은
+        // 소수가 되고, 라벨을 정수로 반올림하는 순간 31,34,36,39,41 처럼 간격이 다시
+        // 들쭉날쭉해진다(균등 간격 눈금 위에 불균등한 숫자가 찍힌다).
+        val span = ceil(rawSpan / NOISE_AXIS_STEPS) * NOISE_AXIS_STEPS
+        return lower to lower + span
+    }
+
     fun timeToY(chartHeight: Float, time: LocalDateTime, inputTimes: List<LocalDateTime>): Float {
         val (minBound, maxBound) = calculateTimeRange(inputTimes)
         val range = (maxBound - minBound).coerceAtLeast(1)

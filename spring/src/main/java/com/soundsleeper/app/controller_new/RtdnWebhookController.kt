@@ -51,6 +51,12 @@ class RtdnWebhookController(
                 .onFailure { e -> log.error("RTDN 처리 실패 (purchaseToken=${it.purchaseToken}): ${e.message}", e) }
         }
 
+        notification.voidedPurchaseNotification?.let {
+            runCatching {
+                subscriptionService.logVoidedPurchase(it.purchaseToken, it.orderId, it.productType, it.refundType)
+            }.onFailure { e -> log.error("RTDN 환불 알림 로깅 실패 (purchaseToken=${it.purchaseToken}): ${e.message}", e) }
+        }
+
         return ResponseEntity.ok().build()
     }
 }

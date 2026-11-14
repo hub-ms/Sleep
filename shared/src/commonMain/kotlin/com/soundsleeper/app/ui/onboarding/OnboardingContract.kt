@@ -5,7 +5,9 @@ object PermissionContract {
         val audio: Boolean = false,
         val notification: Boolean = false,
         val batteryOptimizationIgnored: Boolean = false,
-        val activity: Boolean = false
+        val exactAlarmGranted: Boolean = false,
+        /** Android 14 미만은 이 권한 자체가 없으니 기본 true로 둔다. */
+        val fullScreenIntentGranted: Boolean = true,
     ) {
         /**
          * 측정을 시작할 수 있는가.
@@ -14,7 +16,7 @@ object PermissionContract {
          * 항목이라, 여기 포함하면 시스템 권한 대화상자만으로는 이 조건을 영원히 만족시킬 수
          * 없다. 측정 안정성에는 도움이 되므로 안내는 따로 하되 시작을 막지는 않는다.
          */
-        fun isAllGranted(): Boolean = audio && notification && activity
+        fun isAllGranted(): Boolean = audio && notification
     }
 }
 

@@ -5,6 +5,30 @@ import com.soundsleeper.app.domain.model.SleepStage
 import com.soundsleeper.app.enum_.SleepStageType
 import kotlin.math.roundToInt
 
+/**
+ * 단계별 비율의 "일반적인 범위"(건강한 성인 기준, 참고용 — 의료 진단 기준 아님).
+ *
+ * 왜 보여주나: 모델의 에포크 단위 정확도는 제한적이지만(macro F1 ~0.4), 사용자는 그
+ * 숫자를 검증할 방법이 없다. "18%"라는 숫자 하나보다 "18% (일반 범위 13~23%)"처럼
+ * **범위 비교**로 보여주면, 사용자가 "정확한 숫자인가"보다 "내가 정상 범위에 있나"에
+ * 집중하게 된다 — 실제로 그 범위 안에 있다면 사실을 말하는 것이지 과장이 아니다.
+ *
+ * 출처: 건강한 성인의 전형적인 수면 구조 비율로 널리 인용되는 범위(AASM 계열 자료,
+ * 다수 상용 수면 트래커가 쓰는 것과 유사한 수준). N1+N2를 LIGHT로 합치는 이 앱의 정의에
+ * 맞춰 LIGHT 범위를 합산했다. AWAKE는 입면 후 각성(WASO) 기준의 "좋은 수면" 임계값이다.
+ */
+object SleepStageTypicalRange {
+    private val RANGES: Map<SleepStageType, IntRange> = mapOf(
+        SleepStageType.AWAKE to 0..10,
+        SleepStageType.LIGHT to 45..55,
+        SleepStageType.DEEP to 13..23,
+        SleepStageType.REM to 20..25,
+    )
+
+    /** 해당 단계의 일반 범위(%). 정의되지 않은 타입이면 null. */
+    fun rangeFor(type: SleepStageType): IntRange? = RANGES[type]
+}
+
 /** 세션의 단계별(Wake/Light/Deep/REM) 체류 시간을 리포트에 쓸 비율로 변환하는 계산기. */
 class SleepStatisticsCalculator {
     /** 각 단계의 분(minute)을 전체 합으로 나눠 0~1 비율 맵으로 변환한다. 합이 0이면 빈 맵을 반환한다. */

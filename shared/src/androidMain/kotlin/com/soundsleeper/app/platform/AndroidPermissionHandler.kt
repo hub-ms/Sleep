@@ -1,6 +1,8 @@
 package com.soundsleeper.app.platform
 
 import android.Manifest
+import android.app.AlarmManager
+import android.app.NotificationManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -25,34 +27,39 @@ class AndroidPermissionHandler(
     private val context: Context,
     private val onLaunchAudio: () -> Unit,
     private val onLaunchNotification: () -> Unit,
-    private val onLaunchActivity: () -> Unit,
     private val onLaunchBatteryOptimization: () -> Unit,
     private val onLaunchTrackingPermissions: () -> Unit,
+    private val onLaunchExactAlarm: () -> Unit,
+    private val onLaunchFullScreenIntent: () -> Unit,
 ) : PermissionHandler {
     override fun checkPermissionState(): PermissionContract.State {
         fun isGranted(permission: String) =
             ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
         val pm = context.getSystemService(PowerManager::class.java)
+        val alarmManager = context.getSystemService(AlarmManager::class.java)
+        val notificationManager = context.getSystemService(NotificationManager::class.java)
         return PermissionContract.State(
             audio = isGranted(Manifest.permission.RECORD_AUDIO),
-            notification = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                isGranted(Manifest.permission.POST_NOTIFICATIONS)
-            } else true,
-            activity = isGranted(Manifest.permission.ACTIVITY_RECOGNITION),
+            notification = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU || isGranted(Manifest.permission.POST_NOTIFICATIONS),
             batteryOptimizationIgnored = pm.isIgnoringBatteryOptimizations(context.packageName),
+            exactAlarmGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+                alarmManager.canScheduleExactAlarms(),
+            fullScreenIntentGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+                notificationManager.canUseFullScreenIntent(),
         )
     }
 
     override fun requestTrackingPermissions() = onLaunchTrackingPermissions()
 
     override fun request(type: PermissionType) {
-        Log.d("PermissionCheck", "Requesting permission: $type") // 💡 실행 여부 확인용 로그
+        Log.d("PermissionCheck", "Requesting permission: $type")
         when (type) {
             PermissionType.AUDIO -> onLaunchAudio()
             PermissionType.NOTIFICATION -> onLaunchNotification()
-            PermissionType.ACTIVITY_RECOGNITION -> onLaunchActivity()
             PermissionType.BATTERY_OPTIMIZATION -> onLaunchBatteryOptimization()
+            PermissionType.EXACT_ALARM -> onLaunchExactAlarm()
+            PermissionType.FULL_SCREEN_INTENT -> onLaunchFullScreenIntent()
         }
     }
 }
@@ -62,12 +69,8 @@ actual fun rememberPermissionHandler(
     onResult: (PermissionType, Boolean) -> Unit
 ): PermissionHandler {
     val context = LocalContext.current
-
-    // 💡 헬퍼: 최신 콜백을 참조하기 위해 rememberUpdatedState 사용
     val currentOnResult by rememberUpdatedState(onResult)
 
-    // 측정에 필요한 런타임 권한 세 가지를 한 번에 요청하는 런처. 예전에는 권한마다
-    // 런처를 따로 두고 앱이 만든 카드에서 하나씩 눌러 받게 했다.
     val trackingPermissionsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
     ) { result ->
@@ -76,8 +79,6 @@ actual fun rememberPermissionHandler(
                 Manifest.permission.RECORD_AUDIO -> currentOnResult(PermissionType.AUDIO, granted)
                 Manifest.permission.POST_NOTIFICATIONS ->
                     currentOnResult(PermissionType.NOTIFICATION, granted)
-                Manifest.permission.ACTIVITY_RECOGNITION ->
-                    currentOnResult(PermissionType.ACTIVITY_RECOGNITION, granted)
             }
         }
     }
@@ -85,36 +86,54 @@ actual fun rememberPermissionHandler(
     val audioLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { currentOnResult(PermissionType.AUDIO, it) }
+
     val notificationLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { currentOnResult(PermissionType.NOTIFICATION, it) }
-    val activityLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { currentOnResult(PermissionType.ACTIVITY_RECOGNITION, it) }
+
+    // 배터리 설정 화면에서 돌아왔을 때 상태 확인 및 결과를 콜백하는 단일 런처
     val batteryLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) {
         val pm = context.getSystemService(PowerManager::class.java)
-        val granted = pm.isIgnoringBatteryOptimizations(context.packageName)
-        currentOnResult(PermissionType.BATTERY_OPTIMIZATION, granted)
+        currentOnResult(
+            PermissionType.BATTERY_OPTIMIZATION,
+            pm.isIgnoringBatteryOptimizations(context.packageName)
+        )
+    }
+
+    // 정확한 알람 설정 화면에서 돌아왔을 때 상태를 다시 확인하는 런처(Android 12+).
+    val exactAlarmLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.S ||
+            context.getSystemService(AlarmManager::class.java).canScheduleExactAlarms()
+        currentOnResult(PermissionType.EXACT_ALARM, granted)
+    }
+
+    // 전체화면 알림 설정 화면에서 돌아왔을 때 상태를 다시 확인하는 런처(Android 14+).
+    val fullScreenIntentLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        val granted = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
+            context.getSystemService(NotificationManager::class.java).canUseFullScreenIntent()
+        currentOnResult(PermissionType.FULL_SCREEN_INTENT, granted)
     }
 
     return remember(
         context,
         audioLauncher,
         notificationLauncher,
-        activityLauncher,
         batteryLauncher,
         trackingPermissionsLauncher,
+        exactAlarmLauncher,
+        fullScreenIntentLauncher,
     ) {
         AndroidPermissionHandler(
             context = context,
             onLaunchTrackingPermissions = {
-                // POST_NOTIFICATIONS 는 API 33 미만에 존재하지 않는다. 목록에 넣으면
-                // 시스템이 통째로 거부하므로 버전에 따라 뺀다.
                 val permissions = buildList {
                     add(Manifest.permission.RECORD_AUDIO)
-                    add(Manifest.permission.ACTIVITY_RECOGNITION)
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                         add(Manifest.permission.POST_NOTIFICATIONS)
                     } else {
@@ -131,9 +150,6 @@ actual fun rememberPermissionHandler(
                     currentOnResult(PermissionType.NOTIFICATION, true)
                 }
             },
-            onLaunchActivity = {
-                activityLauncher.launch(Manifest.permission.ACTIVITY_RECOGNITION)
-            },
             onLaunchBatteryOptimization = {
                 val pm = context.getSystemService(PowerManager::class.java)
                 if (pm.isIgnoringBatteryOptimizations(context.packageName)) {
@@ -141,18 +157,38 @@ actual fun rememberPermissionHandler(
                     return@AndroidPermissionHandler
                 }
 
-                val targetIntent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
-
-                runCatching {
-                    batteryLauncher.launch(targetIntent)
-                }.onFailure {
-                    openBatteryOptimizationSettingsFallback(context, batteryLauncher)
+                // 정책 위반 소지가 있는 ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS를 제거하고
+                // 안전한 Fallback 설정 화면으로 바로 이동시킵니다.
+                openBatteryOptimizationSettingsFallback(context, batteryLauncher)
+            },
+            onLaunchExactAlarm = {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
+                    currentOnResult(PermissionType.EXACT_ALARM, true)
+                    return@AndroidPermissionHandler
                 }
+                exactAlarmLauncher.launch(
+                    Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM).apply {
+                        data = "package:${context.packageName}".toUri()
+                    }
+                )
+            },
+            onLaunchFullScreenIntent = {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    currentOnResult(PermissionType.FULL_SCREEN_INTENT, true)
+                    return@AndroidPermissionHandler
+                }
+                fullScreenIntentLauncher.launch(
+                    Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                        data = "package:${context.packageName}".toUri()
+                    }
+                )
             },
         )
     }
 }
+
 actual val isAndroidPlatform: Boolean = true
+
 private fun openBatteryOptimizationSettingsFallback(
     context: Context,
     launcher: androidx.activity.result.ActivityResultLauncher<Intent>
@@ -166,7 +202,6 @@ private fun openBatteryOptimizationSettingsFallback(
     }
 
     // 2순위: 가장 안전하고 구글이 권장하는 앱 상세 설정 화면
-    // (여기서 사용자가 '배터리 -> 제한 없음'으로 변경하도록 UI 문구로 안내해야 합니다)
     val appDetailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
         data = "package:${context.packageName}".toUri()
     }

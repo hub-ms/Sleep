@@ -31,7 +31,6 @@ fun UserEntity.toResponse(connectedProviders: Set<AuthProvider> = emptySet()): U
         userId = this.userId,
         nickname = this.nickname,
         email = this.email?.takeUnless { SYNTHETIC_EMAIL_REGEX.matches(it) },
-        profileImageUrl = this.profileImageUrl,
         isActive = this.isActive,
         isPremium = this.isPremium,
         connectedProviders = connectedProviders,

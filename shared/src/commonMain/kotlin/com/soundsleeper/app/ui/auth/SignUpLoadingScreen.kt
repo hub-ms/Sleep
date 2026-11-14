@@ -11,18 +11,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.soundsleeper.app.ui.component.LoadingIndicator
 import com.soundsleeper.app.ui.theme.SleepTheme.background
-import com.soundsleeper.app.ui.theme.SleepTheme.primary
 import com.soundsleeper.app.ui.theme.caption
+import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 
 @Composable
 fun SignUpLoadingContent() {
@@ -33,12 +32,12 @@ fun SignUpLoadingContent() {
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
-            CircularProgressIndicator(color = primary)
+            LoadingIndicator()
             Spacer(Modifier.height(20.dp))
             Text(
                 text = stringResource(Res.string.signup_loading_title),
                 style = MaterialTheme.typography.bodyLarge,
-                color = Color.White,
+                color = onBackground,
                 textAlign = TextAlign.Center
             )
             Spacer(Modifier.height(8.dp))
@@ -46,7 +45,7 @@ fun SignUpLoadingContent() {
                 text = stringResource(Res.string.signup_loading_description),
                 modifier = Modifier.padding(horizontal = 32.dp),
                 style = MaterialTheme.typography.caption,
-                color = Color.White,
+                color = onBackground,
                 textAlign = TextAlign.Center
             )
         }

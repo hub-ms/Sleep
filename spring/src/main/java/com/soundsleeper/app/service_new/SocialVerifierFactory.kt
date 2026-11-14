@@ -12,7 +12,6 @@ class SocialVerifierFactory(
         return when (provider) {
             AuthProvider.GOOGLE -> googleVerifier
             AuthProvider.KAKAO -> kakaoVerifier
-            else -> throw IllegalArgumentException("지원하지 않는 소셜 공급자입니다: $provider")
         }
     }
 }

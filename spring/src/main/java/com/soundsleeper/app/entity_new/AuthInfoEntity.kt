@@ -16,7 +16,7 @@ class AuthInfoEntity(
 
     @Enumerated(EnumType.STRING)
     @Column(name = "provider", updatable = false)
-    val provider: AuthProvider?,
+    val provider: AuthProvider,
 
     @Column(name = "social_id", nullable = false)
     val authId: String,

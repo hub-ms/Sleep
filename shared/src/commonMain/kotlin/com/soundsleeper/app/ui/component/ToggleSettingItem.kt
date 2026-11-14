@@ -11,10 +11,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.ui.theme.SleepTheme.primary
+import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
+import com.soundsleeper.app.ui.theme.SleepTheme.onPrimary
 
 @Composable
 fun ToggleSettingItem(
@@ -25,7 +26,7 @@ fun ToggleSettingItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(16.dp),
+            .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -33,13 +34,13 @@ fun ToggleSettingItem(
             text = title,
             fontWeight = FontWeight.Bold,
             style = MaterialTheme.typography.bodyMedium,
-            color = Color.White,
+            color = onBackground,
         )
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
-                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedThumbColor = onPrimary,
                 checkedTrackColor = primary
             )
         )

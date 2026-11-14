@@ -12,7 +12,6 @@ object IdGenerator {
             is User.AuthInfo.Member -> when (user.provider) {
                 AuthProvider.KAKAO -> "kakao"
                 AuthProvider.GOOGLE -> "google"
-                AuthProvider.EMAIL -> "email"
             }
         }
         val shortId = when (user) {
@@ -25,8 +24,5 @@ object IdGenerator {
             .toString(16)
             .padStart(6, '0')
         return "session_${prefix}_${shortId}_${timestamp}_$random"
-    }
-    fun randomUuidString(): String {
-        return uuid4().toString()
     }
 }

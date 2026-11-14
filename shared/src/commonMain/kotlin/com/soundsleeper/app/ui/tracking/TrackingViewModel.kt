@@ -125,6 +125,12 @@ class TrackingViewModel(
                     _effect.emit(TrackingContract.Effect.NavigateToPermissionGuide)
                 }
         }
+        modelScope.launch {
+            // 프로세스가 강제 종료되어 지난 측정이 중단된 채로 다시 열린 경우를 안내한다.
+            trackingManager.interruptedSessionEvent.collect {
+                _effect.emit(TrackingContract.Effect.ShowInterruptedSessionNotice)
+            }
+        }
     }
 
     /**
@@ -198,16 +204,6 @@ class TrackingViewModel(
                     val resolvedSessionId = if (finishedState != null) finishedState.finishedSessionId
                         else currentSessionId.ifBlank { null }
                     _effect.emit(TrackingContract.Effect.NavigateToReport(sessionId = resolvedSessionId))
-                }
-            }
-            is TrackingContract.Intent.DiscardTracking -> {
-                // 사용자가 측정을 취소(저장하지 않고 버림)했을 때 처리한다.
-                modelScope.launch {
-                    stopAllSensors()
-                    val currentSessionId = state.value.sessionId ?: ""
-                    val currentMusicName = state.value.musicName
-                    trackingManager.discard(currentSessionId, currentMusicName)
-                    _effect.emit(TrackingContract.Effect.NavigateToHome)
                 }
             }
         }

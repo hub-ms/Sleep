@@ -7,7 +7,6 @@ data class User(
     val userId: Long,
     val email: String?,
     val nickname: String,
-    val profileImageUrl: String?,
     val isPremium: Boolean,
     val isActive: Boolean,
     val lastLoginAt: LocalDateTime?,

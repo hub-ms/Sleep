@@ -32,7 +32,6 @@ import com.soundsleeper.app.resources.title_unknown
 import com.soundsleeper.app.resources.title_wave
 import com.soundsleeper.app.resources.title_wind
 import com.soundsleeper.app.resources.ic_music_note
-import com.soundsleeper.app.resources.ic_sleep
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
 
@@ -49,6 +48,7 @@ object ResourceMapper {
             "underwater" -> Res.drawable.underwater
             "wave" -> Res.drawable.wave
             "wind" -> Res.drawable.wind
+            "delta", "theta", "alpha", "binaural" -> Res.drawable.ic_music_note
             else -> Res.drawable.ic_music_note
         }
     }
@@ -72,34 +72,6 @@ object ResourceMapper {
         "binaural" -> Res.string.title_binaural
             else -> Res.string.title_unknown
         }
-    }
-    /**
-     * 수면 동물 유형의 캐릭터 이미지.
-     *
-     * 아직 `drawable/animal_*.webp` 아트가 들어오지 않았다. 아트가 준비되면 drawable 에
-     * 파일을 넣고 아래 when 에 분기만 추가하면 화면 코드는 건드릴 필요가 없다 - 유형과
-     * 그림을 잇는 자리는 여기 한 곳뿐이다.
-     *
-     * 폴백은 ic_sleep 이다. 레포에 없는 리소스를 미리 참조해 두면 컴파일이 깨진다.
-     */
-    fun getAnimalImageRes(imageName: String): DrawableResource {
-        return when (imageName) {
-            // TODO: animal_bear / animal_otter / animal_cat / animal_penguin / animal_dolphin
-            //       webp 가 drawable 에 추가되면 여기와 hasAnimalArt 에 함께 분기를 넣는다.
-            else -> Res.drawable.ic_sleep
-        }
-    }
-
-    /**
-     * [getAnimalImageRes] 가 진짜 캐릭터 아트를 돌려주는지, 폴백 아이콘인지.
-     *
-     * 폴백은 `ic_sleep` 벡터라 자기 색(검정)을 들고 있다. 화면이 그대로 그리면 어두운
-     * 배경에서 보이지 않으므로 호출부가 테마색으로 덧칠해야 하는데, 진짜 아트(컬러 webp)가
-     * 들어오면 그 덧칠이 오히려 그림을 뭉갠다. 어느 쪽인지 여기서 알려 준다 -
-     * 아트를 추가할 때 위 when 과 이 함수 두 곳만 같이 고치면 된다.
-     */
-    fun hasAnimalArt(imageName: String): Boolean = when (imageName) {
-        else -> false
     }
     fun getAlarmTitleRes(alarmName: String): StringResource {
         return when (alarmName) {

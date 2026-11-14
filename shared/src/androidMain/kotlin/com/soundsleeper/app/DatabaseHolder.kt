@@ -16,6 +16,7 @@ import com.soundsleeper.app.enum_.MusicCategory
 import com.soundsleeper.app.enum_.SleepStageType
 import com.soundsleeper.app.platform.DatabaseDriverFactory
 import com.soundsleeper.app.util.ResourceMapper
+import com.soundsleeper.app.resources.Res
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.datetime.LocalDate
@@ -34,6 +35,8 @@ object DatabaseHolder {
 
     private val json = Json {
         ignoreUnknownKeys = true
+        coerceInputValues = true
+        encodeDefaults = true
         isLenient = true
     }
 
@@ -156,6 +159,7 @@ object DatabaseHolder {
             ),
             SleepSessionEntityAdapter = SleepSessionEntity.Adapter(
                 dateAdapter = localDateAdapter,
+                wakeTimeAdapter = localDateTimeAdapter,
                 stageTimelineAdapter = sleepStageListAdapter,
                 stagesDistributionAdapter = sleepStageTypeMapAdapter,
                 wakeCountAdapter = intAdapter,
@@ -180,7 +184,23 @@ object DatabaseHolder {
         ).also {
             prepopulateMusicCatalog(it)
             syncPremiumMusic(it)
+            seedDefaultAlarmIfMissing(it)
         }
+    }
+
+    // 🐛 버그 수정: SleepSettingDao.seedDefaultIfMissing() 주석 참고 — updateAlarmTime 등의
+    // UPDATE 쿼리가 맞출 alarmId=1 행이 한 번도 없으면 사용자가 바꾼 알람 설정이 DB에
+    // 전혀 반영되지 않는다. prepopulateMusicCatalog와 같은 자리에서 앱 시작 시 한 번만
+    // 기본값 행을 심어 둔다(이미 있으면 INSERT OR IGNORE라 건드리지 않음).
+    private fun seedDefaultAlarmIfMissing(db: SleepDatabase) {
+        db.sleepSettingEntityQueries.insertOrIgnoreDefaultAlarm(
+            alarmHour = 7,
+            alarmMinute = 30,
+            isAlarmEnabled = false,
+            isSmartAlarmEnabled = false,
+            smartAlarmRange = 15,
+            sound = Alarm.Sound.DEFAULT,
+        )
     }
     private data class SeedMusic(
         val musicName: String,
@@ -201,21 +221,12 @@ object DatabaseHolder {
         SeedMusic("relaxation",MusicCategory.AMBIENT),
         SeedMusic("space",MusicCategory.AMBIENT),
 
-        // 뇌파(MusicCategory.WAVE) — 에셋이 들어오면 아래 네 줄의 주석을 풀면 끝이다.
-        //
-        // 켜기 전에 이름이 네 곳에서 모두 일치해야 한다:
-        //   musicName == imageName == drawable/<name>.webp == files/sleep_<name>.ogg
-        // 제목(title_delta/theta/alpha/binaural)과 ResourceMapper.getMusicTitleRes 분기는
-        // 이미 넣어 두었다. 남은 것은 getMusicImageRes 분기, 아래 네 줄, 실제 파일 8개.
-        // 스키마가 그대로라 마이그레이션도 버전 업도 필요 없다(INSERT OR IGNORE).
-        //
-        // 지금 켜면 카드는 보이지만 .ogg 가 없어 재생이 실패하므로, 파일 수급 전까지는
-        // 뇌파 칩이 빈 상태 안내(music_category_empty)를 보여주는 쪽이 맞다.
-        //
-        // SeedMusic("delta",MusicCategory.WAVE),
-        // SeedMusic("theta",MusicCategory.WAVE),
-        // SeedMusic("alpha",MusicCategory.WAVE),
-        // SeedMusic("binaural",MusicCategory.WAVE),
+        // WAVE(뇌파)는 .ogg 에셋이 아니라 AndroidBrainwaveEngine이 실시간 합성하므로
+        // isAssetAvailable 체크를 거치지 않고 항상 카탈로그에 노출한다.
+        SeedMusic("delta", MusicCategory.WAVE, isPremium = true),
+        SeedMusic("theta", MusicCategory.WAVE, isPremium = true),
+        SeedMusic("alpha", MusicCategory.WAVE, isPremium = true),
+        SeedMusic("binaural", MusicCategory.WAVE, isPremium = true),
     )
     private val premiumMusicNames: Set<String> =
         seedMusic.filter { it.isPremium }.map { it.musicName }.toSet()
@@ -225,6 +236,8 @@ object DatabaseHolder {
     }
     private suspend fun prepopulateMusicCatalog(db: SleepDatabase) {
         seedMusic.forEach { seed ->
+            val needsAsset = seed.category != MusicCategory.WAVE
+            if (needsAsset && !isAssetAvailable(seed.musicName)) return@forEach
             db.sleepMusicEntityQueries.insertOrIgnoreMusic(
                 SleepMusicEntity(
                     musicName = seed.musicName,
@@ -239,10 +252,14 @@ object DatabaseHolder {
                     duration = 1800L,
                     volume = 0.7f,
                     isFavorite = false,
-                    isLooping = true,
                     isPremium = seed.isPremium
                 )
             )
         }
     }
+
+    private suspend fun isAssetAvailable(musicName: String): Boolean =
+        runCatching { Res.readBytes("files/sleep_$musicName.ogg") }
+            .getOrNull()
+            ?.isNotEmpty() == true
 }

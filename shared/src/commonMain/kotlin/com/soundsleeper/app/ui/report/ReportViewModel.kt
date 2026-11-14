@@ -7,7 +7,9 @@ import com.soundsleeper.app.domain.model.User
 import com.soundsleeper.app.util.SleepAdviceAnalyzer
 import com.soundsleeper.app.domain.repository.SleepAdviceRepository
 import com.soundsleeper.app.domain.repository.AuthRepository
+import com.soundsleeper.app.domain.repository.BillingRepository
 import com.soundsleeper.app.domain.repository.SleepSessionRepository
+import com.soundsleeper.app.domain.premium.PremiumGate
 import com.soundsleeper.app.ui.auth.AuthContract
 import com.soundsleeper.app.util.IdGenerator.generateSessionId
 import com.soundsleeper.app.util.SleepSessionUtil.toReportData
@@ -45,6 +47,8 @@ class ReportViewModel(
     private val sleepSessionRepository: SleepSessionRepository,
     private val authRepository: AuthRepository,
     private val sleepAdviceRepository: SleepAdviceRepository,
+    private val billingRepository: BillingRepository,
+    private val premiumGate: PremiumGate,
 )  : AppScopedScreenModel() {
     private val initialDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
     private val _state = MutableStateFlow(
@@ -103,11 +107,18 @@ class ReportViewModel(
     // 진입할 때마다) 실행되므로, 수면 측정을 마치고 리포트 화면으로 넘어오는 순간 항상 최신 세션을
     // 다시 조회하게 되어 즉시 반영됩니다.
     fun refreshToLatestSession() {
+        refreshPremiumStatus()
         modelScope.launch {
             val latestSession = sleepSessionRepository.getLatestSession()
             // 이 조회 결과의 null 여부가 곧 "한 번이라도 측정한 적이 있는가"다. 예전에는 날짜만 쓰고
             // 버렸는데, 리포트가 데모 데이터인지 알리려면 이 사실이 화면까지 가야 한다.
-            _state.update { it.copy(hasAnySession = latestSession != null) }
+            // 🐛 버그 수정: loadSession()이 세션을 못 찾아 sessionUnavailable=true를 세운 뒤 이
+            // 함수로 넘어오는데, 여기서 이 플래그를 초기화하지 않아 ReportViewModel이 DI
+            // 싱글톤이라 리포트 화면을 벗어났다 돌아와도("측정 시간이 짧아..." 문구가) 계속
+            // 남아 있었다. 매번 새로 평가하도록 초기화한다.
+            _state.update {
+                it.copy(hasAnySession = latestSession != null, sessionUnavailable = false)
+            }
             val latestDate = latestSession?.date ?: Clock.System.todayIn(TimeZone.currentSystemDefault())
             loadData(latestDate)
         }
@@ -121,6 +132,7 @@ class ReportViewModel(
     // 아직 커밋 전일 수 있다. 짧게 재시도해서 그 레이스를 흡수하고, 그래도 없으면 그때
     // 기존 경로로 물러난다.
     fun loadSession(sessionId: String) {
+        refreshPremiumStatus()
         modelScope.launch {
             // 기다리는 동안에는 미리보기 상태를 확정하지 않는다. 예전에는 재시도 예산이 1초뿐이라
             // 분석이 끝나기 전에 hasAnySession=false 가 박히고 데모 리포트가 떠버렸는데, 세션
@@ -147,6 +159,21 @@ class ReportViewModel(
                 it.copy(hasAnySession = true, isAwaitingSession = false, sessionUnavailable = false)
             }
             loadData(session.date)
+        }
+    }
+
+    /**
+     * 리포트 화면에 진입할 때마다 서버의 구독 상태를 다시 물어 로컬 캐시(isPremium)를 갱신한다.
+     * 캐시된 로컬 값만 믿으면, 프리미엄으로 측정을 시작했다가 자는 동안 구독이 만료돼도
+     * 아침에 리포트를 볼 때까지 여전히 프리미엄으로 보인다. 실패해도 조용히 넘어간다 —
+     * 네트워크가 없으면 기존 캐시 값을 그대로 쓰는 것이 리포트를 못 보여주는 것보다 낫다.
+     * 성공하면 userCacheManager가 로컬 유저 행을 갱신하고, 그 행을 보고 있는
+     * AuthViewModel.observeAuthStatus()가 반응해 화면의 isUserPremium이 자동으로 따라간다.
+     */
+    private fun refreshPremiumStatus() {
+        modelScope.launch {
+            billingRepository.getSubscriptionStatus()
+                .onFailure { Napier.w("리포트 진입 시 구독 상태 갱신 실패: ${it.message}") }
         }
     }
 
@@ -222,6 +249,8 @@ class ReportViewModel(
      */
     private fun loadData(date: LocalDate) {
         loadRecentAverage(date)
+        loadMonthlyPatternContext(date)
+        loadLongTermTrend(date)
         modelScope.launch {
             _state.update { it.copy(date = date) }
 
@@ -245,6 +274,20 @@ class ReportViewModel(
             val finalCurrentWeekData = if (curSessions.isEmpty()) null else currentWeekData
             val finalPrevWeekData = if (prevSessions.isEmpty()) null else prevWeekData
 
+            // 🎨 UI/UX 개편: "캘린더 확장 시 월간 요약 + 전월 비교" — 캘린더가 펼쳐 보여주는
+            // 달(= 선택한 날짜가 속한 달)의 평균과, 바로 전달의 평균을 같은 방식(loadPeriodReportData)으로 구한다.
+            val firstDayOfMonth = LocalDate(date.year, date.month, 1)
+            val daysInMonth = firstDayOfMonth.plus(1, DateTimeUnit.MONTH)
+                .minus(1, DateTimeUnit.DAY).day
+            val firstDayOfPrevMonth = firstDayOfMonth.minus(1, DateTimeUnit.MONTH)
+            val daysInPrevMonth = firstDayOfMonth.minus(1, DateTimeUnit.DAY).day
+
+            val (currentMonthData, curMonthSessions) = loadPeriodReportData(firstDayOfMonth, daysInMonth)
+            val (prevMonthData, prevMonthSessions) = loadPeriodReportData(firstDayOfPrevMonth, daysInPrevMonth)
+
+            val finalCurrentMonthData = if (curMonthSessions.isEmpty()) null else currentMonthData
+            val finalPrevMonthData = if (prevMonthSessions.isEmpty()) null else prevMonthData
+
             val session = monthSessionsMap[date]
             val dayData = session?.toReportData()
             val monthScores = monthSessionsMap.mapValues { (_, s) -> s.sleepEfficiency }
@@ -253,10 +296,12 @@ class ReportViewModel(
                 _state.update {
                     it.copy(
                         date = date,
-                        reportData = dayData,
+                        reportData = null,
                         weeklyChartData = finalCurrentWeekData,
                         prevWeeklyChartData = finalPrevWeekData,
                         prevDayReportData = prevDayData,
+                        monthlyChartData = finalCurrentMonthData,
+                        prevMonthlyChartData = finalPrevMonthData,
                         isPreview = false,
                         sessionDates = sessionDates
                     )
@@ -289,6 +334,8 @@ class ReportViewModel(
                         weeklyChartData = finalCurrentWeekData ?: session.toReportData(),
                         prevWeeklyChartData = finalPrevWeekData,
                         prevDayReportData = prevDayData,
+                        monthlyChartData = finalCurrentMonthData,
+                        prevMonthlyChartData = finalPrevMonthData,
                         isPreview = false,
                         sessionDates = sessionDates
                     )
@@ -368,6 +415,50 @@ class ReportViewModel(
     }
 
     /**
+     * 요일 패턴(평일/주말, 특정 요일) 판정에 쓸 더 긴 기간 집계를 채운다.
+     * [loadRecentAverage]의 7일 창은 요일별 표본이 너무 적어 패턴을 잡기 어렵다.
+     */
+    private fun loadMonthlyPatternContext(date: LocalDate) {
+        modelScope.launch {
+            val start = date.minus(MONTHLY_PATTERN_DAYS, DateTimeUnit.DAY)
+            val (context, sessions) = loadPeriodReportData(start, MONTHLY_PATTERN_DAYS)
+            _state.update {
+                it.copy(monthlyPatternContext = if (sessions.isEmpty()) null else context)
+            }
+        }
+    }
+
+    /**
+     * 최근 [LONG_TERM_TREND_MONTHS]개월의 월별 평균 점수/깊은잠 비율 추세를 채운다.
+     *
+     * "이번 달 vs 저번 달"(1회 비교)을 넘어 더 긴 창에서의 흐름을 보여준다. [loadPeriodReportData]를
+     * 달마다 반복 호출하면 그만큼 DB 왕복이 늘어나므로, 전체 구간을 한 번에 읽어([getSessionByDateRange])
+     * 월 단위로 클라이언트에서 묶는다.
+     */
+    private fun loadLongTermTrend(date: LocalDate) {
+        modelScope.launch {
+            val start = date.minus(LONG_TERM_TREND_MONTHS, DateTimeUnit.MONTH)
+            val sessions = sleepSessionRepository.getSessionByDateRange(start, date)
+            val trend = sessions
+                .groupBy { LocalDate(it.date.year, it.date.month, 1) }
+                .toSortedMap()
+                .map { (month, monthSessions) ->
+                    val deepRatios = monthSessions.map { s ->
+                        val sleepMinutes = s.duration.lightMinutes + s.duration.deepMinutes + s.duration.remMinutes
+                        if (sleepMinutes > 0) s.duration.deepMinutes / sleepMinutes * 100 else 0.0
+                    }
+                    ReportContract.MonthlyTrendPoint(
+                        month = month,
+                        averageScore = monthSessions.map { it.sleepEfficiency }.average().toInt(),
+                        averageDeepRatioPercent = deepRatios.average(),
+                        sessionCount = monthSessions.size,
+                    )
+                }
+            _state.update { it.copy(longTermTrend = trend) }
+        }
+    }
+
+    /**
      * AI 수면 개선 조언을 불러온다.
      *
      * 판정(규칙 엔진)은 기기에서 즉시 끝나므로 먼저 그 문구로 채워 두고, 서버가 다듬은
@@ -376,21 +467,32 @@ class ReportViewModel(
      * 프리미엄이 아니면 호출하지 않는다. 화면에서 잠금 카드로 가려 놓고 요청만 계속 나가면
      * 보이지도 않는 응답에 LLM 비용이 든다.
      */
-    fun loadSleepAdvice(isUserPremium: Boolean) {
+    fun loadSleepAdvice() {
         val data = _state.value.reportData
-        if (!isUserPremium || data == null || _state.value.isPreview) {
+        if (!premiumGate.isPremium.value || data == null || _state.value.isPreview) {
             _state.update { it.copy(sleepAdvice = ReportContract.SleepAdviceUiState.Idle) }
             return
         }
 
         modelScope.launch {
-            val findings = SleepAdviceAnalyzer.analyze(data)
+            val currentState = _state.value
+            // 어제 가장 심각했던 문제가 오늘은 어땠는지 짚으려면 어제 데이터를 같은 함수로
+            // 다시 돌려야 한다 — 저장해 둔 적이 없으니 그때그때 다시 계산한다.
+            val yesterdayFindings = currentState.prevDayReportData?.let { SleepAdviceAnalyzer.analyze(it) }
+            val findings = SleepAdviceAnalyzer.analyze(
+                data = data,
+                recentAverage = currentState.recentAverage,
+                recentSampleCount = currentState.recentSampleCount,
+                monthlyContext = currentState.monthlyPatternContext,
+                yesterdayFindings = yesterdayFindings,
+            )
             val localText = findings.map { it.localizedFallbackText() }.joinToString(separator = "\n\n")
             _state.update {
                 it.copy(sleepAdvice = ReportContract.SleepAdviceUiState.Fallback(localText))
             }
 
-            val advice = sleepAdviceRepository.getAdvice(data.sessionId, findings)
+            val dayOfWeek = Clock.System.todayIn(TimeZone.currentSystemDefault()).dayOfWeek.name
+            val advice = sleepAdviceRepository.getAdvice(data.sessionId, findings, dayOfWeek)
             _state.update {
                 it.copy(
                     sleepAdvice = if (advice.isFromServer) {
@@ -533,6 +635,9 @@ class ReportViewModel(
                 dailyAvgNoises = targetDays.mapNotNull { date ->
                     sessions.find { it.date == date }?.let { date to it.environment.stats.noise.avg }
                 }.toMap(),
+                dailyDeepMinutes = targetDays.mapNotNull { date ->
+                    sessions.find { it.date == date }?.let { date to it.duration.deepMinutes }
+                }.toMap(),
                 totalWakeCount = sessions.sumOf { it.wakeCount }
             ),
             sessions
@@ -551,6 +656,12 @@ class ReportViewModel(
 
         /** 최근 평균 계산 구간(일). 7일이면 주중/주말이 한 번씩 들어가 치우침이 덜하다. */
         const val RECENT_AVERAGE_DAYS = 7
+
+        /** 요일 패턴(평일/주말, 특정 요일) 판정 구간(일). 요일마다 4회 이상 들어가야 표본이 된다. */
+        const val MONTHLY_PATTERN_DAYS = 28
+
+        /** 장기 트렌드([loadLongTermTrend])가 돌아보는 개월 수. */
+        const val LONG_TERM_TREND_MONTHS = 6
 
         /**
          * 측정 종료 직후의 세션 조회 재시도 예산(20 × 500ms = 10초).

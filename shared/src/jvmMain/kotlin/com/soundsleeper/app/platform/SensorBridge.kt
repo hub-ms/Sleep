@@ -11,4 +11,7 @@ actual class SensorBridge {
     actual fun stopGyroscopeSensor() {}
     actual fun startNoiseSensor(scope: CoroutineScope) {}
     actual fun stopNoiseSensor() {}
+    actual fun startUltrasonicCarrier(scope: CoroutineScope) {}
+    actual fun stopUltrasonicCarrier() {}
+    actual fun consumeLatestBreathRateBpm(): Float? = null
 }

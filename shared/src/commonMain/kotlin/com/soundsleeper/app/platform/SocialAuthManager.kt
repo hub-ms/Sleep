@@ -1,21 +1,16 @@
 package com.soundsleeper.app.platform
 
+/**
+ * OS 계정 선택기가 돌려준 계정.
+ *
+ * [idToken] 은 구글이 서명한 것이라 **서버가 주소 소유를 직접 검증할 수 있다.** 예전에는
+ * 주소 문자열만 꺼내 쓰고 토큰은 버렸고, 그래서 "이 주소가 정말 이 사람 것인가"를 증명하려면
+ * 인증 메일을 한 번 더 보내야 했다. 토큰을 들고 있으면 그 왕복이 통째로 사라진다.
+ */
 expect class SocialAuthManager {
-    suspend fun getGoogleToken(): String?
+
+    suspend fun getGoogleToken(silent: Boolean = false): String?
     suspend fun getKakaoToken(): String?
     suspend fun getAppleToken(): String?
-
-    /**
-     * OS 가 알고 있는 이 기기의 이메일 주소. 모르거나 사용자가 고르지 않으면 null.
-     *
-     * 최초 이메일 가입 화면에서 "이 주소로 가입할까요?" 를 띄우는 데 쓴다. 키보드를 한 번도
-     * 열지 않고 가입을 끝내게 하는 것이 목적이라, 주소를 **보여주기만** 하고 그대로
-     * 인증 메일을 보낸다.
-     *
-     * 안드로이드에서는 `GET_ACCOUNTS` 권한이나 AccountManager 를 쓰지 않는다. 그 권한은
-     * 런타임 요청이 필요한 위험 권한인 데다 기기의 모든 계정을 읽는다. 대신 이미 구글
-     * 로그인에 쓰고 있는 Credential Manager 로 계정 선택 시트를 띄운다 - 사용자가 직접
-     * 고른 하나만 넘어오고, 고르지 않으면 null 이다.
-     */
-    suspend fun getDeviceEmailHint(): String?
+    suspend fun logout()
 }

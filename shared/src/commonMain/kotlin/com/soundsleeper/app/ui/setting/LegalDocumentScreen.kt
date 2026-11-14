@@ -1,3 +1,5 @@
+@file:OptIn(ExperimentalStdlibApi::class)
+
 package com.soundsleeper.app.ui.setting
 
 import androidx.compose.animation.AnimatedVisibility
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,7 +27,6 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -38,7 +40,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -46,28 +47,34 @@ import com.soundsleeper.app.domain.model.LegalDocument
 import com.soundsleeper.app.domain.model.LegalSection
 import com.soundsleeper.app.enum_.LegalType
 import com.soundsleeper.app.resources.Res
-import com.soundsleeper.app.resources.ic_caret_left
 import com.soundsleeper.app.resources.common_back
 import com.soundsleeper.app.resources.common_privacy_policy
 import com.soundsleeper.app.resources.common_terms_of_service
 import com.soundsleeper.app.resources.common_retry
 import com.soundsleeper.app.resources.legal_effective_date_format
 import com.soundsleeper.app.resources.legal_load_failed
+import com.soundsleeper.app.resources.legal_loading
 import com.soundsleeper.app.resources.legal_quick_nav
 import com.soundsleeper.app.resources.legal_scroll_to_top
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import com.soundsleeper.app.resources.ic_caret_up
+import com.soundsleeper.app.ui.component.LoadingIndicator
+import com.soundsleeper.app.ui.component.ScreenTopBar
 import com.soundsleeper.app.ui.theme.IconSize
 import com.soundsleeper.app.ui.theme.SleepTheme.background
 import com.soundsleeper.app.ui.theme.SleepTheme.primary
 import com.soundsleeper.app.ui.theme.SleepTheme.surface
+import com.soundsleeper.app.ui.theme.SleepTheme.textSecondary
 import com.soundsleeper.app.ui.theme.bodyHighlight
 import com.soundsleeper.app.ui.theme.bodyText
 import com.soundsleeper.app.ui.theme.caption
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.painterResource
-private val bodyLineHeight = 22.sp
+import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
+private val bodyLineHeight = 26.sp
+private val noteFontSize = 13.sp
+private val noteLineHeight = 18.sp
 
 /**
  * 화면에 보이는 문서 이름.
@@ -102,7 +109,17 @@ fun LegalContent(
 ) {
     when (state) {
         LegalUiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
-            CircularProgressIndicator()
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                LoadingIndicator()
+                Text(
+                    text = stringResource(Res.string.legal_loading),
+                    style = MaterialTheme.typography.caption,
+                    color = textSecondary,
+                )
+            }
         }
         LegalUiState.Error -> LegalErrorView(onRetry = onRetry, onBackClick = onBackClick)
         is LegalUiState.Success -> LegalDocumentContent(
@@ -133,42 +150,28 @@ private fun LegalDocumentContent(
         modifier = Modifier
             .fillMaxSize()
             .background(background)
+            .statusBarsPadding()
             .navigationBarsPadding()
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
+            // 🎨 UI/UX 개편: 이 화면 전용 "뒤로가기 Row + 제목" 헤더를 다른 설정 화면들과
+            // 같은 공용 ScreenTopBar(상단 왼쪽 화살표 + 가운데 제목)로 교체. 날짜 캡션은
+            // ScreenTopBar가 다루지 않는 이 화면만의 정보라 그 아래에 별도로 둔다.
+            if (onBackClick != null) {
+                ScreenTopBar(title = title, onBackClick = onBackClick)
+            }
             Column(
-                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 20.dp),
+                modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = if (onBackClick != null) 0.dp else 20.dp),
                 verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // 이 화면에는 앱바가 없어서, 들어오면 시스템 백 버튼 말고는 나갈 길이
-                // 보이지 않았다. 페이월에서 열면 더더욱 돌아갈 곳이 불분명하다.
-                if (onBackClick != null) {
-                    Row(
-                        modifier = Modifier
-                            .clickable { onBackClick() }
-                            .padding(vertical = 8.dp, horizontal = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_caret_left),
-                            contentDescription = stringResource(Res.string.common_back),
-                            tint = Color.White,
-                            modifier = Modifier.size(IconSize.Default)
-                        )
-                        Text(
-                            text = stringResource(Res.string.common_back),
-                            style = MaterialTheme.typography.bodyText,
-                            color = Color.White
-                        )
-                    }
+                if (onBackClick == null) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = onBackground
+                    )
                 }
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White
-                )
                 Text(
                     text = stringResource(
                         Res.string.legal_effective_date_format,
@@ -176,7 +179,7 @@ private fun LegalDocumentContent(
                         document.updatedDate,
                     ),
                     style = MaterialTheme.typography.caption,
-                    color = Color.White
+                    color = onBackground
                 )
             }
 
@@ -207,7 +210,7 @@ private fun LegalDocumentContent(
                         text = document.footerNote,
                         modifier = Modifier.padding(top = 20.dp, bottom = 16.dp),
                         style = MaterialTheme.typography.caption,
-                        color = Color.White
+                        color = onBackground
                     )
                 }
             }
@@ -239,7 +242,7 @@ private fun LegalDocumentContent(
                         modifier = Modifier.size(IconSize.Default),
                         painter = painterResource(Res.drawable.ic_caret_up),
                         contentDescription = null,
-                        tint = Color.White
+                        tint = onBackground
                     )
                 }
             }
@@ -247,7 +250,13 @@ private fun LegalDocumentContent(
     }
 }
 
-/** 조항 목록을 세로로 훑어보고 눌러서 바로 이동하는 메뉴. */
+/**
+ * 조항 목록을 세로로 훑어보고 눌러서 바로 이동하는 메뉴.
+ *
+ * 🎨 UI/UX 개편: "마이페이지 메뉴와 같은 스타일" — 조항마다 따로 떠 있던 Surface 카드를
+ * 걷어내고, 마이페이지(SettingScreen.kt)와 똑같은 [SettingCard]/[SettingItem](같은
+ * ui.setting 패키지라 import 없이 그대로 쓴다) 카드 1개 안에 세로로 쌓는다.
+ */
 @Composable
 private fun QuickNavList(
     sections: List<LegalSection>,
@@ -257,42 +266,20 @@ private fun QuickNavList(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = 8.dp, bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Text(
             text = stringResource(Res.string.legal_quick_nav),
             modifier = Modifier.padding(bottom = 4.dp),
             style = MaterialTheme.typography.caption,
-            color = Color.White
+            color = onBackground
         )
-        sections.forEachIndexed { index, section ->
-            Surface(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSectionClick(index) },
-                shape = RoundedCornerShape(10.dp),
-                color = surface
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    Text(
-                        text = "${section.number}.",
-                        // 이용약관이 13개 조가 되어 두 자리 번호("13.")가 생겼다. 24dp 로는
-                        // 끝 글자가 눌려 본문 제목과 간격이 어긋난다.
-                        modifier = Modifier.width(30.dp),
-                        style = MaterialTheme.typography.bodyText,
-                        fontWeight = FontWeight.Bold,
-                        color = primary
-                    )
-                    Text(
-                        modifier = Modifier.weight(1f),
-                        text = section.heading,
-                        style = MaterialTheme.typography.bodyText,
-                        color = Color.White
-                    )
-                }
+        SettingCard(modifier = Modifier.fillMaxWidth()) {
+            sections.forEachIndexed { index, section ->
+                SettingItem(
+                    title = "${section.number}. ${section.heading}",
+                    onClick = { onSectionClick(index) },
+                )
             }
         }
     }
@@ -305,7 +292,7 @@ private fun LegalSectionBlock(section: LegalSection) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 18.dp, bottom = 10.dp),
+                .padding(top = 22.dp, bottom = 12.dp),
             verticalAlignment = Alignment.Top
         ) {
             Text(
@@ -320,7 +307,7 @@ private fun LegalSectionBlock(section: LegalSection) {
                 text = section.heading,
                 style = MaterialTheme.typography.bodyHighlight,
                 fontWeight = FontWeight.Bold,
-                color = Color.White
+                color = onBackground
             )
         }
 
@@ -331,21 +318,22 @@ private fun LegalSectionBlock(section: LegalSection) {
 @Composable
 private fun LegalSectionBody(section: LegalSection) {
     val paragraphStyle = MaterialTheme.typography.bodyText.copy(lineHeight = bodyLineHeight)
+    val noteStyle = MaterialTheme.typography.caption.copy(fontSize = noteFontSize, lineHeight = noteLineHeight)
 
     Column(
         modifier = Modifier.padding(bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         section.paragraphs.forEach { paragraph ->
             Text(
                 text = paragraph,
                 style = paragraphStyle,
-                color = Color.White
+                color = onBackground
             )
         }
 
         if (section.bullets.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 section.bullets.forEach { bullet ->
                     // 불릿을 고정폭 칸에 넣어, 문장이 두 줄 이상 넘어가도 들여쓰기가 맞는다.
                     Row(verticalAlignment = Alignment.Top) {
@@ -353,13 +341,13 @@ private fun LegalSectionBody(section: LegalSection) {
                             text = "•",
                             modifier = Modifier.width(16.dp),
                             style = paragraphStyle,
-                            color = Color.White
+                            color = onBackground
                         )
                         Text(
                             modifier = Modifier.weight(1f),
                             text = bullet,
                             style = paragraphStyle,
-                            color = Color.White
+                            color = onBackground
                         )
                     }
                 }
@@ -368,31 +356,31 @@ private fun LegalSectionBody(section: LegalSection) {
 
         if (section.tableRows.isNotEmpty()) {
             Surface(
-                shape = RoundedCornerShape(12.dp),
+                shape = RoundedCornerShape(16.dp),
                 color = surface
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     section.tableRows.forEach { row ->
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 text = row.label,
                                 style = MaterialTheme.typography.labelMedium,
-                                color = Color.White
+                                color = onBackground
                             )
                             Text(
                                 text = row.value,
                                 style = paragraphStyle,
-                                color = Color.White
+                                color = onBackground
                             )
                             // 3열 표의 마지막 열(수집 방법 / 이전 시기 및 보유 기간).
                             row.note?.let { note ->
                                 Text(
                                     text = note,
-                                    style = MaterialTheme.typography.caption,
-                                    color = Color.White.copy(alpha = 0.7f)
+                                    style = noteStyle,
+                                    color = onBackground.copy(alpha = 0.8f)
                                 )
                             }
                         }
@@ -410,7 +398,7 @@ private fun LegalSectionBody(section: LegalSection) {
                     text = callout,
                     modifier = Modifier.padding(14.dp),
                     style = MaterialTheme.typography.caption,
-                    color = Color.White
+                    color = onBackground
                 )
             }
         }
@@ -427,7 +415,7 @@ private fun LegalErrorView(onRetry: () -> Unit, onBackClick: (() -> Unit)?) {
         Text(
             text = stringResource(Res.string.legal_load_failed),
             style = MaterialTheme.typography.bodyText,
-            color = Color.White,
+            color = onBackground,
         )
         Spacer(Modifier.height(12.dp))
         Button(onClick = onRetry) { Text(stringResource(Res.string.common_retry)) }

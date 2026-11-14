@@ -16,6 +16,8 @@ object SettingContract {
         data object ClickManageSubscription : Intent()
 
         data object OpenStorePage : Intent()
+
+        data object RefreshSubscriptionStatus : Intent()
     }
     sealed class Effect {
         data object NavigateToReview : Effect()

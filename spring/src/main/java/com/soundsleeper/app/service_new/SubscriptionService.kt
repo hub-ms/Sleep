@@ -111,6 +111,18 @@ class SubscriptionService(
         syncUserPremiumFlag(existing.userId)
     }
 
+    // 환불(voided purchase)은 자동으로 프리미엄 권한을 해제하지 않는다 — 오탐(결제사 분쟁이
+    // 해결되어 환불이 취소되는 경우 등)으로 정상 구독자의 권한을 잘못 뺏을 위험이 있어서다.
+    // 운영자가 Google Play Console/이 로그를 보고 수동으로 판단하도록 경고 로그만 남긴다.
+    fun logVoidedPurchase(purchaseToken: String, orderId: String?, productType: Int?, refundType: Int?) {
+        val existing = subscriptionRepository.findByPurchaseToken(purchaseToken)
+        log.warn(
+            "RTDN 환불(voided purchase) 수신: 수동 확인 필요 " +
+                "(purchaseToken=$purchaseToken, orderId=$orderId, productType=$productType, " +
+                "refundType=$refundType, userId=${existing?.userId})"
+        )
+    }
+
     @Transactional
     fun syncUserPremiumFlag(userId: Long) {
         val active = subscriptionRepository.findFirstByUserIdAndStatusInOrderByExpiryTimeDesc(userId, ACTIVE_STATUSES)

@@ -42,19 +42,26 @@ class SleepTrackingService : Service(), KoinComponent {
     companion object {
         const val ACTION_START = "ACTION_START"
         const val ACTION_FINISH = "ACTION_FINISH"
-        const val ACTION_DISCARD = "ACTION_DISCARD"
+        /** [WakeAlarmFallbackReceiver]가 백업 알람 fire 시 보내는 액션 — 정상 경로가 죽어 있었을 때만 탄다. */
+        const val ACTION_FALLBACK_WAKE = "ACTION_FALLBACK_WAKE"
         const val EXTRA_SESSION_ID = "EXTRA_SESSION_ID"
         const val EXTRA_DURATION_MILLIS = "EXTRA_DURATION_MILLIS"
         const val EXTRA_MUSIC_NAME = "EXTRA_MUSIC_NAME"
+        const val EXTRA_START_TIME_MILLIS = "EXTRA_START_TIME_MILLIS"
+        const val EXTRA_DURATION_MINUTES = "EXTRA_DURATION_MINUTES"
 
         const val NOTIFICATION_ID = 1001
         const val CHANNEL_ID = "sleep_tracking_channel"
+        /** 기상 알람 전용 채널 — 수면측정 채널(IMPORTANCE_LOW, 소리 없음)과 달리 전체화면 인텐트로 깨운다. */
+        const val ALARM_NOTIFICATION_ID = 1002
+        const val ALARM_CHANNEL_ID = "wake_alarm_channel"
     }
 
     /** 서비스가 처음 생성될 때 알림 채널을 만들고, 트래킹 매니저에게 알림 갱신/종료 콜백을 등록한다. */
     override fun onCreate() {
         super.onCreate()
         createNotificationChannel()
+        createAlarmNotificationChannel()
         trackingManager.attachCallbacks(
             onNotificationUpdate = { text ->
                 notificationManager.notify(NOTIFICATION_ID, createNotification(text))
@@ -111,15 +118,25 @@ class SleepTrackingService : Service(), KoinComponent {
             ACTION_FINISH -> {
                 // ✅ intent extras 우선, 없으면 현재 State에서 fallback
                 val currentState = trackingManager.trackingState.value
-                val sessionId = intent.getStringExtra(EXTRA_SESSION_ID) ?: currentState.sessionId ?: return START_STICKY
                 val musicName = intent.getStringExtra(EXTRA_MUSIC_NAME) ?: currentState.musicName
-                trackingManager.performFinish(sessionId, musicName)
+                trackingManager.performFinish(musicName)
             }
-            ACTION_DISCARD -> {
-                val currentState = trackingManager.trackingState.value
-                val sessionId = intent.getStringExtra(EXTRA_SESSION_ID) ?: currentState.sessionId ?: return START_STICKY
-                val musicName = intent.getStringExtra(EXTRA_MUSIC_NAME) ?: currentState.musicName
-                trackingManager.performDiscard(sessionId, musicName)
+            ACTION_FALLBACK_WAKE -> {
+                val sessionId = intent.getStringExtra(EXTRA_SESSION_ID) ?: return START_NOT_STICKY
+                val musicName = intent.getStringExtra(EXTRA_MUSIC_NAME)
+                val startTimeMillis = intent.getLongExtra(EXTRA_START_TIME_MILLIS, 0L)
+                val durationMinutes = intent.getIntExtra(EXTRA_DURATION_MINUTES, 0)
+
+                if (!hasRecordAudioPermission()) {
+                    // foregroundServiceType="microphone"로 선언돼 있어 권한 없이는
+                    // startForeground()를 호출할 수 없다 — 알림이라도 울려 안내한다.
+                    Log.e("SleepTrackingService", "RECORD_AUDIO 권한 없음 — 백업 알람을 포그라운드로 못 띄움")
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                startForeground(ALARM_NOTIFICATION_ID, createAlarmNotification())
+                acquireWakeLock()
+                trackingManager.performFallbackWake(sessionId, musicName, startTimeMillis, durationMinutes)
             }
         }
         return START_STICKY
@@ -173,6 +190,47 @@ class SleepTrackingService : Service(), KoinComponent {
             setShowBadge(false)
         }
         getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
+
+    /**
+     * 기상 알람 전용 채널 — 위 측정 채널과 달리 IMPORTANCE_HIGH로, 잠금화면 위에서도
+     * 전체화면으로 깨울 수 있어야 한다(백업 경로로 울릴 때는 화면 안 UI가 아직 없다).
+     */
+    private fun createAlarmNotificationChannel() {
+        val channel = NotificationChannel(
+            ALARM_CHANNEL_ID,
+            "기상 알람",
+            NotificationManager.IMPORTANCE_HIGH
+        ).apply {
+            description = "설정한 기상 시각에 울리는 알람"
+        }
+        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
+    }
+
+    /**
+     * 백업 경로로 기상 알람이 울릴 때 띄우는 알림. 전체화면 인텐트로 MainActivity를
+     * 잠금화면 위에서도 자동으로 열어, 사용자가 알림을 직접 탭하지 않아도 기상 화면이
+     * 뜨게 한다(실제 알람시계 앱들과 같은 방식).
+     */
+    private fun createAlarmNotification(): Notification {
+        val fullScreenPending = PendingIntent.getActivity(
+            this,
+            0,
+            Intent(this, MainActivity::class.java).apply {
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+            },
+            PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, ALARM_CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_sleep)
+            .setContentTitle("기상 시간이에요")
+            .setContentText("탭해서 알람을 끄세요")
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setOngoing(true)
+            .setFullScreenIntent(fullScreenPending, true)
+            .setContentIntent(fullScreenPending)
+            .build()
     }
 
     /** 측정 진행 중 계속 띄워 두는 상시 알림을 만든다. 탭하면 앱을 열고, 종료 버튼은 ACTION_FINISH를 보낸다. */

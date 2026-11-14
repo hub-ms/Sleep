@@ -2,14 +2,12 @@ package com.soundsleeper.app.ui.alarm
 
 import com.soundsleeper.app.ui.common.AppScopedScreenModel
 import com.russhwolf.settings.ObservableSettings
-import com.soundsleeper.app.domain.repository.SleepSessionRepository
 import com.soundsleeper.app.domain.repository.SleepSettingRepository
 import com.soundsleeper.app.platform.AudioSystem
 import com.soundsleeper.app.platform.BedtimeReminderScheduler
 import com.soundsleeper.app.platform.MusicPlayer
 import com.soundsleeper.app.platform.SoundType
 import com.soundsleeper.app.platform.TrackingManager
-import com.soundsleeper.app.util.DateTimeUtil.toLocalDateTime
 import com.soundsleeper.app.util.PreferencesKeys.Settings.KEY_REMINDER_ENABLED
 import com.soundsleeper.app.util.PreferencesKeys.Settings.KEY_REMINDER_HOUR
 import com.soundsleeper.app.util.PreferencesKeys.Settings.KEY_REMINDER_MINUTE
@@ -25,15 +23,9 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.time.Clock
-import kotlinx.datetime.LocalDateTime
-import kotlinx.datetime.LocalTime
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.milliseconds
 
 class AlarmViewModel(
-    private val sleepSessionRepository: SleepSessionRepository,
     private val sleepSettingRepository: SleepSettingRepository,
     private val player: MusicPlayer,
     private val audioSystem: AudioSystem,
@@ -63,7 +55,6 @@ class AlarmViewModel(
                     alarmHour = savedSleepSetting.alarm.hour,
                     alarmMinute = savedSleepSetting.alarm.minute,
                     isAlarmEnabled = savedSleepSetting.alarm.isEnabled,
-                    isVibrationEnabled = savedSleepSetting.alarm.isVibrationEnabled,
                     isSmartAlarmEnabled = savedSleepSetting.alarm.isSmartAlarmEnabled,
                     selectedSmartAlarmRange = savedSleepSetting.alarm.smartAlarmRange,
                     appVolume = savedSleepSetting.alarm.sound.volume,
@@ -205,16 +196,17 @@ class AlarmViewModel(
                 // 측정 화면과 같은 기준인 실제 경과 시간을 쓴다.
                 val sleepDurationMinutes = trackingSnapshot.elapsedMillis / (1000 * 60)
 
-                trackingManager.finish(currentSessionId, currentMusicName)
-
                 _state.update {
                     it.copy(isAlarmPlaying = false)
                 }
 
                 if(sleepDurationMinutes<30) {
+                    // 30분 미만이면 finish() 호출 없이 홈으로 이동하여 리포트 생성을 막는다.
                     _effect.emit(AlarmContract.Effect.NavigateToHome)
                     return
                 }
+
+                trackingManager.finish(currentSessionId, currentMusicName)
                 val finishedState = withTimeoutOrNull(10_000L.milliseconds) {
                     trackingManager.trackingState.first { it.isFinished }
                 }
@@ -232,26 +224,30 @@ class AlarmViewModel(
                 onUserVolumeChange(intent.volume)
             }
 
-            is AlarmContract.Intent.ToggleVibration -> {
-                val newStatus = !_state.value.isVibrationEnabled
-                _state.update { it.copy(isVibrationEnabled = newStatus) }
-                sleepSettingRepository.updateVibrationEnabled(newStatus)
-            }
-
             is AlarmContract.Intent.ToggleSmartAlarm -> {
                 val newStatus = !_state.value.isSmartAlarmEnabled
-                _state.update { it.copy(isSmartAlarmEnabled = newStatus) }
+                val currentRange = _state.value.selectedSmartAlarmRange
+                // 🐛 버그 수정: SleepSettingLocalMapper.toDomain()이 꺼진 상태에서는
+                // smartAlarmRange를 0으로 지워 버려서, 처음 켤 때 선택값이 0(목록에 없는
+                // 값)이 되어 SegmentedControl에 아무것도 선택되지 않은 것처럼 보였다.
+                // 켜는 순간 유효하지 않은 값이면 목록의 첫 값(15분)으로 되돌린다.
+                val validRange = if (newStatus && currentRange !in _state.value.smartAlarmRangeList) {
+                    _state.value.smartAlarmRangeList.first()
+                } else {
+                    currentRange
+                }
+                _state.update {
+                    it.copy(isSmartAlarmEnabled = newStatus, selectedSmartAlarmRange = validRange)
+                }
                 sleepSettingRepository.updateSmartAlarmEnabled(newStatus)
+                if (validRange != currentRange) {
+                    sleepSettingRepository.updateSmartAlarmRange(validRange)
+                }
             }
 
             is AlarmContract.Intent.SelectSmartAlarmRange -> {
                 _state.update { it.copy(selectedSmartAlarmRange = intent.range) }
                 sleepSettingRepository.updateSmartAlarmRange(intent.range)
-            }
-            is AlarmContract.Intent.ToggleRecommend -> {
-                val newStatus = !_state.value.isRecommendEnabled
-                _state.update { it.copy(isRecommendEnabled = newStatus) }
-                if (newStatus) recommendWakeTime(sleepSessionRepository)
             }
             is AlarmContract.Intent.ToggleSleepReminder -> {
                 settings.putBoolean(KEY_REMINDER_ENABLED, intent.enabled)
@@ -289,56 +285,6 @@ class AlarmViewModel(
         sleepSettingRepository.updateReminderTime(hour, minute)
         if (_state.value.isReminderEnabled) reminderScheduler.schedule(hour, minute)
     }
-    private fun recommendWakeTime(sleepSessionRepository: SleepSessionRepository) {
-        modelScope.launch {
-            val sessions = sleepSessionRepository.getRecentSessions(14)
-            if (sessions.isEmpty()) return@launch
-
-            val avgWakeTime = sessions.map { it.wakeTime }.averageTime()
-            val sleepDurationMinutes = sessions.map { it.duration.sleepLatencyMinutes + it.duration.awakeMinutes + it.duration.lightMinutes + it.duration.deepMinutes + it.duration.remMinutes }
-
-            val avgSleepDuration = sleepDurationMinutes.average().toInt()
-
-            val recentWakeTimes = sessions.takeLast(3).map { it.wakeTime }
-            val weightedWakeTime = weightedAverage(avgWakeTime, recentWakeTimes)
-
-            val recommendedWakeTime = when {
-                avgSleepDuration < 420 -> weightedWakeTime.minute.plus(30).toLocalDateTime()
-                avgSleepDuration > 540 -> weightedWakeTime.minute.minus(30).toLocalDateTime()
-                else -> weightedWakeTime
-            }
-
-            _state.update {
-                it.copy(
-                    alarmHour = recommendedWakeTime.hour,
-                    alarmMinute = recommendedWakeTime.minute
-                )
-            }
-        }
-    }
-
-    // 평균 시간 계산
-    private fun List<LocalDateTime>.averageTime(): LocalDateTime {
-        val avgHour = this.map { it.hour }.average().toInt()
-        val avgMinute = this.map { it.minute }.average().toInt()
-        return LocalDateTime(
-            Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date,
-            LocalTime(avgHour, avgMinute)
-        )
-    }
-
-    // 최근 데이터 가중치 반영
-    private fun weightedAverage(base: LocalDateTime, recent: List<LocalDateTime>): LocalDateTime {
-        val avgHour = ((base.hour * 0.7) + (recent.map { it.hour }.average() * 0.3)).toInt()
-        val avgMinute = ((base.minute * 0.7) + (recent.map { it.minute }.average() * 0.3)).toInt()
-        return LocalDateTime(
-            Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date,
-            LocalTime(avgHour, avgMinute)
-        )
-    }
-
-
-
     fun onUserVolumeChange(volume: Float) {
         isUserChangingVolume.value = true
         _state.update { it.copy(appVolume = volume) }

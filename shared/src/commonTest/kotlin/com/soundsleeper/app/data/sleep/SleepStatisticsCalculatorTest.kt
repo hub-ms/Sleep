@@ -1,97 +1,125 @@
 package com.soundsleeper.app.data.sleep
 
+import com.soundsleeper.app.domain.model.SleepSession
 import com.soundsleeper.app.domain.model.SleepStage
 import com.soundsleeper.app.enum_.SleepStageType
 import kotlinx.datetime.LocalDateTime
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.minutes
 
-/**
- * 리포트의 점수/단계별 시간/단계 분포/기상 횟수가 **0이 아닌 실제 값**으로 계산되는지 고정한다.
- *
- * 과거에 SleepSessionFactory가 sleepEfficiency/Duration/wakeCount를 전부 0으로 하드코딩하고,
- * SleepSessionRepositoryImpl이 그 0값 Duration을 calculateStagesDistribution에 넘겨
- * (`total <= 0` → 빈 맵) 측정이 정상적으로 끝나도 리포트가 통째로 0으로 보였다. 눈으로는
- * "측정이 실패했다"와 구별되지 않는 증상이라 테스트로 묶어 둔다.
- */
+/** 리포트에 그대로 노출되는 수치라 경계값이 틀리면 사용자가 바로 알아챈다. */
 class SleepStatisticsCalculatorTest {
 
     private val calculator = SleepStatisticsCalculator()
-    private val start = LocalDateTime(2026, 10, 7, 23, 0)
 
-    private fun stage(type: SleepStageType, minutes: Int) =
-        SleepStage(sessionId = "s1", type = type, startTime = start, duration = minutes.minutes)
+    private fun duration(
+        awake: Double = 0.0,
+        light: Double = 0.0,
+        deep: Double = 0.0,
+        rem: Double = 0.0,
+        latency: Double = 0.0,
+        target: Double = 480.0,
+    ) = SleepSession.Duration(
+        awakeMinutes = awake,
+        lightMinutes = light,
+        deepMinutes = deep,
+        remMinutes = rem,
+        targetMinutes = target,
+        sleepLatencyMinutes = latency,
+    )
 
-    /** 입면 10분 → Light 60 → Deep 30 → 각성 5 → REM 25 (= 잠든 115분, 침대 130분) */
-    private val timeline = listOf(
-        stage(SleepStageType.AWAKE, 10),
-        stage(SleepStageType.LIGHT, 60),
-        stage(SleepStageType.DEEP, 30),
-        stage(SleepStageType.AWAKE, 5),
-        stage(SleepStageType.REM, 25),
+    private val baseStart = LocalDateTime(2024, 1, 1, 23, 0)
+
+    private fun stage(type: SleepStageType, minutes: Int) = SleepStage(
+        sessionId = "test-session",
+        type = type,
+        startTime = baseStart,
+        duration = minutes.minutes,
     )
 
     @Test
-    fun leadingAwakeBecomesSleepLatencyAndIsNotDoubleCounted() {
-        val d = calculator.calculateDuration(timeline)
-
-        // 선두 AWAKE 10분은 잠복기로만, 입면 이후 AWAKE 5분은 awakeMinutes로만 — 중복 금지.
-        assertEquals(10.0, d.sleepLatencyMinutes)
-        assertEquals(5.0, d.awakeMinutes)
-        assertEquals(60.0, d.lightMinutes)
-        assertEquals(30.0, d.deepMinutes)
-        assertEquals(25.0, d.remMinutes)
-
-        // SleepSessionUtil.toReportData()의 timeInBed 계산과 같은 식.
-        val timeInBed = d.awakeMinutes + d.sleepLatencyMinutes +
-            d.lightMinutes + d.deepMinutes + d.remMinutes
-        assertEquals(130.0, timeInBed)
+    fun `깨어 있던 시간이 없으면 효율 100`() {
+        val efficiency = calculator.calculateSleepEfficiency(
+            duration(light = 240.0, deep = 90.0, rem = 90.0)
+        )
+        assertEquals(100, efficiency)
     }
 
     @Test
-    fun efficiencyIsAsleepOverTimeInBed() {
-        val d = calculator.calculateDuration(timeline)
-        // 잠든 115분 / 침대 130분 = 88.46% -> 88
-        assertEquals(88, calculator.calculateSleepEfficiency(d))
+    fun `입면 잠복기도 침대에 있던 시간에 포함된다`() {
+        // 잠든 360분 + 깬 20분 + 잠들기까지 20분 = 400분 중 360분 → 90%
+        val efficiency = calculator.calculateSleepEfficiency(
+            duration(light = 240.0, deep = 60.0, rem = 60.0, awake = 20.0, latency = 20.0)
+        )
+        assertEquals(90, efficiency)
     }
 
     @Test
-    fun wakeEpisodesExcludeTheLeadingSleepLatency() {
-        // 입면 전 AWAKE는 각성이 아니므로 중간 각성 1회만 세야 한다.
-        assertEquals(1, calculator.countWakeEpisodes(timeline))
+    fun `타임라인이 비면 0을 돌려주고 0으로 나누지 않는다`() {
+        assertEquals(0, calculator.calculateSleepEfficiency(duration()))
     }
 
     @Test
-    fun distributionIsNotEmptyForARealTimeline() {
-        val d = calculator.calculateDuration(timeline)
-        val dist = calculator.calculateStagesDistribution(d)
-
-        assertTrue(dist.isNotEmpty(), "실제 타임라인인데 단계 분포가 비었다 — 리포트 그래프가 비어 보인다")
-        assertEquals(4, dist.size)
-        assertEquals(1.0f, dist.values.sum(), absoluteTolerance = 1e-5f)
-        // 분포의 분모는 awake + light + deep + rem (잠복기 제외) = 120분
-        assertEquals(60f / 120f, dist[SleepStageType.LIGHT]!!, absoluteTolerance = 1e-5f)
+    fun `효율은 0에서 100 사이로 묶인다`() {
+        val efficiency = calculator.calculateSleepEfficiency(
+            duration(light = 100.0, awake = -50.0)
+        )
+        assertEquals(true, efficiency in 0..100)
     }
 
     @Test
-    fun emptyTimelineStaysAtZeroInsteadOfCrashing() {
-        val d = calculator.calculateDuration(emptyList())
-        assertEquals(0.0, d.lightMinutes)
-        assertEquals(0, calculator.calculateSleepEfficiency(d))
-        assertEquals(0, calculator.countWakeEpisodes(emptyList()))
-        assertTrue(calculator.calculateStagesDistribution(d).isEmpty())
+    fun `선두 AWAKE는 입면 잠복기로, 그 뒤 AWAKE는 awakeMinutes로 분리된다`() {
+        val timeline = listOf(
+            stage(SleepStageType.AWAKE, 15), // 입면 잠복기
+            stage(SleepStageType.LIGHT, 100),
+            stage(SleepStageType.AWAKE, 10), // 입면 이후 각성
+            stage(SleepStageType.DEEP, 60),
+            stage(SleepStageType.REM, 30),
+        )
+
+        val result = calculator.calculateDuration(timeline)
+
+        assertEquals(15.0, result.sleepLatencyMinutes)
+        assertEquals(10.0, result.awakeMinutes)
+        assertEquals(100.0, result.lightMinutes)
+        assertEquals(60.0, result.deepMinutes)
+        assertEquals(30.0, result.remMinutes)
     }
 
     @Test
-    fun allAwakeTimelineHasZeroEfficiencyAndNoWakeEpisodes() {
-        // mock 모드로 1분만 측정한 경우(입면 잠복기만 나옴)에 해당하는 경계값.
-        val onlyLatency = listOf(stage(SleepStageType.AWAKE, 1))
-        val d = calculator.calculateDuration(onlyLatency)
-        assertEquals(1.0, d.sleepLatencyMinutes)
-        assertEquals(0.0, d.awakeMinutes)
-        assertEquals(0, calculator.calculateSleepEfficiency(d))
-        assertEquals(0, calculator.countWakeEpisodes(onlyLatency))
+    fun `calculateStagesDistribution은 체류 시간을 비율로 바꾼다`() {
+        val distribution = calculator.calculateStagesDistribution(
+            duration(light = 60.0, deep = 20.0, rem = 20.0)
+        )
+
+        assertEquals(0.6f, distribution[SleepStageType.LIGHT])
+        assertEquals(0.2f, distribution[SleepStageType.DEEP])
+        assertEquals(0.2f, distribution[SleepStageType.REM])
+    }
+
+    @Test
+    fun `calculateStagesDistribution은 전체 시간이 0이면 빈 맵을 돌려준다`() {
+        assertEquals(emptyMap(), calculator.calculateStagesDistribution(duration()))
+    }
+
+    @Test
+    fun `countWakeEpisodes는 입면 이후의 AWAKE 구간 개수만 센다`() {
+        val timeline = listOf(
+            stage(SleepStageType.AWAKE, 15), // 입면 잠복기 - 세지 않음
+            stage(SleepStageType.LIGHT, 100),
+            stage(SleepStageType.AWAKE, 5), // 1번째 각성
+            stage(SleepStageType.DEEP, 60),
+            stage(SleepStageType.AWAKE, 3), // 2번째 각성
+            stage(SleepStageType.REM, 30),
+        )
+
+        assertEquals(2, calculator.countWakeEpisodes(timeline))
+    }
+
+    @Test
+    fun `countWakeEpisodes는 입면 전이면 0을 돌려준다`() {
+        val timeline = listOf(stage(SleepStageType.AWAKE, 15))
+        assertEquals(0, calculator.countWakeEpisodes(timeline))
     }
 }

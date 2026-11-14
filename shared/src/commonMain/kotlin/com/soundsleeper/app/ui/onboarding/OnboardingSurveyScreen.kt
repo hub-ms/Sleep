@@ -19,6 +19,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
@@ -27,12 +28,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.platform.PlatformBackHandler
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.common_next
-import com.soundsleeper.app.resources.survey_cta_reveal_animal
+import com.soundsleeper.app.resources.common_done
+import com.soundsleeper.app.resources.onboarding_skip
+import com.soundsleeper.app.ui.theme.bodyText
 import com.soundsleeper.app.resources.survey_opt_6_7h
 import com.soundsleeper.app.resources.survey_opt_7_8h
 import com.soundsleeper.app.resources.survey_opt_deeper_sleep
@@ -41,7 +43,6 @@ import com.soundsleeper.app.resources.survey_opt_frequent_waking
 import com.soundsleeper.app.resources.survey_opt_over_8h
 import com.soundsleeper.app.resources.survey_opt_reduce_snoring_goal
 import com.soundsleeper.app.resources.survey_opt_refreshed_waking
-import com.soundsleeper.app.resources.survey_opt_regular_pattern
 import com.soundsleeper.app.resources.survey_opt_sleep_latency
 import com.soundsleeper.app.resources.survey_opt_snoring
 import com.soundsleeper.app.resources.survey_opt_tired_on_waking
@@ -60,13 +61,14 @@ import com.soundsleeper.app.ui.theme.sectionTitle
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.stringResource
 import kotlinx.coroutines.launch
+import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 
 /**
  * 온보딩 설문 한 문항.
  *
- * 답은 추천 로직이 아직 쓰지 않는다. 지금은 가입 전에 사용자가 자기 문제를 한 번 말하게 해
- * 이어지는 화면들이 남 얘기처럼 느껴지지 않게 하는 것이 목적이고, 저장해 두면 나중에
- * 리포트·알람 기본값을 맞추는 데 쓸 수 있다.
+ * 가입 전에 사용자가 자기 문제를 한 번 말하게 해 이어지는 화면들이 남 얘기처럼 느껴지지
+ * 않게 하는 것이 목적이다. 답은 로컬에 저장만 하고 지금은 읽어서 쓰는 곳이 없다
+ * (추천·기본값 설정에 나중에 쓸 수 있다).
  */
 /** 선택지 한 칸. [key] 는 저장·비교에 쓰는 안정적인 식별자이고, [labelRes] 는 화면에 뭐라고
  * 적을지다. 예전에는 화면에 그려지는 한국어 문장 그 자체가 저장값이자 비교값이었다 —
@@ -131,10 +133,13 @@ val onboardingSurveyQuestions = listOf(
 /**
  * 설문 3페이지.
  *
- * 건너뛰기는 이제 이 화면에 없다 — 온보딩 가치 제안 화면의 건너뛰기가 설문까지 함께
- * 건너뛰므로, 여기까지 들어온 사용자에게는 뒤로 가기만 있으면 된다.
+ * 🎨 UI/UX 개편: 건너뛰기를 다시 넣었다 — 예전에는 "가치 제안 화면의 건너뛰기가 설문까지
+ * 함께 건너뛰니 여기엔 필요 없다"는 이유로 의도적으로 뺐었는데(아래로 지금도 남겨 둔
+ * 이유), 설문 중간에 들어온 사용자가 가치 제안 화면으로 돌아가지 않고도 바로 건너뛸 수
+ * 있어야 한다는 요구로 다시 추가한다. 목적지는 가치 제안 화면의 건너뛰기와 동일하게
+ * [onSkip] 에 맡긴다(AppScreens.kt에서 SignUpScreen으로 연결).
  *
- * 그 뒤로 가기는 **시스템 뒤로가기 하나로 처리한다.** 예전에는 2페이지부터 좌상단에 `<`
+ * 뒤로 가기는 **시스템 뒤로가기 하나로 처리한다.** 예전에는 2페이지부터 좌상단에 `<`
  * 아이콘이 나타났는데, 화면에 뒤로 가는 길이 둘(아이콘·시스템 제스처)이 되면서 아이콘이
  * 있는 페이지와 없는 페이지에서 상단 레이아웃이 달라지는 부작용만 남았다. 안드로이드에서
  * 뒤로 가기는 이미 모든 화면에 있는 동작이라 따로 그려 줄 이유가 없다.
@@ -142,6 +147,7 @@ val onboardingSurveyQuestions = listOf(
 @Composable
 fun OnboardingSurveyContent(
     onFinish: (Map<String, Set<String>>) -> Unit,
+    onSkip: () -> Unit,
 ) {
     val pagerState = rememberPagerState(pageCount = { onboardingSurveyQuestions.size })
     val scope = rememberCoroutineScope()
@@ -170,13 +176,25 @@ fun OnboardingSurveyContent(
                 .fillMaxSize()
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(16.dp)
+                .padding(8.dp)
         ) {
-            SurveyProgress(
-                currentPage = pagerState.currentPage,
-                pageCount = onboardingSurveyQuestions.size,
-                modifier = Modifier.fillMaxWidth()
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                SurveyProgress(
+                    currentPage = pagerState.currentPage,
+                    pageCount = onboardingSurveyQuestions.size,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = onSkip) {
+                    Text(
+                        text = stringResource(Res.string.onboarding_skip),
+                        style = MaterialTheme.typography.bodyText,
+                        color = onBackground.copy(alpha = 0.7f),
+                    )
+                }
+            }
 
             HorizontalPager(
                 state = pagerState,
@@ -204,7 +222,7 @@ fun OnboardingSurveyContent(
             // 예전에는 답을 고르는 순간 다음 장으로 넘어갔다. 그래서 여러 개를 고를 수 없었고,
             // 잘못 눌러도 되돌릴 수 없었다. 넘기는 일은 이 버튼 하나가 맡는다.
             OnboardingButton(
-                text = if (pagerState.currentPage == onboardingSurveyQuestions.lastIndex) stringResource(Res.string.survey_cta_reveal_animal)
+                text = if (pagerState.currentPage == onboardingSurveyQuestions.lastIndex) stringResource(Res.string.common_done)
                 else stringResource(Res.string.common_next),
                 enabled = canProceed,
                 onClick = {
@@ -229,7 +247,7 @@ private fun SurveyProgress(currentPage: Int, pageCount: Int, modifier: Modifier 
             .fillMaxWidth()
             .height(6.dp)
             .clip(RoundedCornerShape(3.dp))
-            .background(Color.White.copy(alpha = 0.2f))
+            .background(onBackground.copy(alpha = 0.2f))
     ) {
         Box(
             modifier = Modifier
@@ -254,12 +272,12 @@ private fun SurveyQuestionPage(
         Text(
             text = stringResource(question.titleRes),
             style = MaterialTheme.typography.sectionTitle,
-            color = Color.White
+            color = onBackground
         )
         Text(
             text = stringResource(question.descriptionRes),
             style = MaterialTheme.typography.caption,
-            color = Color.White.copy(alpha = 0.7f)
+            color = onBackground.copy(alpha = 0.7f)
         )
         Spacer(Modifier.height(12.dp))
         question.options.forEach { option ->

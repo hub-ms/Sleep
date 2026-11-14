@@ -13,12 +13,10 @@ class SleepAdviceRepositoryImpl(
     private val api: SleepAdviceApi,
     private val settings: ObservableSettings,
 ): SleepAdviceRepository {
-
-
-
     override suspend fun getAdvice(
         sessionId: String,
         findings: List<SleepAdviceAnalyzer.Finding>,
+        dayOfWeek: String,
     ): SleepAdvice {
         val fallback = findings.map { it.localizedFallbackText() }.joinToString("\n\n")
 
@@ -39,8 +37,11 @@ class SleepAdviceRepositoryImpl(
                     severity = it.severity.name,
                     measured = it.measured,
                     threshold = it.threshold,
+                    baselineValue = it.baselineValue,
+                    baselineSampleCount = it.baselineSampleCount,
                 )
-            }
+            },
+            dayOfWeek = dayOfWeek,
         )
 
         return api.generateAdvice(request).fold(
@@ -49,7 +50,7 @@ class SleepAdviceRepositoryImpl(
                 if (text == null) {
                     SleepAdvice(text = fallback, isFromServer = false)
                 } else {
-                    settings.putString(cacheKey(sessionId), text)
+                    settings.putString("sleep_advice_$sessionId", text)
                     SleepAdvice(text = text, isFromServer = true)
                 }
             },
@@ -61,11 +62,5 @@ class SleepAdviceRepositoryImpl(
     }
 
     private fun cachedAdvice(sessionId: String): String? =
-        settings.getStringOrNull(cacheKey(sessionId))?.takeIf { it.isNotBlank() }
-
-    private fun cacheKey(sessionId: String) = "$CACHE_PREFIX$sessionId"
-
-    private companion object {
-        const val CACHE_PREFIX = "sleep_advice_"
-    }
+        settings.getStringOrNull("sleep_advice_$sessionId")?.takeIf { it.isNotBlank() }
 }

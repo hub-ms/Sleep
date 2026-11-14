@@ -6,34 +6,36 @@ import com.soundsleeper.app.data.remote.api.LastAuthMethodError
 import com.soundsleeper.app.data.remote.api.WithdrawnAccountError
 import com.soundsleeper.app.domain.model.AuthStatus
 import com.soundsleeper.app.domain.model.User
+import com.soundsleeper.app.domain.model.BillingPurchaseState
 import com.soundsleeper.app.domain.repository.AuthRepository
+import com.soundsleeper.app.domain.repository.BillingRepository
+import com.soundsleeper.app.domain.repository.SleepSessionRepository
 import com.soundsleeper.app.domain.repository.TokenRepository
 import com.soundsleeper.app.enum_.AuthProvider
+import com.soundsleeper.app.data.remote.dto.response.AuthInfoResponse
 import com.soundsleeper.app.platform.ChatSupportManager
+import com.soundsleeper.app.platform.PlayBillingManager
+import kotlin.time.Clock
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toInstant
+import kotlin.math.ceil
 import com.soundsleeper.app.platform.CrashReporter
 import com.soundsleeper.app.platform.SocialAuthService
 import com.soundsleeper.app.resources.Res
-import com.soundsleeper.app.resources.auth_change_failed
 import com.soundsleeper.app.resources.auth_disconnect_failed
 import com.soundsleeper.app.resources.auth_disconnect_unavailable
-import com.soundsleeper.app.resources.auth_email_connect_failed
-import com.soundsleeper.app.resources.auth_email_connected_format
-import com.soundsleeper.app.resources.auth_email_disconnect_failed
-import com.soundsleeper.app.resources.auth_email_disconnect_unavailable
-import com.soundsleeper.app.resources.auth_email_send_failed
 import com.soundsleeper.app.resources.auth_login_failed
-import com.soundsleeper.app.resources.auth_primary_provider_change_unavailable
-import com.soundsleeper.app.resources.auth_profile_save_failed
-import com.soundsleeper.app.resources.auth_profile_saved
+import com.soundsleeper.app.resources.auth_reset_data_failed
+import com.soundsleeper.app.resources.account_reset_data_success
+import com.soundsleeper.app.resources.auth_re_registration_forbidden
 import com.soundsleeper.app.resources.auth_session_expired
-import com.soundsleeper.app.resources.auth_unsupported_provider
-import com.soundsleeper.app.resources.auth_verification_complete
-import com.soundsleeper.app.resources.auth_verification_failed
 import com.soundsleeper.app.resources.auth_withdraw_failed
 import com.soundsleeper.app.resources.auth_withdrawn_account_fallback
+import com.soundsleeper.app.resources.auth_withdrawn_grace_message
+import com.soundsleeper.app.resources.auth_withdrawn_restore_prompt
 import com.soundsleeper.app.ui.common.AppScopedScreenModel
 import com.soundsleeper.app.util.PreferencesKeys.App.PENDING_SIGNUP_PAYWALL
-import com.soundsleeper.app.util.PreferencesKeys.Settings.KEY_PUSH_ENABLED
 import io.github.aakira.napier.Napier
 import org.jetbrains.compose.resources.getString
 import kotlinx.coroutines.channels.BufferOverflow
@@ -54,7 +56,10 @@ class AuthViewModel(
     private val settings: ObservableSettings,
     private val chatSupportManager: ChatSupportManager,
     private val crashReporter: CrashReporter,
-    private val tokenRepository: TokenRepository
+    private val tokenRepository: TokenRepository,
+    private val sleepSessionRepository: SleepSessionRepository,
+    private val playBillingManager: PlayBillingManager,
+    private val billingRepository: BillingRepository,
 ) : AppScopedScreenModel() {
     private val _state = MutableStateFlow(AuthContract.State())
     val state = _state.asStateFlow()
@@ -81,7 +86,7 @@ class AuthViewModel(
             .onEach { authStatus ->
                 when (authStatus) {
                     is AuthStatus.Loading -> {
-                        _state.update { it.copy(isLoading = true) }
+                        _state.update { it.copy(isLoading = false) }
                     }
 
                     is AuthStatus.LoggedIn -> {
@@ -91,7 +96,6 @@ class AuthViewModel(
                                 isAuthenticated = true,
                                 isLoading = false,
                                 user = authStatus.user,
-                                email = authStatus.user.email.orEmpty(),
                                 // 연결 수단은 로컬 캐시에서 알 수 없다. 서버에 물어보기 전까지는
                                 // "지금 로그인한 수단 하나는 분명히 연결돼 있다"까지만 안다.
                                 //
@@ -116,6 +120,7 @@ class AuthViewModel(
                         // 연결 수단 조회도 같은 이유로 전환 때만 한다(계정 화면은 들어올 때 따로 묻는다).
                         if (!wasAuthenticated) {
                             refreshConnectedProviders()
+                            restorePendingPurchases()
                             emitPostLoginNavigation()
                         }
                     }
@@ -128,7 +133,6 @@ class AuthViewModel(
                                 userType = User.AuthInfo.Guest,
                                 // 로그아웃한 계정의 연결 수단이 다음 로그인으로 새지 않게 비운다.
                                 connectedProviders = emptySet(),
-                                isEmailConnected = false,
                             )
                         }
                         crashReporter.setUserId(null)
@@ -173,16 +177,32 @@ class AuthViewModel(
      * 막아 버리는데, 그건 네트워크가 잠깐 끊긴 것치고는 너무 센 결과다.
      */
     private suspend fun refreshConnectedProviders() {
+        if (!_state.value.isAuthenticated) return
         authRepository.fetchConnectedProviders()
             .onSuccess { providers ->
                 _state.update {
-                    it.copy(
-                        connectedProviders = providers,
-                        isEmailConnected = AuthProvider.EMAIL in providers,
-                    )
+                    it.copy(connectedProviders = providers)
                 }
             }
-            .onFailure { Napier.w("연결된 로그인 수단 조회 실패: ${it.message}") }
+            .onFailure { Napier.w("연결된 로그인 수단 조회실패: ${it.message}") }
+    }
+
+    /**
+     * 로그인 성공 직후, Play에 결제는 됐지만 서버에 검증·반영되지 않은 구매가 있는지 확인해
+     * 자동으로 복구한다. 결제 도중 앱이 크래시 나거나(영수증 확인 전에 종료) acknowledge
+     * 호출이 실패해도, 다음에 로그인할 때(대개 곧바로 재실행) 여기서 조용히 다시 맞춰진다 —
+     * 사용자가 Paywall의 "복원" 버튼을 직접 눌러야 할 필요가 없도록 한다.
+     */
+    private suspend fun restorePendingPurchases() {
+        val purchased = runCatching { playBillingManager.queryActivePurchases() }
+            .onFailure { Napier.w("로그인 후 결제 내역 조회 실패: ${it.message}") }
+            .getOrDefault(emptyList())
+            .filter { it.state == BillingPurchaseState.PURCHASED }
+
+        if (purchased.isEmpty()) return
+
+        billingRepository.restorePurchases(purchased)
+            .onFailure { Napier.w("로그인 후 결제 자동 복구 실패: ${it.message}") }
     }
 
     /** 가입 직후 1회용 플래그를 소비한다. 가입 로딩 화면이 페이월로 넘어갈 때 호출한다. */
@@ -193,6 +213,11 @@ class AuthViewModel(
     fun sendIntent(intent: AuthContract.Intent) {
         if (_state.value.isLoading && intent is AuthContract.Intent.SocialLoginClicked) {
             Napier.w("이미 로그인 처리 중입니다.")
+            return
+        }
+        // 탈퇴 계정 복구 중에는 중복 로그인을 막는다.
+        if (_state.value.withdrawnAccountProvider != null && intent is AuthContract.Intent.SocialLoginClicked) {
+            Napier.w("탈퇴 계정 복구 다이얼로그가 열려 있어 로그인을 막습니다.")
             return
         }
         modelScope.launch { _intentChannel.send(intent) }
@@ -247,92 +272,14 @@ class AuthViewModel(
             }
             if (provider != null) socialLogin(provider, restore = true) else Unit
         }
-
-
-        is AuthContract.Intent.EmailLoginClicked -> {
-            _effect.emit(AuthContract.Effect.NavigateToEmailAuth(null, null))
-        }
-
-        is AuthContract.Intent.EmailConnectClicked -> _effect.emit(
-            AuthContract.Effect.NavigateToEmailAuth(null, "connect")
-        )
-
-        is AuthContract.Intent.EmailDisconnectClicked -> {
-            val jwt = tokenRepository.getAccessToken()
-            if (jwt != null) {
-                authRepository.disconnectEmail(jwt)
-                    .onSuccess {
-                        _state.update {
-                            it.copy(
-                                isEmailConnected = false,
-                                connectedProviders = it.connectedProviders - AuthProvider.EMAIL
-                            )
-                        }
-                        refreshConnectedProviders()
-                    }
-                    .onFailure { error ->
-                        if (error is LastAuthMethodError) {
-                            _state.update { it.copy(lastAuthMethodBlockMessage = error.message) }
-                        } else {
-                            val fallback = getString(Res.string.auth_email_disconnect_failed)
-                            _state.update {
-                                it.copy(
-                                    message = error.message ?: fallback
-                                )
-                            }
-                        }
-                    }
-            } else {
-                _state.update { it.copy(message = getString(Res.string.auth_email_disconnect_unavailable)) }
+        is AuthContract.Intent.GuestLoginClicked -> {
+            modelScope.launch {
+                authRepository.logout()
             }
+            _effect.emit(AuthContract.Effect.NavigateToHome)
         }
-
-
-        is AuthContract.Intent.SendAuthCodeClicked -> sendAuthCode(intent.email)
-        is AuthContract.Intent.SubmitAuthCode -> {
-            // from == "connect" 이면 로그인된 계정에 이메일을 붙이고, 아니면 이메일로 로그인한다.
-            if (intent.isConnectFlow) connectEmail(intent.email, intent.code)
-            else verifyAuthCode(intent.email, intent.code)
-        }
-        is AuthContract.Intent.EmailConnectedMessageShown ->
-            _state.update { it.copy(emailConnectedMessage = null) }
-        is AuthContract.Intent.VerifyEmailToken -> {
-            intent.token?.let { verifyToken(it) }
-        }
-
-        is AuthContract.Intent.DeepLinkAuthSuccess -> {
-            _state.update { it.copy(message = getString(Res.string.auth_verification_complete)) }
-        }
-
-        is AuthContract.Intent.EmailLoginSubmitted -> _effect.emit(AuthContract.Effect.NavigateToHome)
-        is AuthContract.Intent.GuestLoginClicked -> _effect.emit(AuthContract.Effect.NavigateToHome)
         is AuthContract.Intent.UpdateNickname -> {
             _state.update { it.copy(user = it.user?.copy(nickname = intent.nickname)) }
-        }
-
-        is AuthContract.Intent.SaveProfile -> {
-            _state.update { it.copy(isProfileImageUploading = true) }
-            authRepository.updateProfile(nickname = intent.nickname)
-                .onSuccess { user ->
-                    _state.update {
-                        it.copy(
-                            user = user,
-                            isProfileImageUploading = false,
-                            message = getString(Res.string.auth_profile_saved)
-                        )
-                    }
-                    _effect.emit(AuthContract.Effect.ProfileSaved)
-                }
-                .onFailure { error ->
-                    // 닉네임 길이·중복·30일 제한은 모두 서버가 판단해 문구로 내려준다.
-                    val fallback = getString(Res.string.auth_profile_save_failed)
-                    _state.update {
-                        it.copy(
-                            isProfileImageUploading = false,
-                            message = error.message ?: fallback
-                        )
-                    }
-                }
         }
         is AuthContract.Intent.MessageShown -> _state.update { it.copy(message = null) }
 
@@ -345,36 +292,17 @@ class AuthViewModel(
         }
 
         is AuthContract.Intent.WithdrawConfirmed -> {
-            _state.update { it.copy(withdrawStep = WithdrawStep.DONE) }
+            // withdraw() 의 성공/실패 결과만이 withdrawStep 을 정한다. 미리 DONE 으로
+            // 바꾸면 API 가 실패해도 화면은 이미 성공으로 보고 다음 단계로 넘어간다.
             withdraw()
         }
 
         is AuthContract.Intent.WithdrawCancelled -> {
             _state.update { it.copy(withdrawStep = WithdrawStep.NONE) }
         }
-        is AuthContract.Intent.ChangePrimaryProvider -> {
-            val jwt = tokenRepository.getAccessToken()
-            if (jwt != null && intent.provider != null) {
-                authRepository.changePrimaryProvider(jwt = jwt, provider = intent.provider)
-                    .onSuccess { _effect.emit(AuthContract.Effect.NavigateToHome) }
-                    .onFailure { error ->
-                        val fallback = getString(Res.string.auth_change_failed)
-                        _state.update {
-                            it.copy(
-                                message = error.message ?: fallback
-                            )
-                        }
-                    }
-            } else {
-                // FIX: 이전엔 jwt 또는 provider가 없을 때 아무 피드백 없이 조용히 무시됐습니다.
-                // 최소한 원인을 알 수 있도록 메시지를 남깁니다.
-                _state.update { it.copy(message = getString(Res.string.auth_primary_provider_change_unavailable)) }
-            }
-        }
         is AuthContract.Intent.LogoutClicked -> {
             modelScope.launch {
                 authRepository.logout()
-                chatSupportManager.shutdown()
             }
             _effect.emit(AuthContract.Effect.NavigateToHome)
         }
@@ -382,7 +310,6 @@ class AuthViewModel(
         is AuthContract.Intent.LogoutConfirmed -> {
             modelScope.launch {
                 authRepository.logout()
-                chatSupportManager.shutdown()
             }
         }
 
@@ -394,37 +321,40 @@ class AuthViewModel(
         is AuthContract.Intent.AccountScreenShown -> refreshConnectedProviders()
 
         // 탈퇴 대안. 화면 이동은 Effect 로 올려 AppScreens 가 처리한다.
-        is AuthContract.Intent.AlternativeTipClicked,
+        is AuthContract.Intent.AlternativeTipClicked ->
+            _effect.emit(AuthContract.Effect.NavigateToSleepGuide)
+
         is AuthContract.Intent.AlternativeGuideClicked ->
             _effect.emit(AuthContract.Effect.NavigateToSleepGuide)
 
         is AuthContract.Intent.AlternativePrivacyClicked ->
-            _effect.emit(AuthContract.Effect.NavigateToPrivacyPolicy)
+            _effect.emit(AuthContract.Effect.NavigateToDataReset)
 
-        // 1:1 문의는 채널톡 메신저를 직접 띄운다(ChatViewModel.openChat 과 같은 절차).
-        is AuthContract.Intent.AlternativeSupportClicked -> openSupportChat()
+        // 1:1 문의는 카카오톡 채널 채팅을 직접 띄운다(ChatViewModel.openChat 과 같은 절차).
+        is AuthContract.Intent.AlternativeSupportClicked -> chatSupportManager.openChannelChat()
+
+        is AuthContract.Intent.ResetDataClicked ->
+            _state.update { it.copy(showResetDataDialog = true) }
+
+        is AuthContract.Intent.ResetDataCancelled ->
+            _state.update { it.copy(showResetDataDialog = false) }
+
+        is AuthContract.Intent.ResetDataConfirmed -> {
+            _state.update { it.copy(showResetDataDialog = false) }
+            resetData()
+        }
     }
 
-    /**
-     * 채널톡 메신저를 띄운다.
-     *
-     * 로그인 상태면 memberHash 까지 받아 boot 한 뒤 띄워야 상담 이력이 계정에 붙는다.
-     * 해시 조회가 실패해도 익명으로라도 열어 주는 편이 "눌러도 아무 일도 없는" 것보다 낫다.
-     */
-    private suspend fun openSupportChat() {
-        val user = runCatching { authRepository.getUser() }.getOrNull()
-        if (user != null) {
-            val memberHash = authRepository.getChannelTalkHash()
-                .onFailure { Napier.e("getChannelTalkHash 실패: ${it.message}", it) }
-                .getOrNull()
-            chatSupportManager.boot(
-                user.userId.toString(),
-                user.email,
-                user.nickname,
-                memberHash,
-            )
-        }
-        chatSupportManager.showMessenger()
+    /** "데이터 초기화" — 계정/로그인은 그대로 두고 저장된 수면 기록만 지운다. */
+    private suspend fun resetData() {
+        sleepSessionRepository.deleteAllSessions()
+            .onSuccess {
+                _state.update { it.copy(message = getString(Res.string.account_reset_data_success)) }
+            }
+            .onFailure { error ->
+                val fallback = getString(Res.string.auth_reset_data_failed)
+                _state.update { it.copy(message = error.message ?: fallback) }
+            }
     }
 
     private suspend fun socialLogin(provider: AuthProvider, restore: Boolean = false) {
@@ -436,12 +366,15 @@ class AuthViewModel(
         val loginResult = when (provider) {
             AuthProvider.GOOGLE -> authRepository.loginWithGoogle(restore)
             AuthProvider.KAKAO -> authRepository.loginWithKakao(restore)
-            else -> {
-                Result.failure(IllegalArgumentException(getString(Res.string.auth_unsupported_provider, provider.toString())))
-            }
         }
-
-        loginResult
+        handleLoginResult(provider, loginResult)
+    }
+    /** 로그인 응답의 성공/실패 처리. 소셜 버튼과 기기 계정 가입이 같은 경로를 쓴다. */
+    private suspend fun handleLoginResult(
+        provider: AuthProvider,
+        result: Result<AuthInfoResponse>,
+    ) {
+        result
             .onSuccess {
                 Napier.d("소셜 로그인 성공 응답 완료: $provider")
             }
@@ -449,18 +382,13 @@ class AuthViewModel(
                 Napier.e("소셜 로그인 최종 실패 ($provider): ${error.message}", error)
                 // 탈퇴한 계정은 일반 실패와 다르게 다룬다. 유예 기간이 남았으면 복구할지
                 // 물어야 하고, 지났으면 다시 가입하라고 안내해야 한다.
+                //
+                // 서버 메시지 문자열을 그대로 보여주지 않는다 — 로케일도 못 바꾸고,
+                // "복구"라는 글자가 포함돼 있는지로 복구 가능 여부를 추론하는 건 우연에
+                // 기댄 것이다. 구조화된 isRestorable/restorableUntil로 앱이 직접 문구를 짠다.
                 val withdrawn = error.findWithdrawnAccountError()
                 if (withdrawn != null) {
-                    val message = withdrawn.message ?: getString(Res.string.auth_withdrawn_account_fallback)
-                    _state.update {
-                        it.copy(
-                            isLoading = false,
-                            withdrawnAccountMessage = message,
-                            // 서버가 복구 가능할 때만 "복구하시겠어요?"를 보낸다.
-                            isWithdrawnAccountRestorable = message.contains("복구"),
-                            withdrawnAccountProvider = provider,
-                        )
-                    }
+                    handleWithdrawnAccountError(provider, withdrawn)
                     return@onFailure
                 }
                 val fallback = getString(Res.string.auth_login_failed)
@@ -486,9 +414,20 @@ class AuthViewModel(
         return null
     }
 
+    /**
+     * [isoLocalDateTime](서버의 `LocalDateTime`, 타임존 정보 없음)까지 남은 날짜 수를
+     * 올림으로 계산한다. 서버가 UTC로 도는 동안 기기가 다른 타임존이면 하루 정도
+     * 어긋날 수 있지만, 유예기간 안내 문구에는 그 정도 오차가 치명적이지 않다.
+     */
+    private fun daysUntil(isoLocalDateTime: String): Int = runCatching {
+        val target = LocalDateTime.parse(isoLocalDateTime).toInstant(TimeZone.currentSystemDefault())
+        val remaining = target - Clock.System.now()
+        ceil(remaining.inWholeHours / 24.0).toInt()
+    }.getOrDefault(0)
+
     private fun connectSocial(provider: AuthProvider) {
         modelScope.launch {
-            _state.update { it.copy(isLoading = true) }
+            _state.update { it.copy(isLoading = true, withdrawnAccountMessage = null) }
             socialAuthService.getSocialToken(provider)
                 .onSuccess { socialToken ->
                     val jwt = tokenRepository.getAccessToken() ?: return@onSuccess
@@ -503,6 +442,11 @@ class AuthViewModel(
                             refreshConnectedProviders()
                         }
                         .onFailure { error ->
+                            val withdrawn = error.findWithdrawnAccountError()
+                            if (withdrawn != null) {
+                                handleWithdrawnAccountError(provider, withdrawn)
+                                return@onFailure
+                            }
                             _state.update { it.copy(isLoading = false, message = error.message) }
                             Napier.e("소셜 연결 실패: ${error.message}")
                         }
@@ -514,99 +458,30 @@ class AuthViewModel(
         }
     }
 
-    /** 메일로 받은 코드로 로그인/가입한다. */
-    private fun verifyAuthCode(email: String, code: String) {
-        modelScope.launch {
-            _state.update { it.copy(isLoading = true, message = null) }
-            authRepository.verifyAuthCode(email, code)
-                .onSuccess {
-                    _state.update { it.copy(isLoading = false) }
-                    // 토큰 저장이 끝나면 observeAuthStatus 가 LoggedIn 을 흘려
-                    // emitPostLoginNavigation 이 알아서 목적지를 고른다.
-                }
-                .onFailure { error ->
-                    val fallback = getString(Res.string.auth_verification_failed)
-                    _state.update {
-                        it.copy(isLoading = false, message = error.message ?: fallback)
-                    }
-                }
+    private suspend fun handleWithdrawnAccountError(provider: AuthProvider, withdrawn: WithdrawnAccountError) {
+        val isRestorable = withdrawn.isRestorable
+        val message = if (isRestorable) {
+            getString(Res.string.auth_withdrawn_restore_prompt)
+        } else {
+            getString(Res.string.auth_re_registration_forbidden)
         }
-    }
-
-    private fun connectEmail(email: String, code: String) {
-        modelScope.launch {
-            val jwt = tokenRepository.getAccessToken() ?: return@launch
-            _state.update { it.copy(isLoading = true, message = null) }
-            authRepository.connectEmail(jwt, email, code)
-                .onSuccess {
-                    // 화면이 실제로 보는 건 connectedProviders 다. 예전처럼 isEmailConnected 만
-                    // 바꾸면 연결에 성공해도 행은 계속 "연결하기"로 남는다.
-                    _state.update { current ->
-                        current.copy(
-                            isLoading = false,
-                            isEmailConnected = true,
-                            connectedProviders = current.connectedProviders + AuthProvider.EMAIL,
-                            user = current.user?.copy(email = email),
-                            emailConnectedMessage = getString(Res.string.auth_email_connected_format, email),
-                        )
-                    }
-                    refreshConnectedProviders()
-                }
-                .onFailure { error ->
-                    val fallback = getString(Res.string.auth_email_connect_failed)
-                    _state.update {
-                        it.copy(isLoading = false, message = error.message ?: fallback)
-                    }
-                }
-        }
-    }
-
-    fun updateEmail(email: String) {
-        val hasAtSymbol = email.contains("@")
-        val hasValidDomain = email.contains("@") && email.substringAfter("@").contains(".") &&
-                email.substringAfter("@").substringBefore(".").isNotEmpty() &&
-                email.substringAfterLast(".", "").length >= 2
-        val isEmailValid = hasAtSymbol && hasValidDomain
         _state.update {
             it.copy(
-                email = email,
-                isEmailValid = isEmailValid,
-                hasAtSymbol = hasAtSymbol,
-                hasValidDomain = hasValidDomain
+                isLoading = false,
+                withdrawnAccountMessage = message,
+                isWithdrawnAccountRestorable = isRestorable,
+                withdrawnAccountProvider = provider,
             )
         }
     }
 
-    private fun sendAuthCode(email: String) {
-        modelScope.launch {
-            _state.update { it.copy(isLoading = true, message = null) }
-            authRepository.sendAuthCode(email)
-                // isCodeSent 는 선언만 돼 있고 한 번도 true 가 되지 않아, 코드 입력 단계로
-                // 넘어갈 방법이 없었다.
-                .onSuccess {
-                    _state.update { it.copy(isLoading = false, email = email, isCodeSent = true) }
-                }
-                .onFailure { _state.update { it.copy(isLoading = false, message = getString(Res.string.auth_email_send_failed)) } }
-        }
-    }
-
-    private fun verifyToken(token: String) {
-        modelScope.launch {
-            _state.update { it.copy(isLoading = true) }
-            authRepository.verifyEmailToken(token)
-                .onSuccess {
-                    _state.update { it.copy(isLoading = false, isAuthenticated = true) }
-                    emitPostLoginNavigation()
-                }
-                .onFailure { _state.update { it.copy(isLoading = false, message = getString(Res.string.auth_verification_failed)) } }
-        }
-    }
-
     private suspend fun withdraw() {
+        _state.update { it.copy(isLoading = true) }
         runCatching { authRepository.withdraw() }
             .onSuccess {
                 _state.update {
                     it.copy(
+                        isLoading = false,
                         withdrawStep = WithdrawStep.DONE,
                         isAuthenticated = false
                     )
@@ -617,35 +492,11 @@ class AuthViewModel(
                 val fallback = getString(Res.string.auth_withdraw_failed)
                 _state.update {
                     it.copy(
+                        isLoading = false,
                         withdrawStep = WithdrawStep.FAILED,
                         message = error.message ?: fallback
                     )
                 }
             }
     }
-
-    fun refreshSocialProfile() {
-        modelScope.launch {
-            val provider = state.value.userType.let { (it as? User.AuthInfo.Member)?.provider }
-                ?: return@launch
-            if (!provider.isSocial) return@launch // 이메일 유저는 건너뜀
-
-            socialAuthService.getSocialToken(provider)
-                .onSuccess { token ->
-                    authRepository.updateProfile(
-                        socialProvider = provider,
-                        socialAccessToken = token,
-                    )
-                    .onSuccess { user -> _state.update { it.copy(user = user) } }   // 갱신된 이미지 반영
-                    .onFailure { error ->
-                        Napier.w("소셜 프로필 자동 갱신 실패: ${error.message}")
-                    }
-                }
-                .onFailure { error ->
-                    // 카카오톡 로그인 세션이 끊겨있을 경우 등
-                    Napier.w("소셜 토큰 획득 실패: ${error.message}")
-                }
-        }
-    }
-
 }

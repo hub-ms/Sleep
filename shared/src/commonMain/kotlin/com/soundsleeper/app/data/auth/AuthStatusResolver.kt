@@ -13,7 +13,6 @@ class AuthStatusResolver {
         hasRefreshToken: Boolean,
         isAccessTokenValid: Boolean,
     ): AuthStatus = when {
-        accessToken.isNotEmpty() && provider != null && userEntity == null -> AuthStatus.Loading
         userEntity == null || provider == null -> AuthStatus.NotLoggedIn
         !hasRefreshToken ->
             AuthStatus.TokenExpired(

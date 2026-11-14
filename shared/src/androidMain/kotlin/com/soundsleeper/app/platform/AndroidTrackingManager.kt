@@ -10,10 +10,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import android.os.Build
-import android.os.VibrationEffect
-import android.os.Vibrator
-import android.os.VibratorManager
 import android.util.Log
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.core.content.ContextCompat
@@ -21,6 +17,7 @@ import androidx.media3.common.util.UnstableApi
 import cafe.adriel.voyager.core.annotation.InternalVoyagerApi
 import com.russhwolf.settings.ExperimentalSettingsApi
 import com.soundsleeper.app.domain.model.EnvironmentFeature
+import com.soundsleeper.app.enum_.PredictionStageType
 import com.soundsleeper.app.domain.model.SleepMinuteAggregate
 import com.soundsleeper.app.domain.model.Stats
 import com.soundsleeper.app.domain.repository.SleepSessionRepository
@@ -48,6 +45,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
+import kotlin.time.Instant
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
@@ -126,6 +124,7 @@ class AndroidTrackingManager(
     private val musicPlayer: MusicPlayer,
     private val audioSystem: AudioSystem,
     private val activeSessionStore: ActiveSessionStore,
+    private val wakeAlarmScheduler: WakeAlarmScheduler,
     /**
      * 모델 파일이 없을 때 [SleepStageClassifier]의 mock 수면단계로 넘어가도 되는지.
      * AndroidModule이 AppConfig.isDebug를 넘기므로 **릴리즈 빌드에서는 false**이고,
@@ -176,6 +175,14 @@ class AndroidTrackingManager(
     )
     override val wakeAlarmEvent: SharedFlow<String> = _wakeAlarmEvent.asSharedFlow()
 
+    // replay=1: 이 매니저가 생성되는 시점(앱/프로세스 시작 직후)과 TrackingViewModel이 구독을
+    // 시작하는 시점 사이에 순서가 보장되지 않는다. 늦게 구독해도 마지막 값을 받도록 둔다.
+    private val _interruptedSessionEvent = MutableSharedFlow<String>(
+        replay = 1,
+        extraBufferCapacity = 1
+    )
+    override val interruptedSessionEvent: SharedFlow<String> = _interruptedSessionEvent.asSharedFlow()
+
 
     private var onNotificationUpdate: ((String) -> Unit)? = null
     private var onRequestStopForeground: (() -> Unit)? = null
@@ -183,7 +190,7 @@ class AndroidTrackingManager(
    @Volatile private var isFinishing = false
 
     companion object {
-        private const val MIN_TRACKING_MINUTES = 5
+        private const val MIN_TRACKING_MINUTES = 30
         private const val WINDOW_DURATION_SECONDS = 30
 
         private const val MIN_WINDOWS = (MIN_TRACKING_MINUTES * 60) / WINDOW_DURATION_SECONDS
@@ -217,9 +224,84 @@ class AndroidTrackingManager(
         // 모두 나오는 건 실제 5분 이상일 때다(SleepStageClassifier.MOCK_TIME_SCALE 참고).
         private const val MOCK_MIN_WINDOWS = 2
         private const val MOCK_MIN_ENV_WINDOWS = 1
+
+        // 수면음악 기본 볼륨(기존 playMusic/알람 하드코딩과 동일한 값).
+        private const val SLEEP_MUSIC_BASE_VOLUME = 0.4f
+
+        /**
+         * 단계별 볼륨 배율 — 실시간으로 디코딩되는 [PredictionStageType]에 맞춰 재생 중인
+         * 수면음악 볼륨을 조절한다(경쟁 앱들이 끝까지 같은 볼륨으로 틀어두는 것과의 차별점).
+         * 얕은 잠/REM은 기존 볼륨을 유지해 외부 소음을 계속 덮어 주고, 깊은 잠에서는 더
+         * 조용히 해 뇌를 불필요하게 자극하지 않으며, 깬 상태로 돌아오면 다시 살짝 낮춰
+         * 과한 자극 없이 자연스럽게 재입면을 돕는다.
+         */
+        private val STAGE_VOLUME_MULTIPLIER = mapOf(
+            PredictionStageType.AWAKE to 0.7f,
+            PredictionStageType.N1 to 1.0f,
+            PredictionStageType.N2 to 1.0f,
+            PredictionStageType.N3 to 0.6f,
+            PredictionStageType.REM to 1.0f,
+        )
+        // 30초 윈도우마다 갱신되는 단계값이 갑자기 튀면 알아채기 쉽다 — 짧게 여러 단계로
+        // 나눠 자연스럽게 흘러가도록 한다(총 약 1.8초).
+        private const val STAGE_VOLUME_RAMP_STEPS = 12
+        private const val STAGE_VOLUME_RAMP_STEP_MS = 150L
     }
     init {
         Log.d("AndroidTrackingManager", "인스턴스 생성됨, pid=${android.os.Process.myPid()}, hashCode=${this.hashCode()}")
+        checkForInterruptedSession()
+    }
+
+    /**
+     * OOM 등으로 프로세스가 강제 종료된 뒤 다시 켜진 경우를 감지한다.
+     *
+     * 🐛 버그 수정 (실기기 kill -9 테스트로 발견): `foregroundServiceType`이 설정된 서비스가
+     * 죽으면 Android가 WakeAlarmFallbackReceiver보다 먼저, 자기 자신의 크래시 복구 로직으로
+     * SleepTrackingService를 즉시 재시작한다(수 초 안에, 기상 시각과 무관하게). 이 함수가
+     * "중단됐으니 안내하고 정리"만 하던 기존 로직대로 활성 세션을 지우고 백업 알람까지
+     * cancel()해버리면, 정작 기상 시각이 되어 실제로 울려야 할 때 복구할 세션 데이터가
+     * 이미 사라진 뒤라 WakeAlarmFallbackReceiver가 "묵은 알람"으로 보고 조용히 무시한다 —
+     * 즉 알람이 영원히 안 울리는, 이번에 막으려던 바로 그 상황이 재발한다.
+     *
+     * 그래서 여기서는 시각을 기준으로 나눈다: 아직 기상 시각 전이면 — 센서/예측 히스토리는
+     * 이미 사라져 측정을 이어서 재개할 수는 없지만 — 세션과 백업 알람(OS AlarmManager, 프로세스
+     * 생사와 무관하게 유지됨)을 그대로 둔다. 기상 시각이 이미 지났다면 [performFallbackWake]로
+     * 바로 들어가 콜드스타트 기상 복구와 동일하게 처리한다.
+     */
+    private fun checkForInterruptedSession() {
+        val interrupted = activeSessionStore.getActiveSession() ?: return
+        if (FallbackGuard.isFallbackHandling(context, interrupted.sessionId)) {
+            // WakeAlarmFallbackReceiver/SleepTrackingService가 지금 이 세션을 백업
+            // 경로로 복구하는 중이다 — "유실된 세션" 안내도, activeSessionStore.clear()도
+            // 하면 안 된다(복구가 쓰려는 데이터를 먼저 지워버리게 된다).
+            Log.d(
+                "AndroidTrackingManager",
+                "백업 알람 복구 중인 세션 — 유실 안내 건너뜀: sessionId=${interrupted.sessionId}"
+            )
+            return
+        }
+
+        val tz = TimeZone.currentSystemDefault()
+        val startInstant = Instant.fromEpochMilliseconds(interrupted.startTimeMillis)
+        val endInstant = startInstant + (interrupted.duration * 60_000L).milliseconds
+        if (Clock.System.now() < endInstant) {
+            Log.w(
+                "AndroidTrackingManager",
+                "측정 중 프로세스 재시작 감지(아직 기상 전) — 세션/백업 알람 보존: sessionId=${interrupted.sessionId}"
+            )
+            return
+        }
+
+        Log.w(
+            "AndroidTrackingManager",
+            "기상 시각 경과 후 재시작 감지 — 백업 경로로 기상 처리: sessionId=${interrupted.sessionId}"
+        )
+        performFallbackWake(
+            sessionId = interrupted.sessionId,
+            musicName = interrupted.musicName,
+            startTimeMillis = interrupted.startTimeMillis,
+            durationMinutes = interrupted.duration
+        )
     }
 
     /** 서비스(SleepTrackingService.onCreate)가 알림 갱신/포그라운드 종료 요청 콜백을 등록한다. */
@@ -287,14 +369,45 @@ class AndroidTrackingManager(
         musicName?.let {
             withContext(Dispatchers.Main) {
                 if (musicPlayer.isPlaying) {
-                    musicPlayer.setVolume(0.4f)
+                    musicPlayer.setVolume(SLEEP_MUSIC_BASE_VOLUME)
                     return@withContext
                 }
-                musicPlayer.setVolume(0.4f)
+                musicPlayer.setVolume(SLEEP_MUSIC_BASE_VOLUME)
                 musicPlayer.play(musicName = it, type = SoundType.SLEEP, startSeconds = 0)
             }
         }
+        currentMusicVolume = SLEEP_MUSIC_BASE_VOLUME
+        lastStageAppliedToVolume = null
     }
+
+    /** 직전에 볼륨을 맞춰 넣은 단계 — 매 윈도우(30초)마다 같은 단계면 다시 램프를 걸지 않는다. */
+    private var lastStageAppliedToVolume: PredictionStageType? = null
+
+    /**
+     * 실시간으로 디코딩된 수면 단계에 맞춰 재생 중인 수면음악 볼륨을 부드럽게 바꾼다.
+     * 단계가 바뀌지 않았으면(매 30초 윈도우마다 호출되므로) 아무 것도 하지 않는다.
+     */
+    private suspend fun applyStageVolume(stage: PredictionStageType) {
+        if (stage == lastStageAppliedToVolume) return
+        lastStageAppliedToVolume = stage
+        val targetVolume = SLEEP_MUSIC_BASE_VOLUME * (STAGE_VOLUME_MULTIPLIER[stage] ?: 1.0f)
+        withContext(Dispatchers.Main) {
+            if (!musicPlayer.isPlaying) return@withContext
+            val startVolume = currentMusicVolume
+            val step = (targetVolume - startVolume) / STAGE_VOLUME_RAMP_STEPS
+            repeat(STAGE_VOLUME_RAMP_STEPS) { i ->
+                currentMusicVolume = startVolume + step * (i + 1)
+                musicPlayer.setVolume(currentMusicVolume)
+                delay(STAGE_VOLUME_RAMP_STEP_MS.milliseconds)
+            }
+            // 부동소수 오차로 목표치에 정확히 닿지 못하는 경우를 마지막에 맞춰 둔다.
+            currentMusicVolume = targetVolume
+            musicPlayer.setVolume(targetVolume)
+        }
+    }
+
+    /** [MusicPlayer]가 현재 볼륨을 되돌려주지 않으므로 램프의 시작점을 직접 추적해 둔다. */
+    private var currentMusicVolume: Float = SLEEP_MUSIC_BASE_VOLUME
     /** 재생 중인 수면음악을 정지한다(측정 종료/취소 시 호출). */
     private suspend fun stopMusicIfMatches(musicName: String?) {
         withContext(Dispatchers.Main) {
@@ -319,6 +432,7 @@ class AndroidTrackingManager(
      * 30초 윈도우 하나가 다 채워질 때마다 호출되는 실시간 분석 핸드오프 지점.
      * 7채널 센서 데이터를 [sleepSessionRepository.analyzeSleepData]에 넘겨 수면 단계를
      * 추론하고, 성공하면 현재 수면 단계를 state/알림에 반영한다(측정 화면의 실시간 표시 반영 지점).
+     * 재생 중인 수면음악 볼륨도 같은 판정으로 [applyStageVolume]을 통해 맞춰 나간다.
      */
     private fun handleWindow(windowData: List<FloatArray>) {
         scope.launch {
@@ -346,6 +460,14 @@ class AndroidTrackingManager(
             // consumeLatestAudioEpoch()는 한 번 꺼내면 비워지므로, 여기서 정확히 한 번만 호출한다.
             val audioEpoch = sensorBridge.consumeLatestAudioEpoch()
 
+            // 실험적(Phase 9): 초음파 호흡 추정치. 아직 판정/저장에는 안 쓰고 실기기
+            // 관찰용으로만 로그에 남긴다 — ml/script/ultrasonic_breath_sensing.py +
+            // UltrasonicBreathSensor 교차검증(오차 1회/분 이내)이 실제 세션 조건
+            // (수면음악 재생 중, 30초 에포크 경계)에서도 유지되는지 지켜보는 단계다.
+            sensorBridge.consumeLatestBreathRateBpm()?.let { bpm ->
+                Log.d("SleepTracker", "[실험] 초음파 추정 호흡수: ${bpm}회/분")
+            }
+
             sleepSessionRepository.analyzeSleepData(
                 sensorData = windowData,
                 environmentFeature = currentEnv,
@@ -358,6 +480,7 @@ class AndroidTrackingManager(
                         it.copy(currentSleepStageType = analysis.predictionStageType)
                     }
                     onNotificationUpdate?.invoke("수면 단계: ${analysis.predictionStageType.name}")
+                    applyStageVolume(analysis.predictionStageType)
                 }
                 .onFailure { Log.e("SleepTracker", "analyzeSleepData 실패", it) }
         }
@@ -383,6 +506,9 @@ class AndroidTrackingManager(
         startMeasuring()
         sensorBridge.startNoiseSensor(scope)
         sensorBridge.startGyroscopeSensor(scope) // 👈 자이로스코프 데이터 수집 시작
+        // 실험적(Phase 9): 초음파 호흡 감지. 아직 판정에는 안 쓰고 로그만 남긴다
+        // (handleWindow의 consumeLatestBreathRateBpm 참고).
+        sensorBridge.startUltrasonicCarrier(scope)
     }
 
     /**
@@ -441,6 +567,11 @@ class AndroidTrackingManager(
     private suspend fun triggerWakeAlarm() {
         Log.d("AndroidTrackingManager", "triggerWakeAlarm() - 기상 알람 트리거")
 
+        // 알람음 재생보다 먼저 취소/플래그를 남긴다 — 백업 알람이 이 사이에 끼어들어
+        // 같이 울리는 걸 막는 게 목적이라 순서가 중요하다.
+        wakeAlarmScheduler.cancel()
+        FallbackGuard.markPrimaryAlarmFired(context)
+
         _trackingState.update { it.copy(isAlarmTriggered = true) }
 
         val savedSleepSetting = sleepSettingRepository.observeSettings().first()
@@ -456,50 +587,70 @@ class AndroidTrackingManager(
             musicPlayer.play(musicName = alarmSound.id, type = SoundType.ALARM)
         }
 
-        val isVibrationRequired = savedSleepSetting.alarm.isVibrationEnabled || appVolume == 0f
-
-        Log.d("AndroidTrackingManager", "진동 여부: isVibrationRequired=$isVibrationRequired (savedIsVibration=${savedSleepSetting.alarm.isVibrationEnabled}, appVolume=$appVolume)")
-
-        if (isVibrationRequired) {
-            triggerVibration()
-        } else {
-            stopVibration() // 확실한 진동 차단을 위해 수동 중지 호출
-        }
-
         onNotificationUpdate?.invoke("기상 알람 울림")
 
         val sessionId = _trackingState.value.sessionId ?: ""
         _wakeAlarmEvent.emit(sessionId)
     }
 
-    /** 기상 알람용 무한 반복 진동 패턴(대기-진동-대기-진동)을 시작한다. */
-    private fun triggerVibration() {
-        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-            vibratorManager.defaultVibrator
-        } else {
-            context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+    /**
+     * [triggerWakeAlarm]의 콜드스타트 쌍둥이. 측정 서비스 프로세스가 죽어 있다가
+     * [WakeAlarmFallbackReceiver]가 깨운 경우에만 호출된다 — 그래서 센서/예측 히스토리는
+     * 전혀 없고, 복구된 세션 식별 정보(ActiveSessionStore 스냅샷)만 들고 시작한다.
+     *
+     * state를 가장 먼저, 동기적으로 세운다 — MainActivity가 전체화면 인텐트로 곧바로
+     * 열리면서 `trackingState.isTracking`을 보고 시작 화면을 고르기 때문에, 알람음
+     * 재생 같은 suspend 작업보다 이 갱신이 먼저 끝나 있어야 한다.
+     */
+    fun performFallbackWake(
+        sessionId: String,
+        musicName: String?,
+        startTimeMillis: Long,
+        durationMinutes: Int
+    ) {
+        Log.w("AndroidTrackingManager", "performFallbackWake() - 백업 경로로 기상 알람 복구")
+        isFinishing = false
+        if (scope.coroutineContext[Job]?.isActive != true) {
+            scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         }
 
-        if (vibrator.hasVibrator()) {
-            val timings = longArrayOf(0, 500, 500, 500) // 대기, 진동, 대기, 진동 (ms)
-            val amplitudes = intArrayOf(0, 255, 0, 255) // 강도 (0~255)
-            
-            val effect = VibrationEffect.createWaveform(timings, amplitudes, 0) // 0: 무한 반복
-            vibrator.vibrate(effect)
-        }
-    }
+        val tz = TimeZone.currentSystemDefault()
+        val startInstant = Instant.fromEpochMilliseconds(startTimeMillis)
+        val durationMillis = durationMinutes * 60_000L
+        val endInstant = startInstant + durationMillis.milliseconds
 
-    /** 진행 중인 진동을 멈춘다(진동이 필요 없는 알람 설정일 때 확실히 끄기 위해 명시적으로 호출). */
-    private fun stopVibration() {
-        val vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val vibratorManager = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
-            vibratorManager.defaultVibrator
-        } else {
-            @Suppress("DEPRECATION")
-            context.getSystemService(Context.VIBRATOR_SERVICE) as Vibrator
+        _trackingState.update {
+            it.copy(
+                isTracking = true,
+                isFinished = false,
+                isAlarmTriggered = true,
+                sessionId = sessionId,
+                musicName = musicName,
+                trackingStartTime = startInstant.toLocalDateTime(tz),
+                trackingEndTime = endInstant.toLocalDateTime(tz),
+                durationMillis = durationMillis,
+            )
         }
-        vibrator.cancel()
+
+        FallbackGuard.markPrimaryAlarmFired(context)
+
+        scope.launch {
+            val savedSleepSetting = sleepSettingRepository.observeSettings().first()
+            val alarmSound = savedSleepSetting.alarm.sound
+
+            val appVolume = alarmSound.volume
+            val systemVolume = audioSystem.getSystemAlarmVolume()
+            val finalVolume = systemVolume * appVolume
+
+            withContext(Dispatchers.Main) {
+                musicPlayer.stop()
+                musicPlayer.setVolume(finalVolume)
+                musicPlayer.play(musicName = alarmSound.id, type = SoundType.ALARM)
+            }
+
+            onNotificationUpdate?.invoke("기상 알람 울림")
+            _wakeAlarmEvent.emit(sessionId)
+        }
     }
 
     /** 측정 종료 요청(TrackingViewModel.FinishTracking) — 서비스에 ACTION_FINISH를 보내 [performFinish]를 트리거한다. */
@@ -513,15 +664,6 @@ class AndroidTrackingManager(
         context.startService(serviceIntent)
     }
 
-    /** 측정 취소 요청(TrackingViewModel.DiscardTracking) — 서비스에 ACTION_DISCARD를 보내 [performDiscard]를 트리거한다. */
-    override fun discard(sessionId: String, musicName: String?) {
-        val serviceIntent = Intent(context, SleepTrackingService::class.java).apply {
-            action = SleepTrackingService.ACTION_DISCARD
-            putExtra(SleepTrackingService.EXTRA_SESSION_ID, sessionId)
-            putExtra(SleepTrackingService.EXTRA_MUSIC_NAME, musicName)
-        }
-        context.startService(serviceIntent)
-    }
 
     /**
      * 서비스(SleepTrackingService.onStartCommand, ACTION_START) 쪽에서 실제로 측정을 시작시키는 함수.
@@ -581,27 +723,11 @@ class AndroidTrackingManager(
                 duration = (durationMillis / 60000).toInt(), // Keeping Int minutes for store if needed, or update store
                 musicName = musicName
             )
+            // 서비스가 살아있는 한 아래 startElapsedTimeUpdater()가 정각에 알람을 울리고
+            // 이 예약을 취소한다. 여기서는 그게 안 됐을 경우를 위한 백업만 건다.
+            wakeAlarmScheduler.schedule(sessionId, endTime.toInstant(tz).toEpochMilliseconds())
             onNotificationUpdate?.invoke("수면 측정 중..")
             startElapsedTimeUpdater()
-        }
-    }
-    /** 서비스(ACTION_DISCARD) 쪽에서 실제로 측정을 취소하는 함수 — 음악을 멈추고 DB에서 세션을 지우고 전체를 정리한다. */
-    fun performDiscard(sessionId: String, musicName: String?) {
-        scope.launch {
-            stopMusicIfMatches(musicName)
-
-            if (sessionId.isNotEmpty()) {
-                runCatching {
-                    sleepSessionRepository.deleteSession(sessionId)
-                    Log.d("AndroidTrackingManager","discard: 세션 삭제 완료 sessionId=$sessionId")
-                }.onFailure {
-                    Log.e("AndroidTrackingManager","discard: 세션 삭제 실패", it)
-                }
-            }
-            activeSessionStore.clear()
-            _trackingState.value = TrackingContract.State()
-
-            clear()
         }
     }
     /**
@@ -609,7 +735,7 @@ class AndroidTrackingManager(
      * 충분한지 확인한 뒤([CaptureResult.isSufficient]) 충분하면 [analyzeAndSave]로 분석·저장까지
      * 진행한다. 데이터가 부족하면 분석 없이 바로 isFinished를 세워 화면이 즉시 넘어가게 한다.
      */
-    fun performFinish(sessionId: String, musicName: String?) {
+    fun performFinish(musicName: String?) {
         // 🐛 버그 수정: TrackingViewModel.FinishTracking, AlarmViewModel.StopAlarm, 알림의
         // ACTION_FINISH 세 경로 모두 이 함수를 부를 수 있는데 재진입 가드가 없었다. 거의 동시에
         // 두 번 불리면 두 번째 analyzeSleepSession() 이 첫 번째가 이미 비운
@@ -620,6 +746,10 @@ class AndroidTrackingManager(
             return
         }
         isFinishing = true
+        // 알람 전에 수동으로 끈 경우에도, 알람을 끄고 나서 종료되는 경우에도 — 어느 쪽이든
+        // 더 이상 기상 시각을 기다릴 필요가 없다. 멱등이라 두 번 불려도 무해하다.
+        wakeAlarmScheduler.cancel()
+        FallbackGuard.clearFallbackHandling(context)
         // performStart 와 같은 되살리기. scope 가 취소된 상태(clear() 이후)면 launch 가
         // 아무 일도 하지 않고 끝나서, 저장도 isFinished 설정도 전부 조용히 사라졌다.
         if (scope.coroutineContext[Job]?.isActive != true) {
@@ -700,6 +830,12 @@ class AndroidTrackingManager(
                 durationMillis = durationMillis
             )
         }
+
+        // 이 함수는 측정 중(isTracking)일 때만 불린다(AlarmViewModel 쪽 가드) — sessionId는
+        // 항상 있다. 기상 시각이 바뀌었으니 백업 알람도 새 시각으로 다시 건다.
+        _trackingState.value.sessionId?.let { sessionId ->
+            wakeAlarmScheduler.schedule(sessionId, endTime.toInstant(tz).toEpochMilliseconds())
+        }
     }
     /** 가속도/자이로/소음 센서와 음악/진동을 모두 멈춘다. 멱등(idempotent) — 두 번 불려도 안전하다. */
     private fun stopSensors() {
@@ -708,8 +844,8 @@ class AndroidTrackingManager(
         runCatching { stopMeasuring() }
         runCatching { sensorBridge.stopNoiseSensor() }
         runCatching { sensorBridge.stopGyroscopeSensor() } // 👈 자이로스코프 중단
+        runCatching { sensorBridge.stopUltrasonicCarrier() }
         runCatching { musicPlayer.stop() }
-        runCatching { stopVibration() }
     }
 
     /**
@@ -731,10 +867,13 @@ class AndroidTrackingManager(
             sleepSessionRepository.analyzeSleepSession(
                 capture.timestamps,
                 capture.environmentFeatures,
-                sessionId
+                sessionId,
+                playedMusicName = _trackingState.value.musicName,
             )
         }.onSuccess { report ->
-            sleepSessionRepository.insertSession(report)
+            // analyzeSleepSession()이 이미 DB 저장 + 서버 동기화(보호됨)까지 끝낸다.
+            // 여기서 insertSession()을 또 부르면 같은 세션을 중복 저장하고, 그 함수는
+            // runCatching 없이 네트워크 호출을 하므로 실패 시 이 코루틴이 그대로 죽는다.
             activeSessionStore.clear()
             _trackingState.update {
                 it.copy(
@@ -766,6 +905,7 @@ class AndroidTrackingManager(
     /** 전체 정리: 센서를 멈추고 이 매니저의 코루틴 스코프를 취소한다(취소/모델초기화실패/정상종료 공통 경로). */
     fun clear() {
         stopSensors()
+        sleepSessionRepository.closeModel()
         scope.cancel()
     }
 
@@ -959,7 +1099,13 @@ class AndroidTrackingManager(
         return EnvironmentFeature(
             timestamp = timestamp,
             snapshot = EnvironmentFeature.Snapshot(
-                noise = noiseStats.last,
+                // 바로 위 SleepMinuteAggregate 는 ifEmpty 가드를 쓰는데 여기만 빠져 있었다.
+                // 마이크가 한 샘플도 못 주면 StatsUtil 이 0f 를 돌려주는데, 리포트 차트는
+                // 0 을 "값 없음" 센티넬로 보고 걸러낸다(ChartUtil.chunkedAverageOrNull).
+                // 그래서 권한이 막히거나 오디오 포커스를 잃은 세션은 모든 버킷이 0f 가 되어
+                // **소음 그래프가 통째로 안 그려졌다.** 실제 dB 는 30~120 으로 클램프되므로
+                // 0 은 측정값일 수 없다.
+                noise = noiseStats.last.ifEmpty(noiseStats.count, DEFAULT_NOISE_DB),
             ),
             stats = EnvironmentFeature.Statistics(
                 noise = Stats(noiseStats.avg, noiseStats.std, noiseStats.min, noiseStats.max),

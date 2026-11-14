@@ -66,11 +66,13 @@ object DateTimeUtil {
         val monday = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
         val sunday = monday.plus(6, DateTimeUnit.DAY)
 
-        return "${monday.year}.${monday.month.number.pad()}.${monday.day.pad()}~" +
-                "${sunday.year}.${sunday.month.number.pad()}.${sunday.day.pad()}"
+        return "${monday.year.pad()}.${monday.month.number.pad()}.${monday.day.pad()}~${sunday.year.pad()}.${sunday.month.number.pad()}.${sunday.day.pad()}"
     }
+    // 🎨 UI/UX 개편: "주간 x축 라벨은 일자만" — "월/일"은 주간 차트처럼 폭이 좁은 7칸에서
+    // 겹치거나 줄어들어 읽기 어려웠다. 같은 주 안에서는 월이 바뀌는 경우가 거의 없어
+    // 일자만으로도 어느 날인지 충분히 구분된다.
     fun formatDateLabel(date: LocalDate): String {
-        return "${date.month.number}/${date.day}"
+        return "${date.day}"
     }
     fun LocalDateTime.toAmPmTimeString(): String {
         val amPm = if (this.hour < 12) "오전" else "오후"

@@ -17,15 +17,16 @@ import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 
 /** 점 하나의 지름. 양옆 숫자(시/분)보다 확실히 작아야 콜론으로 읽힌다. */
 private val DOT_SIZE = 6.dp
 
 /** 두 점 사이 간격. */
-private val DOT_GAP = 8.dp
+private val DOT_GAP = 6.dp
 
 /** 점 뒤에 까는 번짐의 지름. 점보다 커야 테두리 밖으로 빛이 새어 나온다. */
-private val GLOW_SIZE = 14.dp
+private val GLOW_SIZE = 8.dp
 
 /**
  * 시각 피커 가운데의 콜론(:).
@@ -61,7 +62,7 @@ fun CircleCanvas(
 private fun CircleIndicator(isEnabled: Boolean, shadowColor: Color) {
     // 숫자 피커가 켜짐/꺼짐으로 흐려질 때 콜론도 같은 속도로 따라가야 한 덩어리로 보인다.
     val dotColor by animateColorAsState(
-        targetValue = if (isEnabled) Color.White else Color.White.copy(alpha = 0.4f),
+        targetValue = if (isEnabled) onBackground else onBackground.copy(alpha = 0.4f),
         label = "colonDot"
     )
     Box(

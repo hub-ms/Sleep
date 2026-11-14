@@ -9,7 +9,6 @@ object AlarmContract {
         val isAlarmEnabled: Boolean = true,
         val isAlarmPlaying: Boolean = false,
         val isAlarmPreviewPlaying: Boolean = false,
-        val isRecommendEnabled: Boolean = false,
         val alarmHour: Int = 7,
         val alarmMinute: Int = 30,
         val wakeUpTime: LocalTime? = null,
@@ -26,17 +25,11 @@ object AlarmContract {
         val appVolume: Float = 0.3f,
         val isMute: Boolean = false,
 
-
-        val isVibrationEnabled: Boolean = false,
-
         val isSmartAlarmEnabled: Boolean = false,
         val smartAlarmRangeList: List<Int> = listOf(15, 30, 60),
         val selectedSmartAlarmRange: Int = smartAlarmRangeList.first(),
 
-        val isGradualVolumeEnabled: Boolean = false,
 
-        val isAutoTrackingEnabled: Boolean = false,
-        val autoTrackingTime: LocalTime? = null,
         val isReminderEnabled: Boolean = true,
 
         val reminderHour: Int = 23,
@@ -55,10 +48,8 @@ object AlarmContract {
         data class SelectAlarmSound(val sound: Alarm.Sound) : Intent()
         data class ChangeVolume(val volume: Float) : Intent()
 
-        object ToggleVibration : Intent()
         object ToggleSmartAlarm : Intent()
         data class SelectSmartAlarmRange(val range: Int): Intent()
-        object ToggleRecommend : Intent()
         data class ToggleSleepReminder(val enabled: Boolean) : Intent()
     }
     sealed class Effect {

@@ -53,8 +53,7 @@ class SecurityConfig(
                     "/auth/connect/**", "/auth/change/**", "/auth/withdraw",
                     "/user/**").authenticated()
                 it.requestMatchers(HttpMethod.POST, "/auth/social/*").permitAll()
-                it.requestMatchers(HttpMethod.POST, "/auth/email/send", "/auth/refresh").permitAll()
-                it.requestMatchers(HttpMethod.GET, "/auth/email/verify-token").permitAll()
+                it.requestMatchers(HttpMethod.POST, "/auth/refresh").permitAll()
                 // Google Play RTDN(Pub/Sub 푸시). RtdnWebhookController 주석은 permitAll 이라고
                 // 적혀 있었지만 실제 규칙에는 없어서 anyRequest().authenticated() 에 걸렸다.
                 // Pub/Sub 가 붙여 보내는 OIDC 토큰은 JwtAuthenticationFilter 가 검증할 수 있는

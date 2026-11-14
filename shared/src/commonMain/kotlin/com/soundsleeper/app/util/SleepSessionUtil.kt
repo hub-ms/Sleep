@@ -55,7 +55,9 @@ object SleepSessionUtil {
             dailySleepLatencyMinutes = mapOf(actualDate to duration.sleepLatencyMinutes),
             dailyWakeCounts = mapOf(actualDate to wakeCount),
             dailyAvgNoises = mapOf(actualDate to environment.stats.noise.avg),
+            dailyDeepMinutes = mapOf(actualDate to duration.deepMinutes),
             totalWakeCount = wakeCount,
+            playedMusicName = playedMusicName,
         )
     }
 }

@@ -8,6 +8,7 @@ import org.slf4j.LoggerFactory
 import org.springframework.data.redis.core.StringRedisTemplate
 import org.springframework.stereotype.Service
 import java.time.Duration
+import kotlin.math.roundToInt
 
 /**
  * 수면 조언 생성 + 캐싱.
@@ -27,11 +28,16 @@ class SleepAdviceService(
 ) {
     private val log = LoggerFactory.getLogger(SleepAdviceService::class.java)
 
-    fun generate(request: SleepAdviceRequest): SleepAdviceResponse {
+    /**
+     * @param isPremium 유료 구독 유저인지 — true면 Anthropic Claude, false면 OpenAI로 생성한다
+     *   (AiAdviceClient 참고). 캐시 키에도 반영해야 한다: 구독이 중간에 바뀌면 다른 모델이
+     *   쓴 문구가 섞일 수 있어서, 같은 세션·같은 판정이라도 등급이 다르면 별도로 캐시한다.
+     */
+    fun generate(request: SleepAdviceRequest, isPremium: Boolean = false): SleepAdviceResponse {
         require(request.sessionId.isNotBlank()) { "sessionId 는 비어 있을 수 없습니다" }
         require(request.findings.isNotEmpty()) { "findings 는 비어 있을 수 없습니다" }
 
-        val key = cacheKey(request.sessionId, request.findings)
+        val key = cacheKey(request.sessionId, request.findings, request.dayOfWeek, isPremium)
 
         runCatching { redisTemplate.opsForValue().get(key) }
             .onFailure { log.warn("조언 캐시 조회 실패(무시하고 생성으로 진행): {}", it.message) }
@@ -41,7 +47,7 @@ class SleepAdviceService(
                 return SleepAdviceResponse(request.sessionId, cached, source = "CACHE")
             }
 
-        val generated = aiAdviceClient.generate(request.findings)
+        val generated = aiAdviceClient.generate(request.findings, request.dayOfWeek, isPremium)
             ?: throw IllegalStateException("조언 생성에 실패했습니다")
 
         runCatching { redisTemplate.opsForValue().set(key, generated, CACHE_TTL) }
@@ -50,13 +56,25 @@ class SleepAdviceService(
         return SleepAdviceResponse(request.sessionId, generated, source = "LLM")
     }
 
-    private fun cacheKey(sessionId: String, findings: List<SleepFindingDto>): String {
+    private fun cacheKey(
+        sessionId: String,
+        findings: List<SleepFindingDto>,
+        dayOfWeek: String,
+        isPremium: Boolean,
+    ): String {
         // 판정 목록을 문자열로 정규화해 해시한다. 순서가 달라도 같은 내용이면 같은 키가 되도록 정렬한다.
+        //
+        // baselineValue 는 원시값 그대로 넣으면 소수점이 조금만 바뀌어도 캐시가 깨져 적중률이
+        // 급락한다. 5%p/5분 단위로 버킷화해 "최근 평균보다 낮다/비슷하다/높다" 수준의 개인화는
+        // 유지하면서도 캐시가 과도하게 쪼개지지 않게 한다.
         val normalized = findings
-            .map { "${it.code}:${it.severity}:${it.measured}:${it.threshold}" }
+            .map {
+                val bucketedBaseline = it.baselineValue?.let { v -> (v / 5.0).roundToInt() * 5 }
+                "${it.code}:${it.severity}:${it.measured}:${it.threshold}:$bucketedBaseline:${it.baselineSampleCount}"
+            }
             .sorted()
             .joinToString("|")
-        return "$KEY_PREFIX$sessionId:${normalized.hashCode()}"
+        return "$KEY_PREFIX$sessionId:${("$normalized|day=$dayOfWeek|premium=$isPremium").hashCode()}"
     }
 
     private companion object {

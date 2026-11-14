@@ -14,6 +14,7 @@ import com.google.firebase.auth.AuthResult
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.OAuthCredential
 import com.google.firebase.auth.OAuthProvider
+import com.kakao.sdk.auth.AuthApiClient
 import com.kakao.sdk.user.UserApiClient
 import com.russhwolf.settings.ExperimentalSettingsApi
 import com.soundsleeper.app.MainActivity
@@ -35,14 +36,15 @@ actual class SocialAuthManager(
     private val context: Context,
     private val googleOAuthClientId: String,
 ) {
-    actual suspend fun getGoogleToken(): String? = runCatching {
+    actual suspend fun getGoogleToken(silent: Boolean): String? = runCatching {
         val activity = context.findActivity()
             ?: throw IllegalArgumentException("Activity context is required")
         val credentialManager = CredentialManager.create(activity)
 
         val googleIdOption = GetGoogleIdOption.Builder()
             .setServerClientId(googleOAuthClientId)
-            .setFilterByAuthorizedAccounts(false)
+            .setFilterByAuthorizedAccounts(silent)
+            .setAutoSelectEnabled(silent)
             .build()
 
         val request = GetCredentialRequest.Builder()
@@ -52,37 +54,12 @@ actual class SocialAuthManager(
         val result = credentialManager.getCredential(activity, request)
         GoogleIdTokenCredential.createFrom(result.credential.data).idToken
     }.getOrNull()
-
-    actual suspend fun getDeviceEmailHint(): String? = runCatching {
-        val activity = context.findActivity() ?: return@runCatching null
-        val credentialManager = CredentialManager.create(activity)
-
-        // getGoogleToken 과 달리 setFilterByAuthorizedAccounts(true) 다. 이 앱에 이미
-        // 연결해 본 적 있는 계정만 조용히 올라오므로, 처음 쓰는 사람에게는 아무것도
-        // 뜨지 않고 null 이 돌아온다 - 그때는 호출부가 직접 입력 화면으로 폴백한다.
-        val googleIdOption = GetGoogleIdOption.Builder()
-            .setServerClientId(googleOAuthClientId)
-            .setFilterByAuthorizedAccounts(true)
-            .setAutoSelectEnabled(true)
-            .build()
-
-        val request = GetCredentialRequest.Builder()
-            .addCredentialOption(googleIdOption)
-            .build()
-
-        val result = credentialManager.getCredential(activity, request)
-        GoogleIdTokenCredential.createFrom(result.credential.data).id.takeIf { it.contains('@') }
-    }.onFailure {
-        // 계정이 없거나 사용자가 시트를 닫은 경우. 정상 흐름이라 로그만 남긴다.
-        Napier.d("기기 이메일 힌트를 가져오지 못했다: ${it.message}")
-    }.getOrNull()
-
     actual suspend fun getKakaoToken(): String? = suspendCancellableCoroutine { cont ->
         Napier.d("getKakaoToken")
 
         // 1. 이미 기존에 발급 받아 저장된 토큰이 있는지 확인
-        if (com.kakao.sdk.auth.AuthApiClient.instance.hasToken()) {
-            com.kakao.sdk.user.UserApiClient.instance.accessTokenInfo { tokenInfo, error ->
+        if (AuthApiClient.instance.hasToken()) {
+            UserApiClient.instance.accessTokenInfo { tokenInfo, error ->
                 if (error == null && tokenInfo != null) {
                     // 토큰이 유효함 -> 카카오 SDK 저장소에서 토큰 직접 추출 후 즉시 반환
                     val existingToken = com.kakao.sdk.auth.TokenManagerProvider.instance.manager.getToken()?.accessToken
@@ -195,6 +172,15 @@ actual class SocialAuthManager(
             auth.startActivityForSignInWithProvider(activity, provider.build())
                 .addOnSuccessListener { handleResult(it) }
                 .addOnFailureListener { cont.resume(null) }
+        }
+    }
+
+    actual suspend fun logout() = suspendCancellableCoroutine { cont ->
+        UserApiClient.instance.logout { error ->
+            if (error != null) {
+                Napier.e("카카오 로그아웃 실패: ${error.message}")
+            }
+            cont.resume(Unit)
         }
     }
     private fun Context.findActivity(): Activity? {

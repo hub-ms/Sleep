@@ -37,14 +37,14 @@ class TokenRepositoryImpl(
 
     override suspend fun clearAccessToken() {
         cachedAccessToken = null
-        removeValue(ACCESS_TOKEN)
+        settings.remove(ACCESS_TOKEN)
     }
     override suspend fun getRefreshToken(): String? = decryptValue(REFRESH_TOKEN)
 
     override suspend fun saveRefreshToken(token: String) = saveEncrypted(REFRESH_TOKEN, token)
 
     override suspend fun clearRefreshToken() {
-        removeValue(REFRESH_TOKEN)
+        settings.remove(REFRESH_TOKEN)
     }
 
     override fun isLoggedIn(): Flow<Boolean> = settings.getStringOrNullFlow(REFRESH_TOKEN)
@@ -74,10 +74,5 @@ class TokenRepositoryImpl(
             key,
             secureStorage.encrypt(value)
         )
-    }
-    private fun removeValue(
-        key: String
-    ) {
-        settings.remove(key)
     }
 }

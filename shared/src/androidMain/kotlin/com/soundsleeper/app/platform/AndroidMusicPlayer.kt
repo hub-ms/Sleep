@@ -40,6 +40,8 @@ class AndroidMusicPlayer: MusicPlayer, KoinComponent {
         release()
         Log.d("AndroidMusicPlayer", "음악 재생: $fileName (type=$type)")
         player = ExoPlayer.Builder(context).build().apply {
+            // 기상 알람(SoundType.ALARM)은 ALARM 스트림으로 재생해야 한다. 기본값(USAGE_MEDIA)으로
+            // 두면 미디어 볼륨이 0이거나 방해금지 모드일 때 알람 소리가 전혀 나지 않는다.
             setMediaItem(
                 MediaItem.fromUri(
                     "asset:///composeResources/com.soundsleeper.app.resources/files/$fileName.ogg"
@@ -85,7 +87,10 @@ class AndroidMusicPlayer: MusicPlayer, KoinComponent {
                 repeatMode = Player.REPEAT_MODE_ONE
                 volume = musicItem.volume.coerceIn(0f, 1f)
                 prepare()
-                playWhenReady = true
+                // playWhenReady = true 였다. loadMusic 은 "준비만" 하는 함수인데 소리가
+                // 바로 났고, 그래서 앱을 켤 때 마지막 곡을 복원하기만 해도(= 사용자가
+                // 일시정지 상태로 종료했어도) 음악이 저절로 울렸다. 재생은 play() 가 한다.
+                playWhenReady = false
             }
         }
         return musicItem.toSleepMusicDomain()

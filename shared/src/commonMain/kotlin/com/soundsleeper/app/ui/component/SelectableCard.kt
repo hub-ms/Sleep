@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -18,7 +19,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.resources.Res
@@ -27,6 +27,7 @@ import com.soundsleeper.app.ui.theme.IconSize
 import com.soundsleeper.app.ui.theme.SleepTheme.primary
 import com.soundsleeper.app.ui.theme.bodyText
 import org.jetbrains.compose.resources.painterResource
+import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 
 /**
  * 하나를 고르는 카드. 설문 선택지와 언어 설정에서 쓴다.
@@ -53,30 +54,31 @@ fun SelectableCard(
             .selectable(selected = isSelected, onClick = onClick, role = Role.RadioButton),
         shape = RoundedCornerShape(16.dp),
         // 선택 여부와 무관하게 고정한다.
-        color = Color.White.copy(alpha = 0.06f),
+        color = onBackground.copy(alpha = 0.06f),
         border = BorderStroke(
             width = 2.dp,
-            color = if (isSelected) primary else Color.White.copy(alpha = 0.18f)
+            color = if (isSelected) primary else onBackground.copy(alpha = 0.18f)
         )
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp),
+                .padding(8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
                 text = text,
                 style = MaterialTheme.typography.bodyText,
-                color = Color.White
+                color = onBackground,
+                maxLines = 2,
+                modifier = Modifier.weight(1f)
             )
             Box(
                 modifier = Modifier
-                    .weight(1f)
-                    // 아이콘이 없을 때도 같은 높이를 차지하게 한다.
-                    .height(IconSize.Default),
-                contentAlignment = Alignment.CenterEnd
+                    .height(IconSize.Default)
+                    .width(IconSize.Default),
+                contentAlignment = Alignment.Center
             ) {
                 Icon(
                     painter = painterResource(Res.drawable.ic_check),

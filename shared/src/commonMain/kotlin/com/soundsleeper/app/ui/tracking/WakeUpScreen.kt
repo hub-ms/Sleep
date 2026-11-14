@@ -26,6 +26,7 @@ import com.soundsleeper.app.util.DateTimeUtil.to24TimeString
 import kotlin.time.Clock
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
+import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 // 밤 -> 아침으로 넘어가는 기상 화면의 그라데이션.
 // 배경 팔레트가 #030418 로 더 어두워지면서 기존 시작색(#1A237E)이 너무 밝아
 // 화면 위쪽이 들떠 보였다. 시작을 낮추고 끝을 수면 단계 deep 색과 맞춘다.
@@ -72,7 +73,13 @@ fun WakeUpContent(
                         WakeMorning // 아침 햇살 느낌
                     )
                 )
-            ),
+            )
+            // 🎨 UI/UX 개편: "1.2초 길게 누르기 → 화면 전체 탭 한 번으로 해제" — 오작동 방지
+            // 가드를 잃는 트레이드오프지만 사용자가 이미 수용했다. 화면 전체(이 Box)가 탭을
+            // 받으므로, 안쪽 원형 버튼은 이제 순수 장식(탭 위치 안내)으로만 남는다.
+            .pointerInput(Unit) {
+                detectTapGestures(onTap = { onStopAlarm() })
+            },
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -85,108 +92,63 @@ fun WakeUpContent(
                     text = currentTime.to24TimeString(),
                     fontSize = 72.sp,
                     fontWeight = FontWeight.Light,
-                    color = Color.White
+                    color = onBackground
                 )
                 Spacer(modifier = Modifier.height(16.dp))
                 Text(
                     text = stringResource(Res.string.wakeup_title),
                     style = MaterialTheme.typography.headlineMedium,
-                    color = Color.White,
+                    color = onBackground,
                     fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = stringResource(Res.string.wakeup_description),
                     style = MaterialTheme.typography.bodyLarge,
-                    color = Color.White.copy(alpha = 0.8f)
+                    color = onBackground.copy(alpha = 0.8f)
                 )
             }
 
-            // 알람 정지 버튼 — 누르고 있으면 화면을 채울 때까지 커진다.
-            // 한 번의 탭으로 알람이 꺼지면 잠결에 스치기만 해도 꺼지므로, 끝까지 누르고 있어야
-            // 완료되도록 했다. 측정 종료의 "위로 밀어서" 제스처와 같은 의도다.
-            HoldToWakeButton(
+            // 알람 정지 버튼 — 실제 탭 감지는 화면 전체(바깥 Box)가 담당하므로, 여기서는
+            // "여기를 누르면 꺼진다"는 걸 알려주는 장식(펄스+원)만 그린다.
+            WakeTapHintButton(
                 pulseScale = pulseScale,
                 pulseAlpha = pulseAlpha,
-                onComplete = onStopAlarm
             )
         }
     }
 }
 
 
-/** 버튼이 화면을 완전히 덮는 데 필요한 배율. 대각선 길이를 기준으로 잡아야 모서리까지 찬다. */
-private const val WAKE_BUTTON_FILL_SCALE = 12f
-
-/** 끝까지 누르고 있어야 하는 시간. 너무 짧으면 실수로, 너무 길면 짜증스럽다. */
-private const val WAKE_HOLD_MILLIS = 1200
-
 /**
- * 누르고 있는 동안 커지다가 화면을 가득 채우면 [onComplete] 을 호출한다.
+ * 알람 정지가 화면 전체 탭으로 처리된다는 걸 보여주는 장식용 원형 버튼.
  *
- * 손을 떼면 원래 크기로 되돌아간다. 완료는 한 번만 발생하도록 플래그로 막는다 —
- * 애니메이션이 끝나는 프레임과 손을 떼는 프레임이 겹치면 두 번 호출될 수 있다.
+ * 탭 감지는 바깥 [WakeUpContent]의 Box가 전담하므로, 이 컴포저블 자체는 클릭 핸들러를
+ * 갖지 않는다(갖더라도 바깥 Box가 먼저/같이 탭을 받아 중복 호출 위험이 생긴다).
  */
 @Composable
-private fun HoldToWakeButton(
+private fun WakeTapHintButton(
     pulseScale: Float,
     pulseAlpha: Float,
-    onComplete: () -> Unit,
 ) {
-    val progress = remember { Animatable(0f) }
-    var isPressed by remember { mutableStateOf(false) }
-    var hasCompleted by remember { mutableStateOf(false) }
-
-    LaunchedEffect(isPressed) {
-        if (isPressed) {
-            // 남은 구간만큼만 시간을 잡아야, 떼었다 다시 눌러도 속도가 일정하다.
-            val remaining = ((1f - progress.value) * WAKE_HOLD_MILLIS).toInt().coerceAtLeast(1)
-            progress.animateTo(1f, tween(remaining, easing = LinearEasing))
-            if (!hasCompleted) {
-                hasCompleted = true
-                onComplete()
-            }
-        } else if (!hasCompleted) {
-            progress.animateTo(0f, tween(250, easing = LinearEasing))
-        }
-    }
-
-    val scale = 1f + progress.value * (WAKE_BUTTON_FILL_SCALE - 1f)
-
     Box(contentAlignment = Alignment.Center) {
-        // 배경 펄스는 누르기 전에만 돈다. 커지는 동안에도 같이 뛰면 산만하다.
-        if (progress.value == 0f) {
-            Box(
-                modifier = Modifier
-                    .size(160.dp)
-                    .scale(pulseScale)
-                    .alpha(pulseAlpha)
-                    .background(Color.White.copy(alpha = 0.3f), CircleShape)
-            )
-        }
-        Surface(
+        Box(
             modifier = Modifier
-                .size(140.dp)
-                .scale(scale)
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onPress = {
-                            isPressed = true
-                            tryAwaitRelease()
-                            isPressed = false
-                        }
-                    )
-                },
+                .size(160.dp)
+                .scale(pulseScale)
+                .alpha(pulseAlpha)
+                .background(onBackground.copy(alpha = 0.3f), CircleShape)
+        )
+        Surface(
+            modifier = Modifier.size(140.dp),
             shape = CircleShape,
-            color = Color.White,
+            color = onBackground,
             tonalElevation = 8.dp
         ) {}
-        // 글자는 버튼과 같이 커지면 금세 화면을 넘어가므로 원래 크기로 따로 올린다.
         Text(
             text = stringResource(Res.string.wakeup_cta),
             color = WakeDawn,
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.alpha(1f - progress.value)
         )
     }
 }

@@ -3,7 +3,6 @@ package com.soundsleeper.app.dto_new.mapper
 import com.soundsleeper.app.entity_new.AuthInfoEntity
 import com.soundsleeper.app.data.remote.dto.response.AuthInfoResponse
 import com.soundsleeper.app.data.remote.dto.response.UserResponse
-import com.soundsleeper.app.enum_.AuthProvider
 
 // Entity -> Response DTO 변환
 fun AuthInfoEntity.toResponse(
@@ -22,7 +21,7 @@ fun AuthInfoEntity.toResponse(
         refreshToken = refreshToken,
         user = userResponse,
         authId = this.authId,
-        provider = currentProvider ?: AuthProvider.EMAIL,
+        provider = currentProvider,
         isNewUser = isNewUser
     )
 }

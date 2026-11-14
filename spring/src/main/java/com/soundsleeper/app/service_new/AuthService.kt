@@ -8,7 +8,6 @@ import com.soundsleeper.app.repository_new.AuthInfoJpaRepository
 import com.soundsleeper.app.entity_new.AuthInfoEntity
 import com.soundsleeper.app.exception.LastAuthMethodException
 import com.soundsleeper.app.exception.WithdrawnAccountException
-import com.soundsleeper.app.data.remote.dto.request.EmailVerifyRequest
 import com.soundsleeper.app.data.remote.dto.response.AuthInfoResponse
 import com.soundsleeper.app.domain.model.User
 import com.soundsleeper.app.enum_.AuthProvider
@@ -23,7 +22,6 @@ import java.util.concurrent.TimeUnit
 @Service
 class AuthService(
     private val redisTemplate: RedisTemplate<String, String>,
-    private val emailAuthManager: EmailAuthManager,
     private val userJpaRepository: UserJpaRepository,
     private val authInfoJpaRepository: AuthInfoJpaRepository,
     private val jwtTokenProvider: JwtTokenProvider,
@@ -41,10 +39,14 @@ class AuthService(
     private fun ensureNotWithdrawn(user: UserEntity, restore: Boolean) {
         if (!user.isDeleted) return
 
-        val restorableUntil = user.deleteAfter?.takeIf { it.isAfter(LocalDateTime.now()) }
-            ?: throw WithdrawnAccountException(restorableUntil = null)
+        val now = LocalDateTime.now()
+        val deleteAfter = user.deleteAfter
 
-        if (!restore) throw WithdrawnAccountException(restorableUntil = restorableUntil)
+        if (deleteAfter != null && now.isBefore(deleteAfter)) {
+            throw WithdrawnAccountException(restorableUntil = deleteAfter, isRestorable = false)
+        }
+
+        if (!restore) throw WithdrawnAccountException(restorableUntil = deleteAfter, isRestorable = true)
 
         // 소셜 연결(AuthInfoEntity)과 수면 기록은 탈퇴해도 지우지 않으므로 되돌리기만 하면 된다.
         user.isDeleted = false
@@ -75,10 +77,6 @@ class AuthService(
             ensureNotWithdrawn(user, restore)
 
             user.connectedProviders.add(provider)
-            if (user.primaryProvider == null) user.primaryProvider = provider
-            
-            // 💡 프로필 이미지 URL 강제 최신화
-            socialInfo.profileImageUrl?.let { user.profileImageUrl = it }
             user.lastLoginAt = LocalDateTime.now()
             val updatedUser = userJpaRepository.save(user)
 
@@ -117,15 +115,13 @@ class AuthService(
             userJpaRepository.save(
                 UserEntity(
                     email = email,
+                    emailVerified = email != null,
                     nickname = nickname,
-                    profileImageUrl = socialInfo.profileImageUrl
                 )
             )
         }
-        socialInfo.profileImageUrl?.let { user.profileImageUrl = it }
 
         user.connectedProviders.add(provider)
-        if (user.primaryProvider == null) user.primaryProvider = provider
         user.lastLoginAt = LocalDateTime.now()
         val finalUser = userJpaRepository.save(user)
 
@@ -228,89 +224,6 @@ class AuthService(
         return true
     }
 
-    fun sendAuthCode(email: String) {
-        log.debug("authcode requested: $email")
-        emailAuthManager.sendAuthCode(email)
-    }
-
-    @Transactional
-    fun verifyAuthCode(request: EmailVerifyRequest): AuthInfoResponse {
-        if (!emailAuthManager.verifyAuthCode(request)) {
-            throw IllegalArgumentException("인증코드가 유효하지 않습니다.")
-        }
-
-        val existingUser = userJpaRepository.findByEmail(request.email)
-            // 소셜과 같은 이유로 여기서도 막는다. 한 문만 잠그면 다른 문으로 들어온다.
-            ?.also { ensureNotWithdrawn(it, restore = false) }
-        val isNewUser = existingUser == null
-        val user = existingUser ?: run {
-            // [해결] JPA 엔티티 구조와 규격 불일치로 터지는 authInfo 파라미터 제외
-            val newUser = UserEntity(
-                email = request.email,
-                nickname = request.email.split("@")[0]
-            )
-            userJpaRepository.save(newUser)
-        }
-        // 코드 로그인도 이메일을 "로그인 수단"으로 확정해야 한다. 예전에는 email_verified 를
-        // 올리지 않아서, 이메일로 로그인한 사용자의 이메일이 수단으로 세어지지 않았다.
-        // 그 결과 소셜을 해제하려 할 때 남은 수단이 0개로 계산돼 409 로 막혔다.
-        // (loginWithEmailToken 은 이미 같은 처리를 한다.)
-        user.email_verified = true
-        user.connectedProviders.add(AuthProvider.EMAIL)
-        if (user.primaryProvider == null) user.primaryProvider = AuthProvider.EMAIL
-        user.lastLoginAt = LocalDateTime.now()
-        userJpaRepository.save(user)
-
-        val accessToken = jwtTokenProvider.getAccessToken(user.userId)
-        val refreshToken = jwtTokenProvider.getRefreshToken(user.userId)
-
-        val emailAuthInfo = User.AuthInfo.Member(
-            memberEmail = user.email,
-            authId = user.email ?: "unknown",
-            provider = AuthProvider.EMAIL
-        )
-
-        return AuthInfoResponse(
-            accessToken = accessToken,
-            refreshToken = refreshToken,
-            user = user.toResponse(),
-            authId = emailAuthInfo.authId,
-            provider = AuthProvider.EMAIL,
-            isNewUser = isNewUser
-        )
-    }
-
-    /**
-     * 이메일을 계정에 연결한다.
-     *
-     * 예전에는 Redis 의 "EMAIL_TOKEN:" 값을 읽었는데 그 키를 **쓰는 코드가 없었다**.
-     * 읽기/삭제만 네 군데 있고 생산자가 없어서 이 함수는 항상 "유효하지 않은 토큰"으로
-     * 끝났다. 실제로 동작하는 인증코드 경로(sendAuthCode 가 AUTH_CODE: 에 기록)로 바꾼다.
-     */
-    @Transactional
-    fun connectEmail(userId: Long, request: EmailVerifyRequest) {
-        if (!emailAuthManager.verifyAuthCode(request)) {
-            throw IllegalArgumentException("인증코드가 유효하지 않습니다.")
-        }
-        val email = request.email.trim().lowercase()
-
-        val user = userJpaRepository.findById(userId)
-            .orElseThrow { IllegalArgumentException("유저 없음") }
-
-        // 탈퇴한 계정이 쥐고 있는 이메일까지 "사용 중"으로 세면, 유예 기간 7일 동안
-        // 아무도 그 주소를 쓸 수 없다.
-        val ownerOfEmail = userJpaRepository.findByEmail(email)
-        if (ownerOfEmail != null && !ownerOfEmail.isDeleted && ownerOfEmail.userId != userId) {
-            throw IllegalStateException("이미 사용 중인 이메일입니다.")
-        }
-
-        user.updateEmail(email)
-        user.email_verified = true
-        user.connectedProviders.add(AuthProvider.EMAIL)   // ← 누락되어 UI가 갱신 안 되던 부분
-        if (user.primaryProvider == null) user.primaryProvider = AuthProvider.EMAIL
-        userJpaRepository.save(user)
-    }
-
     fun refreshToken(refreshToken: String): AuthInfoResponse {
         val isBlacklisted = redisTemplate.hasKey("BLACKLIST:$refreshToken")
         if (isBlacklisted) {
@@ -327,11 +240,10 @@ class AuthService(
         val accessToken = jwtTokenProvider.getAccessToken(user.userId)
         val newRefreshToken = jwtTokenProvider.getRefreshToken(user.userId)
 
-        val currentPrimaryProvider = user.primaryProvider ?: AuthProvider.EMAIL
         val userAuthInfo = User.AuthInfo.Member(
             memberEmail = user.email,
             authId = user.email ?: user.userId.toString(),
-            provider = currentPrimaryProvider
+            provider = user.connectedProviders.firstOrNull() ?: AuthProvider.GOOGLE
         )
 
         return AuthInfoResponse(
@@ -339,7 +251,7 @@ class AuthService(
             refreshToken = newRefreshToken,
             user = user.toResponse(),
             authId = userAuthInfo.authId,
-            provider = currentPrimaryProvider
+            provider = user.connectedProviders.firstOrNull() ?: AuthProvider.GOOGLE
         )
     }
 
@@ -381,7 +293,6 @@ class AuthService(
         val user = userJpaRepository.findById(userId)
             .orElseThrow { IllegalArgumentException("User not found") }
         require(provider in user.connectedProviders) { "연결되지 않은 로그인 수단입니다: $provider" }
-        user.primaryProvider = provider
         userJpaRepository.save(user)
     }
 
@@ -396,15 +307,13 @@ class AuthService(
      * 인증 여부만으로 판단한다.
      */
     fun connectedAuthMethods(user: UserEntity): Set<AuthProvider> =
-        authInfoJpaRepository.findAllByUser_UserId(user.userId).mapNotNull { it.provider }.toSet() +
-            (if (user.email_verified && user.email != null) setOf(AuthProvider.EMAIL) else emptySet())
+        authInfoJpaRepository.findAllByUser_UserId(user.userId).map { it.provider }.toSet() +
+            (if (user.email != null) setOf(AuthProvider.GOOGLE) else emptySet())
     private fun authMethodCount(user: UserEntity): Long =
         connectedAuthMethods(user).size.toLong()
 
     @Transactional
     fun disconnectSocial(userId: Long, provider: AuthProvider) {
-        require(provider != AuthProvider.EMAIL) { "이메일은 /auth/email/disconnect 를 사용하세요." }
-
         val user = userJpaRepository.findByIdForUpdate(userId)   // 동시 해제 직렬화
             ?: throw IllegalArgumentException("User not found")
 
@@ -421,9 +330,6 @@ class AuthService(
         authInfoJpaRepository.delete(target)     // 실제 레코드 삭제 (재로그인 시 부활 방지)
 
         user.connectedProviders.remove(provider)
-        if (user.primaryProvider == provider) {
-            user.primaryProvider = user.connectedProviders.firstOrNull()
-        }
         userJpaRepository.save(user)
     }
 
@@ -433,50 +339,13 @@ class AuthService(
         val user = userJpaRepository.findByIdForUpdate(userId)   // 동시 해제 직렬화
             ?: throw IllegalArgumentException("User not found")
 
-        if (!user.email_verified || user.email == null) {
+        if (user.email == null) {
             throw IllegalArgumentException("연결된 이메일이 없습니다.")
         }
 
         if (authMethodCount(user) - 1 < 1) throw LastAuthMethodException()
 
         user.email = null
-        user.email_verified = false
-        user.connectedProviders.remove(AuthProvider.EMAIL)
-        if (user.primaryProvider == AuthProvider.EMAIL) {
-            user.primaryProvider = user.connectedProviders.firstOrNull()
-        }
         userJpaRepository.save(user)
-    }
-
-    /** 신규: GET /auth/email/verify-token */
-    @Transactional
-    fun loginWithEmailToken(emailToken: String): AuthInfoResponse {
-        val email = redisTemplate.opsForValue().get("EMAIL_TOKEN:$emailToken")
-            ?: throw IllegalArgumentException("유효하지 않거나 만료된 이메일 토큰입니다.")
-
-        val existingUser = userJpaRepository.findByEmail(email)
-            ?.also { ensureNotWithdrawn(it, restore = false) }
-        val isNewUser = existingUser == null
-        val user = existingUser
-            ?: userJpaRepository.save(
-                UserEntity(email = email, nickname = email.substringBefore("@"))
-            )
-
-        user.connectedProviders.add(AuthProvider.EMAIL)
-        if (user.primaryProvider == null) user.primaryProvider = AuthProvider.EMAIL
-        user.email_verified = true
-        user.lastLoginAt = LocalDateTime.now()
-        userJpaRepository.save(user)
-
-        redisTemplate.delete("EMAIL_TOKEN:$emailToken")   // 1회용
-
-        return AuthInfoResponse(
-            accessToken = jwtTokenProvider.getAccessToken(user.userId),
-            refreshToken = jwtTokenProvider.getRefreshToken(user.userId),
-            user = user.toResponse(),
-            authId = user.email ?: user.userId.toString(),
-            provider = AuthProvider.EMAIL,
-            isNewUser = isNewUser,
-        )
     }
 }

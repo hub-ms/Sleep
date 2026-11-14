@@ -5,7 +5,6 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 
-abstract class AppScopedScreenModel : ScreenModel {
-    protected val modelScope: CoroutineScope =
-        CoroutineScope(SupervisorJob() + Dispatchers.Main)
+abstract class AppScopedScreenModel(scope: CoroutineScope? = null) : ScreenModel {
+    protected val modelScope: CoroutineScope = scope ?: CoroutineScope(SupervisorJob() + Dispatchers.Main)
 }

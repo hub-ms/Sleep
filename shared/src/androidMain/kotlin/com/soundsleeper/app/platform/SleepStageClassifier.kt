@@ -8,31 +8,70 @@ import java.io.FileInputStream
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.nio.channels.FileChannel
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 
 actual class SleepStageClassifier {
     actual companion object {
-        actual const val CONTEXT_LEN = 60
+        /**
+         * `ml/script/train.py` 의 CONTEXT_LEN 과 같아야 한다.
+         *
+         * 🐛 이 값이 60 으로 박혀 있었는데 학습은 20 이었다. 모델 입력 shape 이
+         * (1, 20, 1500, 4) 인데 앱이 60 epoch 분량을 채워 보내면 버퍼 크기가 3배가 되어
+         * 추론이 실패한다. 학습 쪽 값으로 맞춘다.
+         */
+        actual const val CONTEXT_LEN = 20
 
-        // BIDSleep + Sleep-Accel 72명 / 290,391,000 샘플을 한 모집단으로 보고 계산한 7채널 통계.
-        // 생성: `python ml/script/main.py preprocess stats --domain accel`
-        //   → ml/data/accel_domain/norm_stats.npy 저장 + 이 두 줄과 비교해 불일치 시 교체용
-        //     리터럴을 출력한다(preprocess.check_kotlin_parity).
-        // 학습(train.py)과 앱이 **같은 .npy 를 기준**으로 정규화해야 하므로, 데이터셋이나
-        // 채널 정의를 바꾸면 위 명령을 다시 돌려 이 두 줄을 반드시 갱신할 것.
-        actual val ACCEL_CHANNEL_MEAN = floatArrayOf(-0.114305f, -0.005195f, -0.350742f, 0.052073f, 0.001010f, -0.000014f, 0.443838f)
-        actual val ACCEL_CHANNEL_STD = floatArrayOf(0.408730f, 0.548044f, 0.632116f, 0.214463f, 0.002856f, 0.000979f, 0.266809f)
+        // ── 정규화 상수 ────────────────────────────────────────────────────────
+        // 생성: `python ml/script/preprocess.py stats --domain accel`
+        //   → ml/data/accel_domain/norm_stats.npy 저장 + 불일치 시 교체용 리터럴 출력
+        //     (preprocess.check_kotlin_parity 가 이 파일을 직접 읽어 비교한다).
+        // 학습과 앱이 **같은 .npy 를 기준**으로 정규화해야 하므로, 데이터셋이나 채널 정의를
+        // 바꾸면 위 명령을 다시 돌려 아래 네 줄을 반드시 갱신할 것.
+        // 2026-11-12 갱신: 20261112_052210_hr15_fold2of5 체크포인트 변환 시 출력된 값으로
+        // 교체(ml/script/convert.py). 이전 값은 2026-11-02 deploy_fold0of1 체크포인트
+        // 것이었는데, 그 체크포인트는 scalar_input이 15열(구 아키텍처)이라 지금
+        // AccelChannels.NUM_SCALARS=19와 어긋나 있었다 — 기기에서 모델 초기화가
+        // 실패(또는 mock 폴백)했을 수 있는 상태였다. 이번 교체로 그 불일치도 같이 고쳐진다.
+        actual val RAW_CHANNEL_MEAN = floatArrayOf(0.016399f, -0.010002f, 0.594414f, 0.038298f)
+        actual val RAW_CHANNEL_STD = floatArrayOf(0.408657f, 0.400558f, 0.562528f, 0.179897f)
+        // 마지막 7개는 심박 파생 6열 + 호흡 주기성 1열이다
+        // (hr_dbpm / hr_var5 / hr_rel / hr_var15 / hr_rmssd / hr_available / breath_regularity).
+        //  · 값 5개의 평균/표준편차는 **심박이 있는 에포크만으로** 냈다. 결측을 0 으로
+        //    채운 채 전체 평균을 내면 심박 없는 데이타가 섞여 평균이 0 쪽으로 끌린다.
+        //    실측 기준: 193,594 에포크 중 심박 있는 187,196개(96.7%)로만 계산.
+        //  · hr_available 은 정규화하지 않는다 → mean 0 / std 1. 0 과 1 이 그대로 들어가야
+        //    "심박 없음"이 모델에 신호로 보인다.
+        //  · hr_rel 은 비율이라 평균이 1 근처(1.0067)이고 표준편차가 작다(0.1092).
+        //  · breath_regularity 는 학습 시 0 상태로 학습되므로 mean 0 / std 1 로 둔다.
+        //    앱에서 초음파 호흡 측정이 활성화되면 이 값이 채워진다.
+        // ⚠️ 주석은 리터럴 **밖**에 둔다. preprocess.check_kotlin_parity 가 이 선언을
+        //    정규식으로 읽어 대조하므로 괄호가 든 주석이 안에 있으면 파싱이 끊긴다.
+        actual val SCALAR_MEAN = floatArrayOf(
+            0.000713f, 0.000010f, 0.000873f, 0.000009f, 0.692425f, 0.474841f,
+            0.047746f, 0.009725f, -0.124608f, -0.096350f, -0.391376f, 0.037665f,
+            2.170274f, 1.952551f, 1.011444f, 2.764014f, 3.162344f, 0.000000f,
+            0.000000f,
+        )
+        actual val SCALAR_STD = floatArrayOf(
+            0.002215f, 0.000658f, 0.002766f, 0.000503f, 0.003325f, 0.283326f,
+            0.712852f, 0.699619f, 0.344690f, 0.461071f, 0.688003f, 0.151571f,
+            3.778896f, 2.436272f, 0.104332f, 2.672614f, 3.045215f, 1.000000f,
+            1.000000f,
+        )
 
-        // 신규(Phase 8) — 오디오(멜스펙토그램) 입력 정규화 상수. PSG-Audio를 데이터셋에서
-        // 제외해 오디오를 지도학습하는 스테이지 자체가 없으므로 아직 비어 있습니다.
-        // ml/script의 audio_denoise_aux(APSAA/AI-Hub) 전처리가 끝나고
-        // preprocess.compute_audio_domain_stats()가 통계를 계산하면(라벨 불필요), ACCEL_CHANNEL_MEAN/STD와
-        // 같은 방식(사람이 값을 복사해 넣는 방식)으로 채워야 합니다. 비어 있는 동안은 아래
-        // isAudioCapable()이 false를 반환해 오디오 입력 경로 자체가 쓰이지 않습니다.
-        actual val AUDIO_MEL_MEAN = floatArrayOf()
-        actual val AUDIO_MEL_STD = floatArrayOf()
+        /**
+         * 모델 파일 경로. Compose Multiplatform 의 `composeResources/files/` 는 Android 빌드에서
+         * **assets 아래 이 경로로 패키징**된다(AndroidMusicPlayer 가 .ogg 를 같은 방식으로 읽는다).
+         * 그래서 `Res.readBytes`(suspend + ByteArray 복사) 대신 AssetManager 로 **메모리 매핑**해
+         * TFLite 에 바로 넘길 수 있다 — 복사가 없고 initialize() 를 suspend 로 만들 필요도 없다.
+         */
+        private const val MODEL_ASSET_PATH =
+            "composeResources/com.soundsleeper.app.resources/files/sleep_model.tflite"
 
         // ── mock 모드 상수 (실제 모델이 없을 때만 쓰임, mockModeEnabled 참고) ──────────────
-        // SleepAnalyzer.indexToStage 의 매핑과 같아야 한다: 0=AWAKE, 1=N1(→LIGHT), 2=N3(→DEEP), 3=REM.
+        // SleepAnalyzer.indexToStage 의 매핑과 같아야 한다: 0=AWAKE, 1=LIGHT, 2=DEEP, 3=REM.
         private const val CLASS_AWAKE = 0
         private const val CLASS_LIGHT = 1
         private const val CLASS_DEEP = 2
@@ -46,124 +85,86 @@ actual class SleepStageClassifier {
 
         /** 가상 입면 잠복기(분). MOCK_TIME_SCALE=18에서 실제 약 33초에 해당한다. */
         private const val MOCK_SLEEP_LATENCY_MIN = 10.0
+
+        private const val TAG = "SleepStageClassifier"
     }
 
     private var interpreter: Interpreter? = null
     private var isInitialized = false
 
     /**
-     * 실제 TFLite 모델 없이 가짜 수면단계를 돌려주는 모드([isMockMode]로 조회). [initialize]에 allowMock=true로
-     * 들어왔고 assets의 sleep_model.tflite 로드가 실패했을 때만 켜진다.
+     * 실제 TFLite 모델 없이 가짜 수면단계를 돌려주는 모드([isMockMode]로 조회).
+     * [initialize]에 allowMock=true로 들어왔고 모델 로드가 실패했을 때만 켜진다.
      *
-     * ⚠️ 왜 필요한가: 모델이 없으면 isReady()가 false가 되고, 그러면
-     * SleepSessionRepositoryImpl.initializeModel()이 실패를 반환해
-     * AndroidTrackingManager.performStart()가 `if (!initializeModel()) return@launch`에서
-     * 측정을 아예 시작하지 않는다. 즉 모델 파일 하나가 없다는 이유로 측정→종료→리포트
-     * 흐름 전체를 손으로 확인할 수 없다. MESA/AI-Hub 데이터셋 승인을 기다리는 동안
-     * 센서 수집·특징 계산(SleepFeatureBuilder)·타임라인 병합·DB 저장·화면 이동까지
-     * **추론을 제외한 전부**를 실제 코드로 돌리기 위한 임시 경로다.
-     *
-     * assets에 실제 sleep_model.tflite를 넣으면 initialize()가 성공해 이 플래그는 false로
-     * 남고 mock 경로는 자동으로 죽는다 — 코드를 되돌릴 필요가 없다. 또한 릴리즈 빌드는
-     * allowMock=false(AndroidModule이 AppConfig.isDebug를 넘긴다)라 가짜 리포트가
-     * 사용자에게 나가지 않는다.
+     * ⚠️ 릴리즈 빌드는 allowMock=false(AndroidModule이 AppConfig.isDebug를 넘긴다)라
+     * 가짜 리포트가 사용자에게 나가지 않는다.
      */
     private var mockModeEnabled = false
 
     /** [mockModeEnabled] 조회용. AndroidTrackingManager가 최소 측정시간 임계값을 낮출 때 참조한다. */
     fun isMockMode() = mockModeEnabled
 
-    /** 로드된 모델이 입력을 1개보다 많이 받는지(미래의 audio+accel fusion 모델인지). [initialize]에서 설정된다. */
-    private var inputTensorCount = 1
+    /** raw_input / scalar_input 의 텐서 인덱스. [initialize] 에서 shape 을 보고 정한다. */
+    private var rawInputIndex = 0
+    private var scalarInputIndex = 1
+    private var breathInputIndex = 2
 
-    /** 오디오 입력 경로를 실제로 쓸 수 있는 상태인지 — 모델이 다중 입력이고, 정규화 상수도 채워져 있어야 한다. */
-    private fun isAudioCapable(): Boolean = inputTensorCount > 1 && AUDIO_MEL_MEAN.isNotEmpty() && AUDIO_MEL_STD.isNotEmpty()
+    // ========================================================================
+    // 추론
+    // ========================================================================
 
     /**
-     * TFLite 모델로 추론을 실행한다. 모델이 입력을 1개만 받으면(지금 실제로 배포된 모든 모델)
-     * accel 단독 경로([buildAccelInputBuffer])를 그대로 쓴다. 모델이 여러 입력을 받으면(미래의
-     * audio+accel fusion 모델) 각 입력 텐서의 shape을 보고 accel/audio/기타(time_bucket 등)
-     * 무엇인지 런타임에 판별해 채운다 — 입력 순서를 하드코딩하지 않아 TFLite 변환이 실제로
-     * 어떤 순서를 쓰는지와 무관하게 동작한다. 추론 뒤에는 가장 최근(마지막) epoch의 클래스
-     * 확률만 뽑아 argmax로 최종 클래스 인덱스를 구한다.
+     * 최근 CONTEXT_LEN개 epoch로 추론해 가장 최근 epoch의 클래스 인덱스를 돌려준다.
+     * 확률 분포를 먼저 구한 뒤 argmax 를 취한다 — 분포가 필요한 호출부는
+     * [classifyProbabilities] 를 직접 쓴다.
      */
     actual fun classifySleepStage(
-        accelData: List<List<FloatArray>>,
-        audioMelData: List<List<FloatArray>>?,
-        timeBucketId: Int,
+        rawData: List<List<FloatArray>>,
+        scalarData: List<FloatArray>,
     ): Int {
-        val probs = classifyProbabilities(accelData, audioMelData, timeBucketId)
-        var maxProb = -1.0f
-        var bestClassIndex = 0
-        for (j in probs.indices) {
-            if (probs[j] > maxProb) {
-                maxProb = probs[j]
-                bestClassIndex = j
-            }
-        }
-        return bestClassIndex
+        val probs = classifyProbabilities(rawData, scalarData)
+        var best = 0
+        for (j in probs.indices) if (probs[j] > probs[best]) best = j
+        return best
     }
 
+    /**
+     * 2-입력 모델로 추론해 **가장 최근 epoch 의 클래스 확률 분포**를 돌려준다.
+     *
+     * 🐛 예전 구현은 입력을 shape 크기로만 분기하면서, 매칭되지 않은 입력에 **4바이트 int
+     * (timeBucketId)** 를 넣었다. 지금 모델의 두 번째 입력은 `scalar_input (1,20,19)` float
+     * = 1520바이트라 그 경로로 가면 추론이 그대로 실패한다. 이제 [initialize] 가 shape 을 보고
+     * 두 입력의 **인덱스를 확정**해 두므로 여기서는 추측할 일이 없다.
+     */
     actual fun classifyProbabilities(
-        accelData: List<List<FloatArray>>,
-        audioMelData: List<List<FloatArray>>?,
-        timeBucketId: Int,
+        rawData: List<List<FloatArray>>,
+        scalarData: List<FloatArray>,
     ): FloatArray {
-        if (mockModeEnabled) return oneHot(mockStage(accelData))
-        if (!isInitialized || interpreter == null) throw IllegalStateException("모델이 초기화되지 않았습니다.")
-        val interp = interpreter!!
+        if (mockModeEnabled) return oneHot(mockStage(rawData))
+        val interp = interpreter
+            ?: throw IllegalStateException("모델이 초기화되지 않았습니다.")
 
-        // Output Shape: (1, CONTEXT_LEN, NUM_CLASSES)
+        // 출력: (1, CONTEXT_LEN, NUM_CLASSES) softmax 확률
         val outputBuffer = ByteBuffer
-            .allocateDirect(1 * CONTEXT_LEN * AccelChannels.NUM_CLASSES * Float.SIZE_BYTES)
+            .allocateDirect(CONTEXT_LEN * AccelChannels.NUM_CLASSES * Float.SIZE_BYTES)
             .apply { order(ByteOrder.nativeOrder()) }
 
-        // 🐛 분기 조건 수정: 예전에는 `audioMelData != null && isAudioCapable()` 이었다.
-        // 그런데 배포 모델(accel_infer_model)은 오디오가 없어도 [accel_input, time_bucket_id]
-        // **2-입력**이고(ml/script/model.py), isAudioCapable()은 AUDIO_MEL_MEAN 이 비어 있는 한
-        // 항상 false 라서, 2-입력 모델이 단일입력 `interp.run` 으로 떨어져 추론이 실패했다.
-        // 입력이 2개 이상이면 무조건 shape 기반 라우팅을 쓴다 — 오디오 입력은 그 안에서
-        // 따로 판별되므로 오디오 없는 2-입력 모델도 정상 동작한다.
-        if (inputTensorCount > 1) {
-            val inputs = arrayOfNulls<Any>(inputTensorCount)
-            for (i in 0 until inputTensorCount) {
-                val shape = interp.getInputTensor(i).shape()
-                inputs[i] = when {
-                    // (1, CONTEXT_LEN, WINDOW_SIZE, NUM_CHANNELS) — accel 입력.
-                    shape.size == 4 && shape.getOrNull(1) == CONTEXT_LEN &&
-                        shape.getOrNull(2) == AccelChannels.WINDOW_SIZE ->
-                        buildAccelInputBuffer(accelData)
-                    // (1, CONTEXT_LEN, nMelFrames, nMels, 1) — 오디오(멜스펙토그램) 입력.
-                    // 오디오 입력을 받는 모델인데 멜 데이터나 정규화 상수가 없으면 추론할 수
-                    // 없으므로 명확히 실패시킨다(0으로 채워 조용히 틀린 값을 내는 것보다 낫다).
-                    shape.size == 5 && shape.getOrNull(1) == CONTEXT_LEN -> {
-                        val mel = audioMelData
-                            ?: throw IllegalStateException("모델이 오디오 입력을 요구하는데 멜 데이터가 없습니다.")
-                        if (!isAudioCapable()) {
-                            throw IllegalStateException("오디오 정규화 상수(AUDIO_MEL_MEAN/STD)가 비어 있습니다.")
-                        }
-                        buildAudioInputBuffer(mel)
-                    }
-                    // 그 외(예: time_bucket_id 스칼라) — 호출부(SleepAnalyzer)가
-                    // SleepFeatureBuilder.timeFeatureBucket()으로 계산해 넘긴 실제 값을 쓴다.
-                    else ->
-                        ByteBuffer.allocateDirect(Int.SIZE_BYTES).order(ByteOrder.nativeOrder()).apply {
-                            putInt(timeBucketId)
-                            rewind()
-                        }
-                }
-            }
-            interp.runForMultipleInputsOutputs(inputs, mutableMapOf<Int, Any>(0 to outputBuffer))
-        } else {
-            val inputBuffer = buildAccelInputBuffer(accelData)
-            interp.run(inputBuffer, outputBuffer)
-        }
+        val inputs = arrayOfNulls<Any>(3)
+        inputs[rawInputIndex] = buildRawInputBuffer(rawData)
+        inputs[scalarInputIndex] = buildScalarInputBuffer(scalarData)
+        // ⚠️ 호흡 6열은 아직 **0 을 보낸다**. 초음파 복조 → 호흡 피처 계산
+        // (`preprocess.build_breath_features`: 8Hz 데시메이션 → 0.1~0.6Hz 인과
+        // 대역통과 → Welch 주피크·피크간격·진폭 CV)은 Kotlin 으로 이식하지 않았다.
+        // 0 을 보내면 품질 열이 0 이라 모델 안의 곱셈 게이트가 호흡 임베딩을 통째로
+        // 지우므로 **동작은 호흡 분기가 없던 때와 완전히 같다**(기울기도 0 이었다).
+        // 이식은 BOAS 로 호흡이 실제로 Deep/REM 을 가른다고 측정된 뒤에 한다.
+        inputs[breathInputIndex] = buildBreathInputBuffer()
+        interp.runForMultipleInputsOutputs(inputs, mutableMapOf<Int, Any>(0 to outputBuffer))
 
+        // 모델은 컨텍스트의 모든 epoch 에 대한 확률을 순서대로 낸다. rawData 의 마지막 원소가
+        // 가장 최근(현재) epoch 이므로 그 분포만 읽는다. 시퀀스 전체의 전이 제약은 상위의
+        // SleepHypnogramDecoder 가 누적 확률로 처리한다.
         outputBuffer.rewind()
-
-        // 모델은 컨텍스트로 넘어온 60개 epoch 각각에 대한 클래스 확률을 순서대로 출력합니다.
-        // accelData 의 마지막 원소가 가장 최근(현재) epoch이므로 그 분포만 읽습니다.
-        // 시퀀스 전체의 일관성(전이 제약)은 상위의 SleepHypnogramDecoder 가 누적 확률로 처리합니다.
         val floatBuffer = outputBuffer.asFloatBuffer()
         floatBuffer.position((CONTEXT_LEN - 1) * AccelChannels.NUM_CLASSES)
         val lastEpochProb = FloatArray(AccelChannels.NUM_CLASSES)
@@ -174,201 +175,433 @@ actual class SleepStageClassifier {
     private fun oneHot(index: Int): FloatArray =
         FloatArray(AccelChannels.NUM_CLASSES) { if (it == index) 1f else 0f }
 
-    /** TFLite 인터프리터를 닫고 상태를 초기화한다. */
-    actual fun close() {
-        interpreter?.close()
-        interpreter = null
-        isInitialized = false
-        mockModeEnabled = false
-        inputTensorCount = 1
-    }
+    // ========================================================================
+    // 입력 버퍼 조립
+    // ========================================================================
 
-    /** 인터프리터가 초기화되어 추론 가능한 상태인지 반환한다. */
-    actual fun isReady() = mockModeEnabled || (isInitialized && interpreter != null)
-
-    /** 센서 데이터를 z-score 정규화해 모델이 기대하는 평평한 ByteBuffer(1×CONTEXT_LEN×WINDOW_SIZE×NUM_CHANNELS)로 만든다. */
-    private fun buildAccelInputBuffer(sensorData: List<List<FloatArray>>): ByteBuffer {
-        require(sensorData.size == CONTEXT_LEN) {
-            "Context 길이는 $CONTEXT_LEN 이어야 합니다. (현재: ${sensorData.size})"
+    /**
+     * raw_input 을 z-score 정규화해 (1 × CONTEXT_LEN × WINDOW_SIZE × NUM_CHANNELS) 로 만든다.
+     * 길이 검사를 모두 require 로 막는다 — 조용히 잘못된 정규화를 하는 것보다 즉시 실패가 낫다
+     * (과거에 16채널 배열의 앞 8개만 읽던 버그가 정확히 그 모양이었다).
+     */
+    private fun buildRawInputBuffer(rawData: List<List<FloatArray>>): ByteBuffer {
+        require(rawData.size == CONTEXT_LEN) {
+            "Context 길이는 $CONTEXT_LEN 이어야 합니다. (현재: ${rawData.size})"
         }
-        // 💡 정규화 배열 길이가 채널 수와 다르면 조용히 잘못된 정규화를 하게 됩니다
-        // (과거에 16채널 배열의 앞 8개만 읽던 버그가 정확히 이 모양이었습니다). 명시적으로 막습니다.
-        require(ACCEL_CHANNEL_MEAN.size == AccelChannels.NUM_CHANNELS && ACCEL_CHANNEL_STD.size == AccelChannels.NUM_CHANNELS) {
-            "정규화 배열 길이가 채널 수(${AccelChannels.NUM_CHANNELS})와 다릅니다. " +
-                "(mean=${ACCEL_CHANNEL_MEAN.size}, std=${ACCEL_CHANNEL_STD.size}) " +
-                "— ml/script/compute_stats.py로 재생성하세요."
+        require(
+            RAW_CHANNEL_MEAN.size == AccelChannels.NUM_CHANNELS &&
+                RAW_CHANNEL_STD.size == AccelChannels.NUM_CHANNELS
+        ) {
+            "RAW_CHANNEL_MEAN/STD 길이가 채널 수(${AccelChannels.NUM_CHANNELS})와 다릅니다 " +
+                "(mean=${RAW_CHANNEL_MEAN.size}, std=${RAW_CHANNEL_STD.size}) " +
+                "— python ml/script/preprocess.py stats --domain accel 로 재생성하세요."
         }
 
         val buf = ByteBuffer
-            .allocateDirect(1 * CONTEXT_LEN * AccelChannels.WINDOW_SIZE * AccelChannels.NUM_CHANNELS * Float.SIZE_BYTES)
+            .allocateDirect(
+                CONTEXT_LEN * AccelChannels.WINDOW_SIZE *
+                    AccelChannels.NUM_CHANNELS * Float.SIZE_BYTES
+            )
             .apply { order(ByteOrder.nativeOrder()) }
 
         for (epochIdx in 0 until CONTEXT_LEN) {
-            val epochData = sensorData[epochIdx]
-            require(epochData.size == AccelChannels.WINDOW_SIZE) {
-                "Epoch $epochIdx 의 타임스텝 수가 ${AccelChannels.WINDOW_SIZE} 과 다릅니다. (현재: ${epochData.size})"
+            val epoch = rawData[epochIdx]
+            require(epoch.size == AccelChannels.WINDOW_SIZE) {
+                "Epoch $epochIdx 의 타임스텝 수가 ${AccelChannels.WINDOW_SIZE} 과 다릅니다. (현재: ${epoch.size})"
             }
-
-            for (timeStep in epochData) {
+            for (timeStep in epoch) {
                 require(timeStep.size == AccelChannels.NUM_CHANNELS) {
                     "채널 수가 ${AccelChannels.NUM_CHANNELS} 과 다릅니다. (현재: ${timeStep.size})"
                 }
-
                 for (ch in 0 until AccelChannels.NUM_CHANNELS) {
-                    val value = timeStep[ch]
-                    val mean = ACCEL_CHANNEL_MEAN[ch]
-                    val std = ACCEL_CHANNEL_STD[ch]
-
-                    // Z-score Normalization (std가 0인 경우 대비 안전 처리)
-                    val normalizedValue = if (std != 0f) (value - mean) / std else 0f
-                    buf.putFloat(normalizedValue)
+                    val std = RAW_CHANNEL_STD[ch]
+                    buf.putFloat(if (std != 0f) (timeStep[ch] - RAW_CHANNEL_MEAN[ch]) / std else 0f)
                 }
             }
         }
+        buf.rewind()
+        return buf
+    }
 
+    /** scalar_input 을 z-score 정규화해 (1 × CONTEXT_LEN × NUM_SCALARS) 로 만든다. */
+    private fun buildScalarInputBuffer(scalarData: List<FloatArray>): ByteBuffer {
+        require(scalarData.size == CONTEXT_LEN) {
+            "스칼라 Context 길이는 $CONTEXT_LEN 이어야 합니다. (현재: ${scalarData.size})"
+        }
+        require(
+            SCALAR_MEAN.size == AccelChannels.NUM_SCALARS &&
+                SCALAR_STD.size == AccelChannels.NUM_SCALARS
+        ) {
+            "SCALAR_MEAN/STD 길이가 스칼라 수(${AccelChannels.NUM_SCALARS})와 다릅니다 " +
+                "(mean=${SCALAR_MEAN.size}, std=${SCALAR_STD.size})."
+        }
+
+        val buf = ByteBuffer
+            .allocateDirect(CONTEXT_LEN * AccelChannels.NUM_SCALARS * Float.SIZE_BYTES)
+            .apply { order(ByteOrder.nativeOrder()) }
+
+        for (epochIdx in 0 until CONTEXT_LEN) {
+            val scalars = scalarData[epochIdx]
+            require(scalars.size == AccelChannels.NUM_SCALARS) {
+                "Epoch $epochIdx 의 스칼라 수가 ${AccelChannels.NUM_SCALARS} 과 다릅니다. (현재: ${scalars.size})"
+            }
+            for (i in 0 until AccelChannels.NUM_SCALARS) {
+                val std = SCALAR_STD[i]
+                buf.putFloat(if (std != 0f) (scalars[i] - SCALAR_MEAN[i]) / std else 0f)
+            }
+        }
         buf.rewind()
         return buf
     }
 
     /**
-     * 오디오 멜스펙토그램 입력을 z-score 정규화해 모델이 기대하는 평평한 ByteBuffer
-     * (1×CONTEXT_LEN×nMelFrames×nMels×1)로 만든다. nMelFrames/nMels는 audioMelData의 실제
-     * shape에서 읽는다(모델 쪽 하이퍼파라미터가 바뀌어도 이 함수를 고칠 필요가 없도록).
+     * `breath_input (1 × CONTEXT_LEN × NUM_BREATH)` 을 만든다.
+     *
+     * ⚠️ 지금은 **전부 0** 이다. 호흡 6열은 정규화하지 않는다 — 스케일·오프셋 불변
+     * 피처라 z-정규화를 걸면 그 불변성이 깨져 RIP(학습)↔초음파(배포) 전이가 무너진다.
+     * 그래서 SCALAR_MEAN 같은 상수가 아예 없고, 값은 그대로 넣는다.
+     *
+     * 0 을 보내면 품질 열(BR_QUALITY)이 0 이라 모델 안의 곱셈 게이트가 호흡 임베딩을
+     * 통째로 지운다 → 호흡 분기를 붙이기 전과 **출력이 완전히 같다**(ml 쪽에서
+     * 기울기까지 0 임을 측정으로 확인했다). 초음파 복조에서 6열을 계산하는 Kotlin
+     * 이식이 끝나면 이 함수에 그 값을 넣으면 된다.
      */
-    private fun buildAudioInputBuffer(audioMelData: List<List<FloatArray>>): ByteBuffer {
-        require(audioMelData.size == CONTEXT_LEN) {
-            "오디오 Context 길이는 $CONTEXT_LEN 이어야 합니다. (현재: ${audioMelData.size})"
-        }
-        val nMelFrames = audioMelData[0].size
-        val nMels = audioMelData[0].getOrNull(0)?.size ?: 0
-        require(AUDIO_MEL_MEAN.size == nMels && AUDIO_MEL_STD.size == nMels) {
-            "AUDIO_MEL_MEAN/STD 길이(${AUDIO_MEL_MEAN.size}/${AUDIO_MEL_STD.size})가 멜빈 수($nMels)와 다릅니다 " +
-                "— 오디오 모델을 배포하려면 이 상수를 먼저 채워야 합니다(ml/script/preprocess.py의 compute_audio_domain_stats)."
-        }
-
+    private fun buildBreathInputBuffer(
+        breathData: List<FloatArray>? = null,
+    ): ByteBuffer {
         val buf = ByteBuffer
-            .allocateDirect(1 * CONTEXT_LEN * nMelFrames * nMels * Float.SIZE_BYTES)
+            .allocateDirect(CONTEXT_LEN * AccelChannels.NUM_BREATH * Float.SIZE_BYTES)
             .apply { order(ByteOrder.nativeOrder()) }
-
-        for (epochIdx in 0 until CONTEXT_LEN) {
-            for (frame in audioMelData[epochIdx]) {
-                for (melIdx in 0 until nMels) {
-                    val mean = AUDIO_MEL_MEAN[melIdx]
-                    val std = AUDIO_MEL_STD[melIdx]
-                    buf.putFloat(if (std != 0f) (frame[melIdx] - mean) / std else 0f)
+        if (breathData == null) {
+            // allocateDirect 가 0 으로 채워 준다는 보장에 기대지 않고 명시적으로 쓴다.
+            repeat(CONTEXT_LEN * AccelChannels.NUM_BREATH) { buf.putFloat(0f) }
+        } else {
+            require(breathData.size == CONTEXT_LEN) {
+                "호흡 Context 길이는 $CONTEXT_LEN 이어야 합니다. (현재: ${breathData.size})"
+            }
+            for (epochIdx in 0 until CONTEXT_LEN) {
+                val f = breathData[epochIdx]
+                require(f.size == AccelChannels.NUM_BREATH) {
+                    "Epoch $epochIdx 의 호흡 열 수가 ${AccelChannels.NUM_BREATH} 과 " +
+                        "다릅니다. (현재: ${f.size})"
                 }
+                for (i in 0 until AccelChannels.NUM_BREATH) buf.putFloat(f[i])
             }
         }
         buf.rewind()
         return buf
     }
 
-    /** Android assets에서 .tflite 모델 파일을 메모리 매핑으로 읽어온다(복사 없이 바로 참조). */
-    private fun loadModelFile(assetManager: AssetManager, modelName: String): ByteBuffer {
-        val fd = assetManager.openFd(modelName)
+    // ========================================================================
+    // 초기화
+    // ========================================================================
+
+    /** composeResources/files 의 .tflite 를 메모리 매핑으로 읽는다(복사 없이 바로 참조). */
+    private fun loadModelFile(assetManager: AssetManager): ByteBuffer {
+        val fd = assetManager.openFd(MODEL_ASSET_PATH)
         return FileInputStream(fd.fileDescriptor).channel
             .map(FileChannel.MapMode.READ_ONLY, fd.startOffset, fd.declaredLength)
     }
 
     /**
-     * 앱 assets의 sleep_model.tflite를 로드해 인터프리터를 만든다.
-     * 모델이 입력을 1개만 받으면(지금 실제로 배포된 모든 모델) 그 shape이 현재 채널 레이아웃
-     * (CONTEXT_LEN×WINDOW_SIZE×NUM_CHANNELS)과 맞는지 엄격히 확인해 초기화를 실패시킨다 —
-     * 추론 시점에야 드러나는 혼란스러운 실패 대신 바로 원인을 알 수 있게 한다. 모델이 입력을
-     * 여러 개 받으면(미래의 audio+accel fusion 모델) 정확한 shape 조합을 아직 모르므로
-     * 엄격한 검사는 생략하고 입력 개수만 기록한다 — 실제 검증은 classifySleepStage의
-     * shape 기반 라우팅이 담당한다.
+     * 모델을 로드하고 **두 입력의 인덱스를 shape 으로 확정**한다.
+     * meta.json 의 scalar_input 폭과 [AccelChannels.NUM_SCALARS] 를 비교해 불일치 시
+     * 명시적으로 실패한다 — 조용히 어긋나는 상태를 구조적으로 막는다.
+     *
+     * 🐛 예전에는 shape 검증이 `inputTensorCount == 1` 일 때만 돌아, 2-입력 모델에서는
+     * 사실상 꺼져 있었다. 지금 모델이 바로 그 2-입력이라 검증이 전혀 작동하지 않았다.
+     * 이제 두 입력 모두를 검사하고, 하나라도 기대와 다르면 초기화를 실패시킨다 —
+     * 추론 시점에야 드러나는 혼란스러운 실패 대신 원인을 바로 알 수 있게 한다.
      */
     fun initialize(context: Context, allowMock: Boolean = false) {
         if (isInitialized) return
         try {
-            val assetManager = context.assets
-            val modelBuffer = loadModelFile(assetManager, "sleep_model.tflite")
-            interpreter = Interpreter(modelBuffer, Interpreter.Options().apply {
-                setNumThreads(4)
-            })
-            interpreter?.allocateTensors()
-            inputTensorCount = interpreter?.inputTensorCount ?: 1
+            val modelBuffer = loadModelFile(context.assets)
+            interpreter = Interpreter(modelBuffer, Interpreter.Options().apply { setNumThreads(4) })
+            val interp = interpreter!!
+            interp.allocateTensors()
 
-            // 💡 모델 입력 shape이 현재 앱의 채널 레이아웃과 맞는지 초기화 시점에 확인합니다.
-            // 7채널 모델로 재학습하기 전 8채널 .tflite가 남아 있으면 여기서 바로 드러납니다
-            // (이전에는 추론 시점에 ByteBuffer 크기 불일치로 엉뚱하게 실패했습니다). 다중 입력
-            // 모델(audio+accel fusion)은 아직 정확한 shape 계약이 없으므로 이 엄격한 검사를
-            // 적용하지 않습니다.
-            val inputShape = if (inputTensorCount == 1) interpreter?.getInputTensor(0)?.shape() else null
-            if (inputShape != null && inputShape.size == 4) {
-                val expected = intArrayOf(1, CONTEXT_LEN, AccelChannels.WINDOW_SIZE, AccelChannels.NUM_CHANNELS)
-                if (!inputShape.contentEquals(expected)) {
-                    Log.e(
-                        "SleepStageClassifier",
-                        "모델 입력 shape ${inputShape.joinToString()} != 기대값 ${expected.joinToString()} " +
-                            "— sleep_model.tflite를 현재 채널 구성으로 다시 변환해야 합니다 " +
-                            "(ml/script/convert.py)."
-                    )
-                    close()
-                    enableMockFallback(allowMock, "모델 입력 shape이 현재 채널 구성과 다릅니다")
-                    return
+            if (interp.inputTensorCount != 3) {
+                close()
+                enableMockFallback(
+                    allowMock,
+                    "모델 입력이 ${interp.inputTensorCount}개입니다 — " +
+                        "3개(raw_input, scalar_input, breath_input)여야 합니다. " +
+                        "ml/script/convert.py 로 다시 변환하세요."
+                )
+                return
+            }
+
+            // 4차원이면 raw_input. 3차원 둘은 **마지막 차원의 폭**으로 가른다 —
+            // scalar_input 은 NUM_SCALARS(19), breath_input 은 NUM_BREATH(6) 다.
+            // 변환기가 어떤 순서를 쓰든 무관하게 동작하도록 이름이 아니라 shape 으로 판별한다.
+            val shapes = (0 until 3).map { interp.getInputTensor(it).shape() }
+            val rawIdx = shapes.indexOfFirst { it.size == 4 }
+            val scalarIdx = shapes.indexOfFirst {
+                it.size == 3 && it[it.size - 1] == AccelChannels.NUM_SCALARS
+            }
+            val breathIdx = shapes.indexOfFirst {
+                it.size == 3 && it[it.size - 1] == AccelChannels.NUM_BREATH
+            }
+            if (rawIdx < 0 || scalarIdx < 0 || breathIdx < 0 ||
+                setOf(rawIdx, scalarIdx, breathIdx).size != 3
+            ) {
+                close()
+                enableMockFallback(
+                    allowMock,
+                    "입력 shape 조합을 해석할 수 없습니다(raw 4D / scalar ...x" +
+                        "${AccelChannels.NUM_SCALARS} / breath ...x${AccelChannels.NUM_BREATH}): " +
+                        shapes.joinToString(" / ") { it.joinToString(",") }
+                )
+                return
+            }
+            rawInputIndex = rawIdx
+            scalarInputIndex = scalarIdx
+            breathInputIndex = breathIdx
+
+            // ── meta.json 계약 검증 ──────────────────────────────────────────
+            // scalar_input 의 폭(마지막 차원)이 Kotlin 상수와 일치하는지 확인한다.
+            val metaPath = MODEL_ASSET_PATH.removeSuffix(".tflite") + ".meta.json"
+            try {
+                val metaText = context.assets.open(metaPath).bufferedReader().use { it.readText() }
+                val meta = parseMetaJson(metaText)
+                val metaScalarWidth = meta?.getScalarInputWidth()
+                if (metaScalarWidth != null) {
+                    if (metaScalarWidth != AccelChannels.NUM_SCALARS) {
+                        close()
+                        val msg = ("meta.json scalar_input 폭 ${metaScalarWidth}가 " +
+                            "AccelChannels.NUM_SCALARS ${AccelChannels.NUM_SCALARS}와 다릅니다. " +
+                            "모델과 앱이 서로 다른 계약을 사용하고 있습니다 — " +
+                            "ml/script/convert.py 로 다시 변환하세요.")
+                        Log.e(TAG, msg)
+                        if (!allowMock) throw IllegalStateException(msg)
+                        enableMockFallback(allowMock, msg)
+                        return
+                    }
+                    val contractVersion = meta.getContractVersion()
+                    Log.d(TAG, "계약 검증 성공: contract_version=$contractVersion, " +
+                        "scalar_width=$metaScalarWidth")
                 }
+            } catch (e: Exception) {
+                // meta.json 이 없거나 파싱 실패 — 경고만 남기고 shape 검증으로 계속 진행한다.
+                Log.w(TAG, "meta.json 검증 건너뜀 (${e::class.simpleName}): $metaPath")
+            }
+
+            val expectedRaw = intArrayOf(
+                1, CONTEXT_LEN, AccelChannels.WINDOW_SIZE, AccelChannels.NUM_CHANNELS
+            )
+            val expectedScalar = intArrayOf(1, CONTEXT_LEN, AccelChannels.NUM_SCALARS)
+            if (!shapes[rawIdx].contentEquals(expectedRaw) ||
+                !shapes[scalarIdx].contentEquals(expectedScalar)
+            ) {
+                Log.e(
+                    TAG,
+                    "모델 입력 shape 불일치 — raw ${shapes[rawIdx].joinToString()} " +
+                        "(기대 ${expectedRaw.joinToString()}), " +
+                        "scalar ${shapes[scalarIdx].joinToString()} " +
+                        "(기대 ${expectedScalar.joinToString()}). " +
+                        "ml/script/convert.py 로 현재 구성에 맞게 다시 변환해야 합니다."
+                )
+                close()
+                enableMockFallback(allowMock, "모델 입력 shape이 현재 구성과 다릅니다")
+                return
             }
 
             isInitialized = true
-            Log.d("SleepStageClassifier", "TFLite 모델 초기화 성공")
+            Log.d(TAG, "TFLite 모델 초기화 성공 (raw=#$rawIdx, scalar=#$scalarIdx)")
         } catch (e: Exception) {
-            Log.e("SleepStageClassifier", "모델 인스턴스 초기화 에러", e)
+            Log.e(TAG, "모델 인스턴스 초기화 에러", e)
             close()
-            enableMockFallback(allowMock, "assets/sleep_model.tflite 를 로드할 수 없습니다 (${e::class.simpleName})")
+            enableMockFallback(
+                allowMock,
+                "$MODEL_ASSET_PATH 를 로드할 수 없습니다 (${e::class.simpleName})"
+            )
         }
     }
 
+    // ── meta.json 파싱 (간단한 JSON 파서, 외부 의존성 없이) ──────────────────
+    private fun parseMetaJson(text: String): Map<String, Any>? {
+        try {
+            // 간단한 JSON 객체 파싱 — scalar_input shape 과 contract_version 만 필요
+            val map = mutableMapOf<String, Any>()
+            val inputs = mutableListOf<Map<String, Any>>()
+            var inInputs = false
+            var inInput = false
+            var currentInput = mutableMapOf<String, Any>()
+            var currentShape = mutableListOf<Int>()
+            var inShape = false
+            var numBuf = StringBuilder()
+
+            for (i in text.indices) {
+                val c = text[i]
+                when {
+                    c == '"' -> {
+                        if (inShape) {
+                            // shape 안에 문자가 있으면 이상하지만 무시
+                        } else {
+                            val (key, rest) = readJsonString(text) { i }
+                            val after = skipWhitespace(rest)
+                            if (after.startsWith(":")) {
+                                val valStart = skipWhitespace(after.drop(1))
+                                when (key) {
+                                    "contract_version" -> {
+                                        val num = valStart.takeWhile { it.isDigit() }.toIntOrNull()
+                                        if (num != null) map["contract_version"] = num
+                                    }
+                                    "name" -> {
+                                        if (inInput) currentInput["name"] = key // already parsed
+                                        val s = readJsonString(valStart) { 0 }.first
+                                        if (inInput) currentInput["name"] = s
+                                    }
+                                    "scalar_input" -> {
+                                        // shape 안에서 처리
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    c == '[' -> {
+                        if (inInput) {
+                            inShape = true
+                            currentShape = mutableListOf()
+                            numBuf = StringBuilder()
+                        }
+                    }
+                    c == ']' -> {
+                        if (inShape) {
+                            val num = numBuf.toString().trim().toIntOrNull()
+                            if (num != null) currentShape.add(num)
+                            inShape = false
+                            if (inInput) currentInput["shape"] = currentShape.toList()
+                        } else if (inInputs) {
+                            // inputs 배열 종료
+                            inInputs = false
+                        }
+                    }
+                    c == '{' -> {
+                        if (inInputs) {
+                            inInput = true
+                            currentInput = mutableMapOf()
+                            currentShape = mutableListOf()
+                        }
+                    }
+                    c == '}' -> {
+                        if (inInput) {
+                            inInput = false
+                            if (currentInput.containsKey("name") && currentInput.containsKey("shape")) {
+                                inputs.add(currentInput.toMap())
+                            }
+                        }
+                    }
+                    c == ',' -> {
+                        if (inShape) {
+                            val num = numBuf.toString().trim().toIntOrNull()
+                            if (num != null) currentShape.add(num)
+                            numBuf = StringBuilder()
+                        }
+                    }
+                    c.isDigit() || c == '-' -> {
+                        if (inShape) numBuf.append(c)
+                    }
+                    text.startsWith("\"inputs\"", i) -> {
+                        // skip, handled by context
+                    }
+                }
+            }
+            map["inputs"] = inputs
+            return map
+        } catch (e: Exception) {
+            return null
+        }
+    }
+
+    private fun readJsonString(text: String, startIdx: () -> Int = { 0 }): Pair<String, String> {
+        // Simplified: just find the next quote
+        val sb = StringBuilder()
+        var escaped = false
+        for (j in startIdx() until text.length) {
+            val c = text[j]
+            if (escaped) {
+                sb.append(c)
+                escaped = false
+            } else if (c == '\\') {
+                escaped = true
+            } else if (c == '"') {
+                return sb.toString() to text.substring(j + 1)
+            } else {
+                sb.append(c)
+            }
+        }
+        return sb.toString() to ""
+    }
+
+    private fun skipWhitespace(s: String): String = s.trimStart()
+
+    private fun Map<String, Any>?.getScalarInputWidth(): Int? {
+        val m = this ?: return null
+        val inputs = m["inputs"] as? List<*> ?: return null
+        for (item in inputs) {
+            val map = item as? Map<*, *> ?: continue
+            val name = map["name"] as? String ?: continue
+            if (name == "scalar_input") {
+                val shape = map["shape"] as? List<*> ?: return null
+                return shape.lastOrNull() as? Int
+            }
+        }
+        return null
+    }
+
+    private fun Map<String, Any>?.getContractVersion(): Int? = this?.get("contract_version") as? Int
+
     /**
      * 모델 로드가 실패했을 때 mock 모드로 넘어갈지 결정한다. [allowMock]이 false면(릴리즈 빌드)
-     * 아무것도 하지 않고 false를 돌려주므로 기존 동작(측정 거부)이 그대로 유지된다.
+     * 아무것도 하지 않으므로 기존 동작(측정 거부)이 그대로 유지된다.
      */
     private fun enableMockFallback(allowMock: Boolean, reason: String): Boolean {
         if (!allowMock) return false
         mockModeEnabled = true
         isInitialized = true
         Log.w(
-            "SleepStageClassifier",
+            TAG,
             "⚠️ MOCK 수면단계 모드로 동작합니다 — 실제 추론이 아닙니다. 사유: $reason. " +
-                "ml/script로 학습한 모델을 androidApp/src/main/assets/sleep_model.tflite 에 넣으면 " +
-                "자동으로 실제 추론으로 전환됩니다."
+                "학습한 모델을 shared/src/commonMain/composeResources/files/sleep_model.tflite 에 " +
+                "넣으면 자동으로 실제 추론으로 전환됩니다."
         )
         return true
     }
 
+    /** TFLite 인터프리터를 닫고 상태를 초기화한다. */
+    actual fun close() {
+        interpreter?.close()
+        interpreter = null
+        isInitialized = false
+        mockModeEnabled = false
+        rawInputIndex = 0
+        scalarInputIndex = 1
+        breathInputIndex = 2
+    }
+
+    /** 인터프리터가 초기화되어 추론 가능한 상태인지 반환한다. */
+    actual fun isReady() = mockModeEnabled || (isInitialized && interpreter != null)
+
+    // ========================================================================
+    // mock (모델이 없을 때의 개발용 경로)
+    // ========================================================================
+
     /**
      * 실제 추론을 대신하는 결정론적 가짜 수면그래프. 상태를 두지 않고 입력만으로 계산하므로
-     * 세션마다 저절로 처음부터 시작한다(리셋 훅이 필요 없다).
-     *
-     * 근거: [accelData]의 마지막 epoch, 마지막 샘플의 [AccelChannels.CH_TIME_FEATURE] 값이 곧
-     * `min(세션 경과 ms / TIME_FEATURE_SPAN_MS, 1.0)`(SleepFeatureBuilder.timeFeature)이라
-     * 단조 증가하는 세션 시계로 그대로 쓸 수 있다.
-     *
-     * [MOCK_TIME_SCALE]배로 시간을 압축해, **실제 5분 측정이 가상 90분(수면주기 1회)**에
-     * 대응한다 — 짧은 수동 테스트로도 Wake/Light/Deep/REM 네 단계와 중간 각성이 모두 나와
-     * 리포트 화면의 그래프·점수·기상횟수를 한 번에 확인할 수 있다.
-     *
-     * ⚠️ time_feature는 실제 8시간에서 1.0으로 saturate하므로, 8시간을 넘겨 측정하면 가짜
-     * 단계가 마지막 값에 고정된다(mock 전용 한계).
+     * 같은 입력이면 같은 결과가 나온다. time_feature 스칼라가 없으므로 raw 의 길이만 쓴다.
      */
-    private fun mockStage(accelData: List<List<FloatArray>>): Int {
-        val timeFeature = accelData.lastOrNull()?.lastOrNull()
-            ?.getOrNull(AccelChannels.CH_TIME_FEATURE) ?: 0f
-        val virtualMin =
-            timeFeature * (AccelChannels.TIME_FEATURE_SPAN_MS / 1000.0 / 60.0) * MOCK_TIME_SCALE
-
-        // 입면 잠복기 — SleepSessionFactory/SleepStatisticsCalculator가 sleepLatencyMinutes를
-        // 뽑아낼 수 있도록 세션 앞머리에 AWAKE 구간을 만든다.
-        if (virtualMin < MOCK_SLEEP_LATENCY_MIN) return CLASS_AWAKE
-
-        val inCycle = (virtualMin - MOCK_SLEEP_LATENCY_MIN) % MOCK_CYCLE_MIN
+    private fun mockStage(rawData: List<List<FloatArray>>): Int {
+        // 컨텍스트에 쌓인 epoch 수를 가상 경과시간으로 쓴다(1 epoch = 30초).
+        val elapsedMin = rawData.size * AccelChannels.EPOCH_SEC / 60.0 * MOCK_TIME_SCALE
+        if (elapsedMin < MOCK_SLEEP_LATENCY_MIN) return CLASS_AWAKE
+        val phase = 2.0 * PI * (elapsedMin - MOCK_SLEEP_LATENCY_MIN) / MOCK_CYCLE_MIN
+        // 주기 앞쪽은 깊은수면, 뒤쪽은 REM — 실제 수면 구조의 대략적인 모양만 흉내 낸다.
         return when {
-            inCycle < 35.0 -> CLASS_LIGHT
-            inCycle < 60.0 -> CLASS_DEEP
-            inCycle < 70.0 -> CLASS_LIGHT
-            inCycle < 88.0 -> CLASS_REM
-            else -> CLASS_AWAKE  // 주기 끝 2분간 중간 각성 — wakeCount가 0이 아니게 된다
+            cos(phase) > 0.5 -> CLASS_DEEP
+            sin(phase) < -0.5 -> CLASS_REM
+            else -> CLASS_LIGHT
         }
     }
 }

@@ -6,6 +6,14 @@ import com.soundsleeper.app.util.PreferencesKeys.Session.KEY_MUSIC_NAME
 import com.soundsleeper.app.util.PreferencesKeys.Session.KEY_SESSION_ID
 import com.soundsleeper.app.util.PreferencesKeys.Session.KEY_START_TIME
 
+/** [ActiveSessionStore.getActiveSession]이 복원해 돌려주는, 중단된 측정 세션의 식별 정보. */
+data class ActiveSessionSnapshot(
+    val sessionId: String,
+    val startTimeMillis: Long,
+    val duration: Int,
+    val musicName: String?
+)
+
 /**
  * 지금 진행 중인 측정 세션의 식별 정보를 설정(ObservableSettings)에 평범한 값으로 저장해 두는 저장소.
  * 앱이 재시작되거나 프로세스가 죽었다가 돌아왔을 때도 "측정 중인 세션이 있었는지"를
@@ -26,6 +34,25 @@ class ActiveSessionStore(
         musicName?.let { settings.putString(KEY_MUSIC_NAME, it) }
             ?: settings.remove(KEY_MUSIC_NAME)
     }
+
+    /**
+     * 정상 종료(finish/clear) 없이 프로세스가 죽었다가 다시 떠서 이 값이 아직 남아 있다면,
+     * 지난 측정이 중간에 끊긴 것이다. [AndroidTrackingManager]가 시작 시점에 이 값을 읽어
+     * 사용자에게 알리고 [clear]로 정리한다 — 센서/예측 히스토리는 프로세스와 함께 이미
+     * 사라졌으므로 측정을 이어서 재개하는 것은 불가능하고, 여기서 할 수 있는 건 무손실 인지뿐이다.
+     */
+    fun getActiveSession(): ActiveSessionSnapshot? {
+        val sessionId = settings.getStringOrNull(KEY_SESSION_ID) ?: return null
+        val startTimeMillis = settings.getLongOrNull(KEY_START_TIME) ?: return null
+        val duration = settings.getIntOrNull(KEY_DURATION) ?: return null
+        return ActiveSessionSnapshot(
+            sessionId = sessionId,
+            startTimeMillis = startTimeMillis,
+            duration = duration,
+            musicName = settings.getStringOrNull(KEY_MUSIC_NAME)
+        )
+    }
+
     fun clear() {
         settings.remove(KEY_SESSION_ID)
         settings.remove(KEY_START_TIME)

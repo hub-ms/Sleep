@@ -52,7 +52,6 @@ object TrackingContract {
         /** 홈 화면 "수면 시작" 버튼에서 보내는, 측정을 실제로 시작하는 요청. */
         data class StartTracking(val durationMillis: Long, val musicName: String?) : Intent()
         /** 측정을 저장하지 않고 취소하는 요청(종료 다이얼로그에서 5분 미만일 때). */
-        object DiscardTracking : Intent()
         /** 측정을 정상적으로 끝내고 분석/저장까지 진행하는 요청. */
         object FinishTracking : Intent()
     }
@@ -71,5 +70,8 @@ object TrackingContract {
 
         // 수면 측정 시작 시 마이크(RECORD_AUDIO) 권한이 없어 측정을 시작하지 못했을 때 발생
         object NavigateToPermissionGuide : Effect()
+
+        /** 프로세스가 강제 종료되어 지난 측정이 중단된 채로 다시 열렸을 때, 사용자에게 안내해야 할 때. */
+        object ShowInterruptedSessionNotice : Effect()
     }
 }

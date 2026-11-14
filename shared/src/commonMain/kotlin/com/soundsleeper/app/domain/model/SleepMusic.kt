@@ -11,7 +11,6 @@ data class SleepMusic(
     val volume: Float,
 
     val isFavorite: Boolean = false,
-    val isLooping: Boolean,
     val isPremium: Boolean
 )
 

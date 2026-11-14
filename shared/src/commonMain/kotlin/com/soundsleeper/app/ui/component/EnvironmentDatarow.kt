@@ -37,6 +37,7 @@ import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.domain.model.EnvironmentFeature
 import com.soundsleeper.app.enum_.EnvironmentCategory
 import com.soundsleeper.app.ui.home.EnvironmentStatus
+import com.soundsleeper.app.ui.report.AXIS_BOTTOM_INSET
 import com.soundsleeper.app.ui.report.CHART_TOP_PADDING
 import com.soundsleeper.app.ui.report.LABEL_WIDTH
 import com.soundsleeper.app.ui.report.Y_AXIS_PADDING
@@ -45,6 +46,7 @@ import com.soundsleeper.app.ui.theme.SleepTheme.primary
 import com.soundsleeper.app.util.ChartUtil.chunkedAverageOrNull
 import com.soundsleeper.app.util.ChartUtil.trimAndInterpolateGaps
 import com.soundsleeper.app.util.ChartUtil
+import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 
 data class EnvironmentValues(
     val noiseAvg: Float = 0f,
@@ -58,8 +60,8 @@ data class EnvironmentValues(
 fun EnvironmentCategory.toStatus(values: EnvironmentValues): EnvironmentStatus = when (this) {
     EnvironmentCategory.NOISE -> EnvironmentStatus(
         primaryColor = when {
-            values.noiseAvg == 0f -> Color.White
-            values.isNoiseDanger -> MaterialTheme.colorScheme.error
+            values.noiseAvg == 0f -> onBackground
+            values.isNoiseDanger -> SleepTheme.warning
             else -> primary
         }
     )
@@ -106,12 +108,12 @@ fun EnvironmentChart(
                 )
             val stepX = if (dataPoints.size > 1) usableWidthPx / (dataPoints.size - 1) else 0f
 
-            // 그리는 값과 같은 series 에서 범위를 잡아야 한다. 예전에는 원본 history(0 포함,
-            // 30초 표본)에서 min/max 를 구해 곡선 스케일이 실제로 그리는 점들과 어긋났다.
-            val maxVal = dataPoints.max()
-            val minVal = dataPoints.min()
-            val range = (maxVal - minVal).coerceAtLeast(1f)
-            val dividerColor = SleepTheme.surface
+            // 눈금 라벨과 **같은** 범위를 쓴다. 각자 계산하던 시절에는 둘이 어긋났다.
+            val (axisMin, axisMax) = ChartUtil.noiseAxisBounds(dataPoints)
+            val range = (axisMax - axisMin).coerceAtLeast(1f)
+            // 예전에는 눈금선 색이 SleepTheme.surface 였는데, 이 차트를 감싼 카드의 배경도
+            // 같은 SleepTheme.surface 라 **완전히 같은 색**이었다 — 선이 보일 수가 없었다.
+            val dividerColor = SleepTheme.border
 
             Row(
                 modifier = Modifier
@@ -119,11 +121,14 @@ fun EnvironmentChart(
                     .height(120.dp) // 높이를 조금 키우면 시인성이 좋아집니다.
             ) {
                 Canvas(modifier = Modifier.width(LABEL_WIDTH).fillMaxHeight()) {
-                    val usableHeight = (size.height - CHART_TOP_PADDING.toPx()).coerceAtLeast(1f)
+                    // i = 0 을 size.height 에 두면 맨 아래 숫자의 절반이 캔버스 밖으로 나가
+                    // 잘린다. 선 굵기의 절반만큼 띄운다(플롯 캔버스와 같은 기준).
+                    val plotBottom = size.height - AXIS_BOTTOM_INSET.toPx()
+                    val usableHeight = (plotBottom - CHART_TOP_PADDING.toPx()).coerceAtLeast(1f)
                     val stepY = usableHeight / (environmentGraphYLabels.size - 1).coerceAtLeast(1)
 
                     environmentGraphYLabels.forEachIndexed { i, label ->
-                        val y = size.height - i * stepY
+                        val y = plotBottom - i * stepY
                         val measured = textMeasurer.measure(style = labelStyle, text = label)
                         drawText(
                             textLayoutResult = measured,
@@ -146,12 +151,13 @@ fun EnvironmentChart(
                     Canvas(
                         modifier = Modifier.fillMaxSize()
                     ) {
+                        val plotBottom = size.height - AXIS_BOTTOM_INSET.toPx()
                         val usableHeight =
-                            (size.height - CHART_TOP_PADDING.toPx()).coerceAtLeast(1f)
+                            (plotBottom - CHART_TOP_PADDING.toPx()).coerceAtLeast(1f)
                         val stepY =
                             usableHeight / (environmentGraphYLabels.size - 1).coerceAtLeast(1)
                         environmentGraphYLabels.indices.forEach { i ->
-                            val y = size.height - i * stepY
+                            val y = plotBottom - i * stepY
                             drawLine(
                                 color = dividerColor,
                                 start = Offset(0f, y),
@@ -161,12 +167,21 @@ fun EnvironmentChart(
                         }
 
                         fun yFor(value: Float): Float {
-                            val normalized = (value - minVal) / range
-                            return size.height - (normalized * usableHeight)
+                            val normalized = (value - axisMin) / range
+                            return plotBottom - (normalized * usableHeight)
                         }
 
-                        val points = dataPoints.mapIndexed { index, value ->
-                            Offset(index * stepX, yFor(value))
+                        // 20분 미만 세션은 10분 버킷이 하나뿐이라 점이 1개다. 그러면
+                        // monotoneCubicPath 가 moveTo 만 하고 끝나 **선이 아예 안 그려지는데**
+                        // 가드는 통과해서 "데이터 없음" 문구조차 뜨지 않았다. 양 끝에 같은
+                        // 값을 놓아 수평선으로 그린다.
+                        val points = if (dataPoints.size == 1) {
+                            val y = yFor(dataPoints[0])
+                            listOf(Offset(0f, y), Offset(size.width, y))
+                        } else {
+                            dataPoints.mapIndexed { index, value ->
+                                Offset(index * stepX, yFor(value))
+                            }
                         }
                         // 예전에는 중점을 향해 quadraticTo 로 이어서 실제 데이터 점을 지나지 않았다.
                         // monotone cubic 은 점을 정확히 지나면서 구간 밖으로 튀지 않는다.
@@ -174,8 +189,8 @@ fun EnvironmentChart(
                         val fillPath = Path().apply {
                             addPath(path)
                             if (points.isNotEmpty()) {
-                                lineTo(points.last().x, size.height)
-                                lineTo(points.first().x, size.height)
+                                lineTo(points.last().x, plotBottom)
+                                lineTo(points.first().x, plotBottom)
                                 close()
                             }
                         }
@@ -183,8 +198,8 @@ fun EnvironmentChart(
                             path = fillPath,
                             brush = Brush.verticalGradient(
                                 colors = listOf(color.copy(0.2f), Color.Transparent),
-                                startY = 0f,
-                                endY = size.height
+                                startY = CHART_TOP_PADDING.toPx(),
+                                endY = plotBottom
                             )
                         )
                         drawPath(
@@ -204,7 +219,7 @@ fun EnvironmentChart(
                 Text(
                     text = stringResource(Res.string.report_chart_no_data),
                     style = labelStyle,
-                    color = Color.White.copy(0.5f)
+                    color = SleepTheme.textSecondary
                 )
             }
         }

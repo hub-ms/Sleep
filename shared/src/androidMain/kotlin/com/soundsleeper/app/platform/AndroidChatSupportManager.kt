@@ -1,72 +1,31 @@
 package com.soundsleeper.app.platform
 
-import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.Context
-import android.content.ContextWrapper
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.media3.common.util.UnstableApi
-import cafe.adriel.voyager.core.annotation.InternalVoyagerApi
-import com.russhwolf.settings.ExperimentalSettingsApi
-import com.soundsleeper.app.MainActivity
-import com.zoyi.channel.plugin.android.ChannelIO
-import com.zoyi.channel.plugin.android.open.config.BootConfig
-import com.zoyi.channel.plugin.android.open.enumerate.BootStatus
-import com.zoyi.channel.plugin.android.open.model.Profile
+import android.content.Intent
+import androidx.core.net.toUri
 import io.github.aakira.napier.Napier
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlin.coroutines.resume
-import kotlin.time.ExperimentalTime
 
-@OptIn(
-    ExperimentalTime::class,
-    ExperimentalMaterial3Api::class,
-    InternalVoyagerApi::class,
-    ExperimentalCoroutinesApi::class,
-    ExperimentalSettingsApi::class,
-)
 class AndroidChatSupportManager(
     private val context: Context,
-    private val channelTalkPluginKey: String,
+    private val kakaoChannelPublicId: String,
 ) : ChatSupportManager {
 
-    override suspend fun boot(userId: String?, email: String?, nickname: String?, memberHash: String?): Boolean {
-        val profile = Profile.create().apply {
-            nickname?.let { setName(it) }
-            email?.let { setEmail(it) }
+    override fun openChannelChat() {
+        if (kakaoChannelPublicId.isBlank()) {
+            Napier.w("카카오톡 채널 public ID 가 설정되지 않아 1:1 문의를 열 수 없습니다 (local.properties: kakao.channel.public.id)")
+            return
         }
-        val bootConfig = BootConfig.create(channelTalkPluginKey)
-            .setMemberId(userId)
-            .setMemberHash(memberHash)
-            .setProfile(profile)
-
-        return suspendCancellableCoroutine { cont ->
-            ChannelIO.boot(bootConfig) { status, _ ->
-                Napier.d("ChannelIO boot status=$status")
-                if (cont.isActive) cont.resume(status == BootStatus.SUCCESS)
-            }
+        val uri = "https://pf.kakao.com/$kakaoChannelPublicId/chat".toUri()
+        // 카카오톡 앱을 명시적으로 지정해 바로 앱으로 열리게 하고, 앱이 없으면(App Link
+        // 미등록 기기 포함) 패키지 지정 없는 ACTION_VIEW로 떨어져 브라우저로 폴백한다.
+        val appIntent = Intent(Intent.ACTION_VIEW, uri)
+            .setPackage("com.kakao.talk")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try {
+            context.startActivity(appIntent)
+        } catch (e: ActivityNotFoundException) {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
-    }
-
-    @UnstableApi
-    override fun showMessenger() {
-        val activity = context.findActivity()
-        Napier.d("ChannelIO showMessenger activity=$activity")
-        if (activity == null) return
-        ChannelIO.showMessenger(activity)
-    }
-
-    override fun shutdown() {
-        ChannelIO.shutdown()
-    }
-
-    @UnstableApi
-    private fun Context.findActivity(): Activity? {
-        var context = this
-        while (context is ContextWrapper) {
-            if (context is Activity) return context
-            context = context.baseContext
-        }
-        return MainActivity.instance?.get()
     }
 }

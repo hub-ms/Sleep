@@ -19,6 +19,9 @@ spring/.env*
 *.edf
 *.keras
 *.tflite
+# 앱이 실제로 번들링하는 온디바이스 수면단계 모델(1.7MB) — release 빌드가 이걸
+# 못 찾으면 allowMock=false 라 수면 측정 자체가 조용히 깨진다. 커밋해서 추적한다.
+!shared/src/commonMain/composeResources/files/sleep_model.tflite
 *.mp4
 *.html
 *.md

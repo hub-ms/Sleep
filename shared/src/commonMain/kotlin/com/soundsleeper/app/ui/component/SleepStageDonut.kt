@@ -1,4 +1,4 @@
-package com.soundsleeper.app.ui.report
+package com.soundsleeper.app.ui.component
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
@@ -14,16 +14,17 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.enum_.SleepStageType
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.report_total_sleep
 import com.soundsleeper.app.resources.report_unit_hour
 import com.soundsleeper.app.resources.report_unit_minute
+import com.soundsleeper.app.ui.report.LegendItem
+import com.soundsleeper.app.ui.report.ReportContract
+import com.soundsleeper.app.ui.report.stageNameRes
 import com.soundsleeper.app.ui.theme.SleepTheme
 import com.soundsleeper.app.ui.theme.bodyHighlight
 import com.soundsleeper.app.ui.theme.caption
@@ -32,6 +33,7 @@ import com.soundsleeper.app.util.DateTimeUtil.formatSleepDurationFromMillis
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.floor
 import kotlin.math.roundToLong
+import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 
 private const val DONUT_GAP_DEGREES = 2f
 @Composable
@@ -64,7 +66,8 @@ fun rememberStageBreakdown(
                 label = stageNames.getValue(type),
                 color = stageColors.getColorForStage(stageTypes[index]),
                 duration = millisByStage[index],
-                percent = percents[index]
+                percent = percents[index],
+                stageType = type,
             )
         }
     }
@@ -103,9 +106,6 @@ fun SleepStageDonut(
     breakdown: List<LegendItem>,
     centerMillis: Long,
     modifier: Modifier = Modifier,
-    diameter: Dp = 140.dp,
-    strokeWidth: Dp = 20.dp,
-    contentPadding: Dp = 10.dp,
 ) {
     if (breakdown.isEmpty()) return
 
@@ -114,11 +114,11 @@ fun SleepStageDonut(
     val slices = breakdown.filter { it.duration > 0L }
 
     Box(
-        modifier = modifier.size(diameter),
+        modifier = modifier.size(180.dp),
         contentAlignment = Alignment.Center
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val stroke = strokeWidth.toPx()
+            val stroke = 30.dp.toPx()
             // drawArc 의 선은 경계선을 중심으로 그려지므로, 선 두께의 절반만큼 안쪽으로 들여야
             // 링이 캔버스 밖으로 잘리지 않는다.
             val arcSize = Size(size.width - stroke, size.height - stroke)
@@ -144,9 +144,14 @@ fun SleepStageDonut(
         // 가운데 글자가 링 안쪽에 바짝 붙어 있었다. 여백을 주고, 그만큼 잃은 글자 공간을
         // diameter 를 132 -> 140dp 로 올려 보전한다.
         Column(
-            modifier = Modifier.padding(contentPadding),
+            modifier = Modifier.padding(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            Text(
+                text = stringResource(Res.string.report_total_sleep),
+                style = MaterialTheme.typography.caption,
+                color = onBackground
+            )
             Text(
                 text = formatSleepDurationFromMillis(
                     centerMillis,
@@ -154,12 +159,7 @@ fun SleepStageDonut(
                     minuteUnit = stringResource(Res.string.report_unit_minute),
                 ),
                 style = MaterialTheme.typography.bodyHighlight.copy(fontWeight = FontWeight.Bold),
-                color = Color.White
-            )
-            Text(
-                text = stringResource(Res.string.report_total_sleep),
-                style = MaterialTheme.typography.caption,
-                color = Color.White
+                color = onBackground
             )
         }
     }

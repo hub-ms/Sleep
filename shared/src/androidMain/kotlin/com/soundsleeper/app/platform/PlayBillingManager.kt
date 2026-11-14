@@ -1,16 +1,7 @@
-@file:OptIn(InternalVoyagerApi::class, ExperimentalMaterial3Api::class,
-    ExperimentalMaterial3Api::class, ExperimentalTime::class, ExperimentalSettingsApi::class,
-    ExperimentalCoroutinesApi::class
-)
-
 package com.soundsleeper.app.platform
 
-import android.app.Activity
 import android.content.Context
-import android.content.ContextWrapper
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.media3.common.util.UnstableApi
-import cafe.adriel.voyager.core.annotation.InternalVoyagerApi
 import com.android.billingclient.api.BillingClient
 import com.android.billingclient.api.BillingClient.BillingResponseCode
 import com.android.billingclient.api.BillingClientStateListener
@@ -19,31 +10,27 @@ import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.Purchase
 import com.android.billingclient.api.QueryPurchasesParams
 import com.android.billingclient.api.queryPurchasesAsync
-import com.revenuecat.purchases.ProductType
-import com.revenuecat.purchases.PurchaseParams
-import com.revenuecat.purchases.Purchases
-import com.revenuecat.purchases.PurchasesTransactionException
-import com.revenuecat.purchases.awaitGetProducts
-import com.revenuecat.purchases.awaitPurchase
-import com.revenuecat.purchases.models.StoreProduct
-import com.revenuecat.purchases.models.StoreTransaction
-import com.russhwolf.settings.ExperimentalSettingsApi
-import com.soundsleeper.app.MainActivity
+import com.revenuecat.purchases.kmp.Purchases
+import com.revenuecat.purchases.kmp.ktx.awaitGetProducts
+import com.revenuecat.purchases.kmp.ktx.awaitPurchase
+import com.revenuecat.purchases.kmp.models.Period
+import com.revenuecat.purchases.kmp.models.PeriodUnit
+import com.revenuecat.purchases.kmp.models.StoreProduct
+import com.revenuecat.purchases.kmp.models.SubscriptionOption
+import com.revenuecat.purchases.kmp.models.freePhase
+import com.revenuecat.purchases.kmp.models.fullPricePhase
 import com.soundsleeper.app.domain.model.BillingProductDetails
 import com.soundsleeper.app.domain.model.BillingProducts
 import com.soundsleeper.app.domain.model.BillingPurchaseResult
 import com.soundsleeper.app.domain.model.BillingPurchaseState
 import io.github.aakira.napier.Napier
-import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlin.coroutines.resume
-import kotlin.time.ExperimentalTime
-import com.revenuecat.purchases.models.PurchaseState as RevenueCatPurchaseState
 
 /** Play Billing 서비스 연결 자체가 실패했음을 호출자에게 알린다. */
 class BillingConnectionException(
-    val responseCode: Int,
-    val debugMessage: String,
+    responseCode: Int,
+    debugMessage: String,
 ) : Exception("Play Billing 연결 실패 (responseCode=$responseCode): $debugMessage")
 
 /**
@@ -56,7 +43,7 @@ class BillingConnectionException(
  * 노출하지 않는다. 백엔드의 /api/billing/restore는 이 raw token이 꼭 필요하므로,
  * queryActivePurchases()만 별도의 최소 raw BillingClient로 직접 조회한다.
  */
-actual class PlayBillingManager(private val context: Context) {
+actual class PlayBillingManager(context: Context) {
 
     // 복원(queryActivePurchases) 전용 조회용 클라이언트. 이 클라이언트로는 구매 플로우를
     // 띄우지 않으므로 리스너는 호출될 일이 없다.
@@ -87,8 +74,8 @@ actual class PlayBillingManager(private val context: Context) {
         if (setupResult.responseCode != BillingResponseCode.OK) {
             Napier.e(
                 "PlayBillingManager: billing setup failed" +
-                    " responseCode=${setupResult.responseCode}" +
-                    " debugMessage=${setupResult.debugMessage}"
+                        " responseCode=${setupResult.responseCode}" +
+                        " debugMessage=${setupResult.debugMessage}"
             )
             throw BillingConnectionException(setupResult.responseCode, setupResult.debugMessage)
         }
@@ -98,54 +85,104 @@ actual class PlayBillingManager(private val context: Context) {
         // RevenueCat 키가 아직 설정되지 않은 동안(local.properties: revenuecat.api.key)에는
         // Purchases.sharedInstance 접근 자체가 크래시를 일으키므로 isConfigured로 먼저 확인한다.
         if (!Purchases.isConfigured) {
-            Napier.w("PlayBillingManager: RevenueCat 미설정 — 상품 조회를 건너뜁니다")
+            // 🐛 버그 수정: "구독상품 찾을 수 없음" 버그 재현 시 이 경로가 조용한 Warn 로그 한
+            // 줄로 묻혀 있어서, "RevenueCat이 애초에 미설정"인 경우와 "설정은 됐는데 상품이
+            // 0개 반환됨"(Play Console/RevenueCat 대시보드 설정 문제)을 로그만으로 구분할 수
+            // 없었다. Error 레벨로 올려 둘을 구분할 수 있게 한다.
+            Napier.e("PlayBillingManager: RevenueCat 미설정 — 상품 조회를 건너뜁니다 (local.properties: revenuecat.api.key 확인 필요)")
             return emptyList()
         }
-        val products = Purchases.sharedInstance.awaitGetProducts(productIds, ProductType.SUBS)
+        val products = Purchases.sharedInstance.awaitGetProducts(productIds)
 
         val summary = "PlayBillingManager: queryProductDetails" +
-            " requested=[${productIds.joinToString()}]" +
-            " returned=${products.size}[${products.joinToString { it.purchasingData.productId }}]"
+                " requested=[${productIds.joinToString()}]" +
+                " returned=${products.size}[${products.joinToString { it.purchasingData.productId }}]"
         if (products.size < productIds.size) Napier.e(summary) else Napier.d(summary)
 
         return products.flatMap { it.toDomainList() }
     }
 
     @UnstableApi
-    actual suspend fun launchPurchaseFlow(planId: String): BillingPurchaseResult? {
+    actual suspend fun launchPurchaseFlow(
+        planId: String
+    ): BillingPurchaseResult? {
+
         if (!Purchases.isConfigured) {
-            Napier.w("PlayBillingManager: RevenueCat 미설정 — 구매 플로우를 건너뜁니다")
-            return null
-        }
-        val activity = context.findActivity() ?: run {
-            Napier.e("PlayBillingManager: Activity context is required to launch purchase flow")
-            return null
-        }
-        // 사용자가 고른 바로 그 오퍼를 id 로 되찾는다. 예전에는 여기서 freeTrial ?: basePlan 을
-        // 다시 골랐기 때문에, 화면에 보인 오퍼와 실제 결제 오퍼가 어긋날 수 있었다
-        // (연간 카드를 눌렀는데 월간으로 결제되는 식).
-        val products = Purchases.sharedInstance
-            .awaitGetProducts(BillingProducts.ALL_PRODUCTS, ProductType.SUBS)
-        val option = products.firstNotNullOfOrNull { product ->
-            product.subscriptionOptions?.firstOrNull { it.id == planId }
-        } ?: run {
-            Napier.e("PlayBillingManager: planId=$planId 에 해당하는 구독 오퍼를 찾지 못했습니다")
+            Napier.w(
+                "PlayBillingManager: RevenueCat 미설정 — 구매 플로우를 건너뜁니다"
+            )
             return null
         }
 
-        val params = PurchaseParams.Builder(activity, option).build()
+        val products =
+            Purchases.sharedInstance.awaitGetProducts(
+                BillingProducts.ALL_PRODUCTS
+            )
+
+        val option =
+            products
+                .flatMap { product ->
+                    buildList {
+                        product.subscriptionOptions?.basePlan?.let(::add)
+                        product.subscriptionOptions?.freeTrial?.let(::add)
+                        product.subscriptionOptions?.introOffer?.let(::add)
+                        product.subscriptionOptions?.defaultOffer?.let(::add)
+                    }
+                }
+                .distinctBy { it.id }
+                .firstOrNull { it.id == planId }
+                ?: run {
+                    Napier.e(
+                        "PlayBillingManager: planId=$planId 에 해당하는 상품을 찾을 수 없습니다."
+                    )
+                    return null
+                }
+
         return try {
-            val result = Purchases.sharedInstance.awaitPurchase(params)
-            result.storeTransaction.toDomain(
-                requestedProductId = option.purchasingData.productId,
+            // 🐛 버그 수정: 여기서 바로 queryActivePurchases() 로 넘어가 있었다 — Play 결제창을
+            // 띄우는 awaitPurchase() 호출이 빠진 채였다. 그래서 구매 버튼을 눌러도 결제창이 뜨지
+            // 않고, 빈 purchaseToken 으로 백엔드 검증을 시도해 항상 "구매 실패"가 떴다.
+            //
+            // awaitPurchase() 가 반환하는 KMP StoreTransaction 에는 purchaseToken 이 없다
+            // (transactionId/productIds/purchaseTime 뿐). 그래서 구매가 끝난 뒤에도 토큰은
+            // 여전히 raw BillingClient(queryActivePurchases)로 조회해야 한다.
+            Purchases.sharedInstance.awaitPurchase(subscriptionOption = option)
+
+            val rawPurchase =
+                queryActivePurchases()
+                    .firstOrNull {
+                        it.productId ==
+                                option.purchasingData.productId
+                    }
+
+            BillingPurchaseResult(
+                productId = option.purchasingData.productId,
+
+                purchaseToken =
+                    rawPurchase?.purchaseToken.orEmpty(),
+
+                orderId =
+                    rawPurchase?.orderId,
+
+                state =
+                    BillingPurchaseState.PURCHASED,
+
+                isAcknowledged = true,
             )
-        } catch (e: PurchasesTransactionException) {
+
+        } catch (e: com.revenuecat.purchases.kmp.models.PurchasesTransactionException) {
+
             Napier.e(
-                "launchPurchaseFlow failed userCancelled=${e.userCancelled}" +
-                        " code=${e.error.code} msg=${e.error.message}" +
-                        " underlying=${e.error.underlyingErrorMessage}"
+                "launchPurchaseFlow failed " +
+                        "userCancelled=${e.userCancelled} " +
+                        "code=${e.error.code}"
             )
-            if (e.userCancelled) null else throw e
+
+            if (e.userCancelled) {
+                null
+            } else {
+                throw e
+            }
         }
     }
 
@@ -162,79 +199,115 @@ actual class PlayBillingManager(private val context: Context) {
      * 구독 상품 하나를 **base plan 당 한 장**의 카드로 펼친다.
      *
      * 예전에는 `freeTrial ?: basePlan ?: first` 로 오퍼 하나만 고르고 productId 에 구독 상품
-     * ID(`dive_premium`)를 넣어 돌려줬다. 그래서 월간·연간이 한 장으로 접혔고, 화면은
-     * 카드 한 장만 그렸으며, 플랜 이름을 productId 로 찾던 라벨은 `dive_premium` 을 그대로
-     * 노출했다. 결제 주기(P1M/P1Y)가 카드를 가르는 축이다.
+     * ID 를 넣어 돌려줬다. 그래서 월간·연간이 한 장으로 접혔고, 화면은 카드 한 장만 그렸다.
+     *
+     * ## 묶는 키가 주기가 아니라 base plan 인 이유
+     *
+     * 같은 연간에 기본 요금제와 프로모 오퍼가 같이 오면 카드가 두 장 생긴다. 사용자가
+     * "무료체험도 할인도 없는 연간"을 고를 이유는 없으므로 혜택이 붙은 쪽만 남긴다.
+     * 예전에는 결제 주기로 묶었는데, 주기가 같은 **서로 다른** 요금제가 생기면 그 둘까지
+     * 하나로 접혀 버린다. base plan ID 로 묶으면 그런 사고가 없다.
      */
     private fun StoreProduct.toDomainList(): List<BillingProductDetails> {
-        val options = subscriptionOptions?.toList().orEmpty()
-        if (options.isEmpty()) return emptyList()
 
-        return options
-            .mapNotNull { option ->
-                val pricingPhase = option.fullPricePhase
-                    ?: option.pricingPhases.firstOrNull()
-                    ?: return@mapNotNull null
-                BillingProductDetails(
-                    // 백엔드 영수증 검증은 여전히 구독 상품 ID 기준이라 그대로 둔다.
-                    productId = purchasingData.productId,
-                    planId = option.id,
-                    formattedPrice = pricingPhase.price.formatted,
-                    priceAmountMicros = pricingPhase.price.amountMicros,
-                    currencyCode = pricingPhase.price.currencyCode,
-                    billingPeriodIso8601 = pricingPhase.billingPeriod.iso8601,
-                    freeTrialPeriodIso8601 = option.freePhase?.billingPeriod?.iso8601,
-                )
-            }
-            // 같은 주기에 base plan 과 체험 오퍼가 같이 오면 체험이 붙은 쪽을 보여준다.
-            // (카드가 같은 가격으로 두 장 생기는 것을 막는다.)
-            .groupBy { it.billingPeriodIso8601.uppercase() }
-            .values
-            .mapNotNull { sameCycle ->
-                sameCycle.firstOrNull { it.freeTrialPeriodIso8601 != null } ?: sameCycle.firstOrNull()
-            }
+        val options = buildList {
+            subscriptionOptions?.basePlan?.let(::add)
+            subscriptionOptions?.freeTrial?.let(::add)
+            subscriptionOptions?.introOffer?.let(::add)
+            subscriptionOptions?.defaultOffer?.let(::add)
+        }.distinctBy { it.id }
+
+        return options.mapNotNull { option ->
+            option.toDomain(
+                purchasingData.productId
+            )
+        }
     }
 
-    private fun StoreTransaction.toDomain(requestedProductId: String): BillingPurchaseResult {
-        val state = when (purchaseState) {
-            RevenueCatPurchaseState.PURCHASED -> BillingPurchaseState.PURCHASED
-            RevenueCatPurchaseState.PENDING -> BillingPurchaseState.PENDING
-            else -> BillingPurchaseState.UNSPECIFIED
-        }
-        return BillingPurchaseResult(
-            productId = productIds.firstOrNull() ?: requestedProductId,
-            purchaseToken = purchaseToken,
-            orderId = orderId,
-            state = state,
-            // RevenueCat의 구매 플로우는 awaitPurchase가 성공 반환하기 전에 Google Play에
-            // 구매를 자동으로 acknowledge 한다 (StoreTransaction 에는 별도 필드가 없다).
-            isAcknowledged = true,
+    private fun SubscriptionOption.toDomain(
+        productId: String
+    ): BillingProductDetails? {
+
+        val fullPhase = fullPricePhase ?: return null
+
+        val introPhase =
+            pricingPhases.firstOrNull { phase ->
+                phase.price.amountMicros > 0L &&
+                        phase != fullPhase
+            }
+
+        return BillingProductDetails(
+            productId = productId,
+
+            planId = id,
+
+            formattedPrice =
+                fullPhase.price.formatted,
+
+            priceAmountMicros =
+                fullPhase.price.amountMicros,
+
+            currencyCode =
+                fullPhase.price.currencyCode,
+
+            billingPeriodIso8601 = fullPhase.billingPeriod.toIso8601(),
+
+            freeTrialPeriodIso8601 = freePhase?.billingPeriod?.toIso8601(),
+
+            offerId =
+                id.substringAfter(
+                    ':',
+                    missingDelimiterValue = ""
+                ).takeIf {
+                    it.isNotEmpty()
+                },
+
+            introPriceFormatted =
+                introPhase?.price?.formatted,
+
+            introPriceAmountMicros =
+                introPhase?.price?.amountMicros,
+
+            introPeriodIso8601 =
+                introPhase?.billingPeriod?.toIso8601(),
+
+            introCycleCount =
+                introPhase?.billingCycleCount
         )
+    }
+
+    /**
+     * 🐛 버그 수정: RevenueCat KMP SDK의 [Period]는 `toString()`을 오버라이드하지 않는다 —
+     * `billingPeriod.toString()`은 "P1Y" 같은 ISO-8601이 아니라 기본 `Object.toString()`
+     * (`Period@해시`)을 반환했다. [BillingPeriod.parse]가 이걸 못 읽어서 주기 접미사·추천
+     * 뱃지·연간 할인율·구독 타임라인이 전부 화면에서 사라지는 원인이었다.
+     */
+    private fun Period.toIso8601(): String = when (unit) {
+        PeriodUnit.YEAR -> "P${value}Y"
+        PeriodUnit.MONTH -> "P${value}M"
+        PeriodUnit.WEEK -> "P${value}W"
+        PeriodUnit.DAY -> "P${value}D"
+        PeriodUnit.UNKNOWN -> ""
     }
 
     private fun Purchase.toDomain(): BillingPurchaseResult? {
         val productId = products.firstOrNull() ?: return null
-        val state = when (purchaseState) {
-            Purchase.PurchaseState.PURCHASED -> BillingPurchaseState.PURCHASED
-            Purchase.PurchaseState.PENDING -> BillingPurchaseState.PENDING
-            else -> BillingPurchaseState.UNSPECIFIED
-        }
+
         return BillingPurchaseResult(
             productId = productId,
             purchaseToken = purchaseToken,
             orderId = orderId,
-            state = state,
-            isAcknowledged = isAcknowledged,
-        )
-    }
+            state = when (purchaseState) {
+                Purchase.PurchaseState.PURCHASED ->
+                    BillingPurchaseState.PURCHASED
 
-    @UnstableApi
-    private fun Context.findActivity(): Activity? {
-        var context = this
-        while (context is ContextWrapper) {
-            if (context is Activity) return context
-            context = context.baseContext
-        }
-        return MainActivity.instance?.get()
+                Purchase.PurchaseState.PENDING ->
+                    BillingPurchaseState.PENDING
+
+                else ->
+                    BillingPurchaseState.UNSPECIFIED
+            },
+            isAcknowledged = isAcknowledged
+        )
     }
 }

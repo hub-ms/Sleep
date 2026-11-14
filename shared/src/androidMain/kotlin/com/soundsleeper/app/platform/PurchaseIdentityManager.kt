@@ -1,17 +1,42 @@
 package com.soundsleeper.app.platform
 
-import com.revenuecat.purchases.Purchases
+import com.revenuecat.purchases.kmp.Purchases
+import io.github.aakira.napier.Napier
 
 actual class PurchaseIdentityManager {
-    // RevenueCat 키가 아직 설정되지 않은 동안(local.properties: revenuecat.api.key)에는
-    // Purchases.sharedInstance 접근 자체가 크래시를 일으키므로 isConfigured로 먼저 확인한다.
+
     actual fun identify(userId: String) {
         if (!Purchases.isConfigured) return
-        Purchases.sharedInstance.logIn(userId)
+
+        Purchases.sharedInstance.logIn(
+            newAppUserID = userId,
+            onError = { error ->
+                Napier.e(
+                    "RevenueCat logIn failed: ${error.message}"
+                )
+            },
+            onSuccess = { _, created ->
+                Napier.d(
+                    "RevenueCat logIn success. created=$created"
+                )
+            }
+        )
     }
 
     actual fun reset() {
         if (!Purchases.isConfigured) return
-        Purchases.sharedInstance.logOut()
+
+        Purchases.sharedInstance.logOut(
+            onError = { error ->
+                Napier.e(
+                    "RevenueCat logOut failed: ${error.message}"
+                )
+            },
+            onSuccess = {
+                Napier.d(
+                    "RevenueCat logOut success"
+                )
+            }
+        )
     }
 }

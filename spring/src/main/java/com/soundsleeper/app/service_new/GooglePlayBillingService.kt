@@ -1,11 +1,14 @@
 package com.soundsleeper.app.service_new
 
+import com.google.api.client.googleapis.json.GoogleJsonResponseException
 import com.google.api.services.androidpublisher.AndroidPublisher
 import com.google.api.services.androidpublisher.model.SubscriptionPurchaseV2
 import com.google.api.services.androidpublisher.model.SubscriptionPurchasesAcknowledgeRequest
 import com.soundsleeper.app.config.GooglePlayProperties
+import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.ObjectProvider
 import org.springframework.stereotype.Service
+import java.io.IOException
 
 // AndroidPublisher는 ObjectProvider로 지연 조회한다. 생성자에서 직접 주입받으면 컨트롤러 등
 // 이 서비스에 의존하는 비지연(non-lazy) 싱글톤 빈들 때문에 Spring 컨텍스트 기동 시점에
@@ -22,24 +25,63 @@ class GooglePlayBillingService(
     private val androidPublisherProvider: ObjectProvider<AndroidPublisher>,
     private val props: GooglePlayProperties,
 ) {
+    private val log = LoggerFactory.getLogger(GooglePlayBillingService::class.java)
+
     private val androidPublisher: AndroidPublisher
         get() = androidPublisherProvider.getObject()
 
     fun getSubscriptionPurchase(purchaseToken: String): SubscriptionPurchaseV2 =
-        androidPublisher.purchases()
-            .subscriptionsv2()
-            .get(props.packageName, purchaseToken)
-            .execute()
+        withRetry("getSubscriptionPurchase") {
+            androidPublisher.purchases()
+                .subscriptionsv2()
+                .get(props.packageName, purchaseToken)
+                .execute()
+        }
 
     fun acknowledgePurchase(productId: String, purchaseToken: String) {
-        androidPublisher.purchases()
-            .subscriptions()
-            .acknowledge(
-                props.packageName,
-                productId,
-                purchaseToken,
-                SubscriptionPurchasesAcknowledgeRequest()
-            )
-            .execute()
+        withRetry("acknowledgePurchase") {
+            androidPublisher.purchases()
+                .subscriptions()
+                .acknowledge(
+                    props.packageName,
+                    productId,
+                    purchaseToken,
+                    SubscriptionPurchasesAcknowledgeRequest()
+                )
+                .execute()
+        }
+    }
+
+    // Google Play API 호출에 재시도가 전혀 없어서, Google 쪽 일시적 429/5xx나 네트워크
+    // 끊김 한 번이면 정당한 구매도 그 자리에서 BillingException.InvalidToken으로 떨어졌다.
+    // 재시도해도 소용없는 4xx(토큰 자체가 잘못됨 등)는 그대로 던지고, 네트워크 오류와
+    // 429/5xx만 짧은 지수 백오프로 최대 3번까지 다시 시도한다.
+    private fun <T> withRetry(label: String, block: () -> T): T {
+        var attempt = 0
+        var delayMillis = 300L
+        while (true) {
+            attempt++
+            try {
+                return block()
+            } catch (e: Exception) {
+                val retryable = isRetryable(e)
+                if (!retryable || attempt >= MAX_ATTEMPTS) throw e
+                log.warn(
+                    "$label 재시도 ${attempt}/$MAX_ATTEMPTS (${delayMillis}ms 후): ${e.message}"
+                )
+                Thread.sleep(delayMillis)
+                delayMillis *= 3
+            }
+        }
+    }
+
+    private fun isRetryable(e: Exception): Boolean = when (e) {
+        is GoogleJsonResponseException -> e.statusCode == 429 || e.statusCode >= 500
+        is IOException -> true
+        else -> false
+    }
+
+    private companion object {
+        const val MAX_ATTEMPTS = 3
     }
 }

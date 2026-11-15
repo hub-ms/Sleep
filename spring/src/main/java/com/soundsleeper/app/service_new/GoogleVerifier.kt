@@ -1,46 +1,41 @@
 package com.soundsleeper.app.service_new
 
+import com.google.api.client.googleapis.auth.oauth2.GoogleIdTokenVerifier
+import com.google.api.client.http.javanet.NetHttpTransport
+import com.google.api.client.json.gson.GsonFactory
+import com.soundsleeper.app.config.GoogleOAuthProperties
 import com.soundsleeper.app.dto_new.SocialLoginInfo
 import com.soundsleeper.app.enum_.AuthProvider
-import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Component
-import org.springframework.web.client.RestClientException
-import org.springframework.web.client.RestTemplate
 
+// 예전에는 Google이 프로덕션 사용을 권장하지 않는 레거시 tokeninfo 엔드포인트를 매 로그인마다
+// 호출했다(별도 레이트리밋, SLA 없음). RtdnPushVerifier가 이미 쓰는 방식과 같게,
+// Google의 공개키로 로컬에서 서명을 검증한다 — 네트워크 호출이 없어 더 빠르고 안정적이다.
 @Component
-class GoogleVerifier : SocialVerifier {
-    private val log = LoggerFactory.getLogger(javaClass)
-    private val restTemplate = RestTemplate()
+class GoogleVerifier(
+    private val props: GoogleOAuthProperties,
+) : SocialVerifier {
 
-    private data class GoogleTokenInfo(
-        val sub: String,
-        val email: String,
-        val email_verified: String? = null,
-        val name: String? = null,
-        val picture: String? = null,
-    )
+    private val verifier: GoogleIdTokenVerifier by lazy {
+        GoogleIdTokenVerifier.Builder(NetHttpTransport(), GsonFactory.getDefaultInstance())
+            .setAudience(listOf(props.clientId))
+            .build()
+    }
+
     override fun verify(accessToken: String): SocialLoginInfo {
-        val response = try {
-            restTemplate.getForObject(
-                "https://oauth2.googleapis.com/tokeninfo?id_token=$accessToken",
-                GoogleTokenInfo::class.java
-            ) ?: throw IllegalArgumentException("Google token verify failure")
-        } catch (e: RestClientException) {
-            throw IllegalArgumentException("Google token verify failure: ${e.message}", e)
-        }
+        val idToken = runCatching { verifier.verify(accessToken) }
+            .getOrElse { throw IllegalArgumentException("Google token verify failure: ${it.message}", it) }
+            ?: throw IllegalArgumentException("Google token verify failure")
 
-        log.debug("Google token verify result: {}", response)
-        log.debug("email_verified: ${response.email_verified}")
-        val isVerified = response.email_verified.toBoolean()
-
-        if (!isVerified) {
+        val payload = idToken.payload
+        if (payload.emailVerified != true) {
             throw IllegalArgumentException("Google email required")
         }
 
         return SocialLoginInfo(
-            email = response.email,
-            nickname = response.name ?: "GoogleUser",
-            socialId = response.sub,
+            email = payload.email,
+            nickname = payload["name"] as? String ?: "GoogleUser",
+            socialId = payload.subject,
             provider = AuthProvider.GOOGLE
         )
     }

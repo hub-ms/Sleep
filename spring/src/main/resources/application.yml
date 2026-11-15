@@ -79,6 +79,10 @@ app:
     # 신가 전환 시각(ISO-8601, 예: 2026-12-01T00:00:00Z). 비어 있으면 전원 구가 대상이라
     # 신가 전환 전까지는 기존 동작과 같다.
     legacy-cutoff-at: ${PRICING_LEGACY_CUTOFF_AT:}
+  google-oauth:
+    # Android CredentialManager(GetGoogleIdOption.setServerClientId)와 같은 값을 넣어야
+    # 한다 — local.properties의 google.oauth.client.id와 동일.
+    client-id: ${GOOGLE_OAUTH_CLIENT_ID}
 asleep:
   api:
     key: ${ASLEEP_API_KEY}

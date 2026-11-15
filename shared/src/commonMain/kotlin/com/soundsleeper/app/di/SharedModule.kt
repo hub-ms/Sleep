@@ -31,7 +31,6 @@ import com.soundsleeper.app.platform.SensorBridge
 import com.soundsleeper.app.ui.onboarding.PermissionViewModel
 import com.soundsleeper.app.ui.setting.ChatViewModel
 import com.soundsleeper.app.ui.setting.LegalViewModel
-import com.soundsleeper.app.ui.setting.ProgressViewModel
 import com.soundsleeper.app.ui.setting.SettingViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.CoroutineScope
@@ -80,7 +79,6 @@ val sharedModule = module {
     single { ReportViewModel(get(), get(), get(), get(), get()) }
     single { ChatViewModel(get()) }
     single { PaywallViewModel(get(), get(), get()) }
-    single { ProgressViewModel(get(), get(), get(), get()) }
     single { SettingViewModel(get(), get(), get(), get()) }
 
     single { Json { ignoreUnknownKeys = true } }

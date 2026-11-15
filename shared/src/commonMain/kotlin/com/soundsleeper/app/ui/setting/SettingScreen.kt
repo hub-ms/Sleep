@@ -74,7 +74,6 @@ import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 fun SettingContent(
     authViewModel: AuthViewModel,
     settingViewModel: SettingViewModel,
-    progressState: ProgressState = ProgressState(),
     onSocialLogin: (AuthProvider) -> Unit,
     onNavigateToAccountSetting: () -> Unit,
     onNavigateToSleepSetting: () -> Unit,
@@ -158,12 +157,6 @@ fun SettingContent(
                     },
                 )
             }
-        }
-        if (!isGuest) {
-            ConstellationProgressCard(
-                totalStars = progressState.totalStars,
-                streakDays = progressState.streakDays,
-            )
         }
         SettingCard(modifier = Modifier.fillMaxWidth()) {
             if (!isGuest) {

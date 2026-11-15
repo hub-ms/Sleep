@@ -32,7 +32,6 @@ import com.soundsleeper.app.data.local.generated.SleepDatabase
 import com.soundsleeper.app.data.local.repository.AuthRepositoryImpl
 import com.soundsleeper.app.data.local.repository.BillingRepositoryImpl
 import com.soundsleeper.app.data.local.repository.LegalRepositoryImpl
-import com.soundsleeper.app.data.local.repository.ProgressRepositoryImpl
 import com.soundsleeper.app.data.local.repository.SleepAdviceRepositoryImpl
 import com.soundsleeper.app.data.local.repository.SleepMusicRepositoryImpl
 import com.soundsleeper.app.data.local.repository.SleepSessionRepositoryImpl
@@ -41,8 +40,6 @@ import com.soundsleeper.app.data.local.repository.VersionRepositoryImpl
 import com.soundsleeper.app.data.remote.api.AuthApi
 import com.soundsleeper.app.data.remote.api.BillingApi
 import com.soundsleeper.app.data.remote.api.LegalApi
-import com.soundsleeper.app.domain.repository.ProgressRepository
-import com.soundsleeper.app.data.remote.api.ProgressApi
 import com.soundsleeper.app.domain.repository.SleepAdviceRepository
 import com.soundsleeper.app.data.remote.api.SleepApi
 import com.soundsleeper.app.data.remote.api.SleepAdviceApi
@@ -227,14 +224,12 @@ fun androidModule(appConfig: AppConfig) = module {
     single { SleepSessionApi(get()) }
     single { SleepApi(get()) }
     single { LegalApi(get()) }
-    single { ProgressApi(get()) }
     single { VersionApi(get(), appConfig.baseUrl) }
 
     single { PlayBillingManager(androidContext()) }
     single { PurchaseIdentityManager() }
     single<BillingRepository> { BillingRepositoryImpl(get(), get()) }
     single<SleepAdviceRepository> { SleepAdviceRepositoryImpl(get(), get()) }
-    single<ProgressRepository> { ProgressRepositoryImpl(get()) }
 
     single<TokenRepository> {
         TokenRepositoryImpl(get(), get(), get())

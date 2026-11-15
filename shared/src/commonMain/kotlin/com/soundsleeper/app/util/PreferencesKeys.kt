@@ -88,18 +88,4 @@ object PreferencesKeys {
     object Appearance {
         const val LANGUAGE = "appearance_language"
     }
-
-    /**
-     * 계정 화면의 밤하늘 별자리(별 적립)/스트릭.
-     *
-     * 비로그인(게스트)은 전부 로컬 전용(백엔드 동기화 없음, 재설치·기기변경 시 초기화).
-     * 로그인 사용자는 서버가 단일 진실원천이고, 여기 값들은 오프라인 캐시 + 낙관적
-     * 업데이트 버퍼로만 쓰인다(ProgressViewModel/ProgressRepository 참고).
-     */
-    object Progress {
-        /** 평생 누적 별 개수 — 지금 별자리/채운 별 수는 여기서 매번 파생한다(ProgressRules.constellationProgressFor). */
-        const val TOTAL_STARS = "progress_total_stars"
-        /** 별 중복 지급을 막기 위해 마지막으로 센 수면 세션 날짜. */
-        const val LAST_COUNTED_SESSION_DATE = "progress_last_counted_session_date"
-    }
 }

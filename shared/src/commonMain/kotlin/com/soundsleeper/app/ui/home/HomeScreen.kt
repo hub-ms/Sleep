@@ -106,8 +106,6 @@ import com.soundsleeper.app.ui.component.DialogAction
 import com.soundsleeper.app.ui.component.MusicTimerSheetContent
 import com.soundsleeper.app.ui.component.SelectableTabGroup
 import com.soundsleeper.app.ui.music.MusicContract
-import com.soundsleeper.app.ui.setting.ConstellationProgressCard
-import com.soundsleeper.app.ui.setting.ProgressState
 import com.soundsleeper.app.ui.theme.IconSize
 import com.soundsleeper.app.ui.theme.SleepTheme
 import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
@@ -150,7 +148,6 @@ fun HomeContent(
     alarmState: AlarmContract.State,
     musicState: MusicContract.State,
     isUserPremium: Boolean = false,
-    progressState: ProgressState = ProgressState(),
     isGuest: Boolean = true,
     recommendedMusic: List<SleepMusic> = emptyList(),
     onStartTracking: (String?) -> Unit,
@@ -158,7 +155,6 @@ fun HomeContent(
     onToggleFavorite: (SleepMusic) -> Unit,
     onNavigateToSleepSetting: () -> Unit,
     onLockedTrackClicked: () -> Unit = {},
-    onProgressCardClicked: () -> Unit = {},
     onTogglePlaying: () -> Unit = {},
     onSendMusicIntent: (MusicContract.Intent) -> Unit = {},
 ) {
@@ -212,16 +208,6 @@ fun HomeContent(
                     )
                 }
 
-            }
-            // 밤하늘 별자리는 계정 화면(AccountSettingScreen)에 이미 상세 카드로 있다 — 여기는
-            // 한눈에 보는 요약만 두고, 탭하면 그 화면으로 보낸다(같은 상태를 두 화면이 동시에
-            // 고치지 않도록 체크는 계정 화면에서만 한다). 게스트는 진행도 자체가 없다.
-            if (!isGuest) {
-                ConstellationProgressCard(
-                    totalStars = progressState.totalStars,
-                    streakDays = progressState.streakDays,
-                    onClick = onProgressCardClicked,
-                )
             }
             // "오늘의 추천" — AI 수면조언 판정(MusicRecommendationRules)에서 나온 추천이라 다른
             // 사용자 평점이 아니라 본인의 실측 데이터 기반이다. 좋은 밤에는 지금 습관을 가볍게

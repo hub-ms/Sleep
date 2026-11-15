@@ -129,7 +129,7 @@ private fun OnboardingPageContent() {
     ) {
         // 🎨 UI/UX 개편: "웰컴 페이지에 앱 로고 아이콘 추가" — 스플래시와 같은 달/파동
         // 모티프(logo_moon)를 재사용해 스플래시→온보딩 전환에서 같은 브랜드 마크가
-        // 이어지게 한다. "대표 캐릭터 일러스트"는 전용 에셋이 없어 보류(별도 확보 필요).
+        // 이어지게 한다. 별도 캐릭터 일러스트는 추가하지 않기로 했다 — logo_moon이 최종 디자인.
         Image(
             painter = painterResource(Res.drawable.logo_moon),
             contentDescription = null,

@@ -96,7 +96,6 @@ import com.soundsleeper.app.ui.setting.LegalViewModel
 import com.soundsleeper.app.ui.setting.AppInfoContent
 import com.soundsleeper.app.domain.model.User
 import com.soundsleeper.app.domain.premium.PremiumGate
-import com.soundsleeper.app.ui.setting.ProgressViewModel
 import com.soundsleeper.app.ui.setting.SettingContract
 import com.soundsleeper.app.ui.setting.SettingViewModel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -288,8 +287,6 @@ data class HomeScreen(
         val musicState by musicViewModel.state.collectAsState()
         val chatViewModel = koinScreenModel<ChatViewModel>()
         val settingViewModel = koinScreenModel<SettingViewModel>()
-        val progressViewModel = koinScreenModel<ProgressViewModel>()
-        val progressState by progressViewModel.state.collectAsState()
         val isGuest = !authState.isAuthenticated || authState.userType is User.AuthInfo.Guest
         // "오늘의 추천" — ReportViewModel 은 init 에서 이미 최신 세션을 불러와 있으므로(싱글톤이라
         // 리포트 탭을 안 들어가도 채워져 있다) 별도 조회 없이 그 결과만 재사용해 판정→추천 트랙을 뽑는다.
@@ -303,10 +300,6 @@ data class HomeScreen(
                 MusicRecommendationRules.musicNamesFor(findingCodes)
                     .mapNotNull { name -> musicState.musicList.find { it.musicName == name } }
             }
-        }
-        // 홈 탭으로 돌아올 때마다 최신 별 상태를 다시 읽는다(새로 쌓인 측정 기록이 바로 반영되도록).
-        LaunchedEffect(homeState.selectedTab) {
-            if (homeState.selectedTab == HomeTab.HOME) progressViewModel.refresh()
         }
         // 프리미엄 + 자동 추천 설정 ON + 수동 선택 이력 없음일 때만 내부에서 적용한다(FR-2).
         // 추천 목록이 바뀌거나(판정 갱신·카탈로그 로드) 설정을 막 켰을 때(수동 선택 플래그가
@@ -558,7 +551,6 @@ data class HomeScreen(
                     HomeTab.MYPAGE -> SettingContent(
                         authViewModel = authViewModel,
                         settingViewModel = settingViewModel,
-                        progressState = progressState,
                         onSocialLogin = { authViewModel.sendIntent(AuthContract.Intent.SocialLoginClicked(it)) },
                         onNavigateToAccountSetting = { navigator.push(AccountSettingScreen) },
                         onNavigateToSleepSetting = { navigateToSleepSetting() },
@@ -578,7 +570,6 @@ data class HomeScreen(
                         alarmState = alarmViewModel.state.collectAsState().value,
                         musicState = musicState,
                         isUserPremium = isUserPremium,
-                        progressState = progressState,
                         isGuest = isGuest,
                         recommendedMusic = recommendedMusic,
                         onLockedTrackClicked = { navigator.push(PaywallScreen()) },
@@ -586,7 +577,6 @@ data class HomeScreen(
                         onMusicSelected = { music -> musicViewModel.sendIntent(MusicContract.Intent.MusicSelected(music)) },
                         onToggleFavorite = { music -> musicViewModel.sendIntent(MusicContract.Intent.ToggleFavorite(music)) },
                         onNavigateToSleepSetting = { navigateToSleepSetting() },
-                        onProgressCardClicked = { navigator.push(AccountSettingScreen) },
                         onTogglePlaying = { musicViewModel.sendIntent(MusicContract.Intent.TogglePlaying) },
                         onSendMusicIntent = { intent -> musicViewModel.sendIntent(intent) },
                     )

@@ -33,17 +33,30 @@ class WakeAlarmFallbackReceiver : BroadcastReceiver() {
         val expectedSessionId = intent.getStringExtra(EXTRA_SESSION_ID)
 
         val snapshot = FallbackGuard.peekActiveSession(context)
-        if (snapshot == null || (expectedSessionId != null && snapshot.sessionId != expectedSessionId)) {
-            Log.d(
-                "WakeAlarmFallbackReceiver",
-                "세션이 이미 종료/교체됨 — 묵은 알람으로 보고 무시 (expected=$expectedSessionId, actual=${snapshot?.sessionId})"
+        when (
+            decideFallbackWake(
+                hasActiveSession = snapshot != null,
+                actualSessionId = snapshot?.sessionId,
+                expectedSessionId = expectedSessionId,
+                primaryAlarmFired = FallbackGuard.wasPrimaryAlarmFired(context),
             )
-            return
+        ) {
+            FallbackWakeDecision.SESSION_MISMATCH -> {
+                Log.d(
+                    "WakeAlarmFallbackReceiver",
+                    "세션이 이미 종료/교체됨 — 묵은 알람으로 보고 무시 (expected=$expectedSessionId, actual=${snapshot?.sessionId})"
+                )
+                return
+            }
+
+            FallbackWakeDecision.PRIMARY_ALREADY_FIRED -> {
+                Log.d("WakeAlarmFallbackReceiver", "정상 경로가 이미 울렸음 — 백업 무시")
+                return
+            }
+
+            FallbackWakeDecision.HANDLE -> Unit
         }
-        if (FallbackGuard.wasPrimaryAlarmFired(context)) {
-            Log.d("WakeAlarmFallbackReceiver", "정상 경로가 이미 울렸음 — 백업 무시")
-            return
-        }
+        checkNotNull(snapshot)
 
         // Koin이 AndroidTrackingManager를 만들기 전에 먼저 마킹한다(순서 보장이 핵심).
         FallbackGuard.markFallbackHandling(context, snapshot.sessionId)

@@ -44,7 +44,10 @@ object TrackingContract {
 
         val environmentHistory: List<EnvironmentFeature.Snapshot> = emptyList(),
 
-        val permissionDenied: Boolean = false
+        val permissionDenied: Boolean = false,
+
+        /** 실제 모델이 없어 mock 수면단계로 측정 중/완료됐는지. 내부테스트 안전배지 표시용. */
+        val isMockData: Boolean = false,
     )
 
     /** 측정 화면이 TrackingViewModel에 보낼 수 있는 요청들. */

@@ -708,7 +708,8 @@ class AndroidTrackingManager(
                     trackingEndTime = endTime,
                     durationMillis = durationMillis,
                     sessionId = sessionId,
-                    musicName = musicName
+                    musicName = musicName,
+                    isMockData = classifier.isMockMode(),
                 )
             }
             // 🐛 버그 수정: startSensorBridgeSync()의 루프는 `while (isActive && isTracking)` 인데

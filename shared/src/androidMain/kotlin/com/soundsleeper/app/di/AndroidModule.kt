@@ -266,9 +266,12 @@ fun androidModule(appConfig: AppConfig) = module {
             sleepSettingRepository = get(),
             audioSystem = get(),
             // 모델 파일(composeResources/files/sleep_model.tflite)이 없을 때 mock 수면단계로 측정을 진행할지.
-            // 디버그 빌드에서만 허용한다 — 릴리즈는 모델이 없으면 지금처럼 측정을 거부해야 한다
+            // 디버그 빌드는 항상 허용한다. release는 기본적으로 거부해야 하지만,
+            // allowMockModelInRelease(local.properties: allow.mock.model.release)가 켜져 있으면
+            // 내부테스트 트랙에서도 모델 없이 측정→리포트 흐름을 끝까지 테스트할 수 있게 허용한다 —
+            // 이 플래그는 내부테스트 전용이며 정식 출시 빌드 전에는 반드시 꺼야 한다
             // (SleepStageClassifier.mockModeEnabled 의 설명 참고).
-            allowMockModel = appConfig.isDebug
+            allowMockModel = appConfig.isDebug || appConfig.allowMockModelInRelease
         )
     } bind TrackingManager::class
 }

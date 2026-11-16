@@ -38,6 +38,9 @@ val googleClientId = localProperties.getProperty("google.oauth.client.id") ?: ""
 val kakaoKey = localProperties.getProperty("kakao.native.app.key") ?: ""
 val kakaoChannelPublicId = localProperties.getProperty("kakao.channel.public.id") ?: ""
 val revenueCatApiKey = localProperties.getProperty("revenuecat.api.key") ?: ""
+// 내부테스트 전용 안전장치: release 빌드에서도 모델이 없거나 안 맞으면 mock 수면단계로
+// 측정을 진행할지. 기본값 false(기존 동작) — 정식 출시 빌드에는 반드시 false여야 한다.
+val allowMockModelRelease = localProperties.getProperty("allow.mock.model.release") ?: "false"
 
 extensions.configure<ApplicationExtension> {
     // AGP는 모듈/라이브러리마다 고유한 namespace를 요구한다. 앱의 코드와 리소스는 전부
@@ -50,12 +53,13 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.soundsleeper.app"
         minSdk = 31
         targetSdk = 37
-        versionCode = 17
+        versionCode = 19
         versionName = "1.0.0"
         buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", "\"$googleClientId\"")
         buildConfigField("String", "KAKAO_NATIVE_APP_KEY", "\"$kakaoKey\"")
         buildConfigField("String", "KAKAO_CHANNEL_PUBLIC_ID", "\"$kakaoChannelPublicId\"")
         buildConfigField("String", "REVENUECAT_API_KEY", "\"$revenueCatApiKey\"")
+        buildConfigField("boolean", "ALLOW_MOCK_MODEL_RELEASE", allowMockModelRelease)
 
         manifestPlaceholders["KAKAO_NATIVE_APP_KEY"] = kakaoKey
     }

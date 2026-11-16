@@ -27,6 +27,7 @@ class SleepApp : Application() {
             revenueCatApiKey = BuildConfig.REVENUECAT_API_KEY,
             isDebug = BuildConfig.DEBUG,
             versionName = BuildConfig.VERSION_NAME,
+            allowMockModelInRelease = BuildConfig.ALLOW_MOCK_MODEL_RELEASE,
         )
         // plant 가 appConfig 보다 먼저 호출되면 isDebug 를 알 수 없어 가드가 불가능하다.
         AppLogger.plant(isDebug = appConfig.isDebug)

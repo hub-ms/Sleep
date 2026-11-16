@@ -77,6 +77,7 @@ import com.soundsleeper.app.ui.setting.WithdrawalConfirmDetailContent
 import com.soundsleeper.app.ui.setting.ChatViewModel
 import com.soundsleeper.app.ui.component.CustomDialog
 import com.soundsleeper.app.ui.component.DialogAction
+import com.soundsleeper.app.ui.component.MockDataBanner
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.battery_optimization_dialog_confirm
 import com.soundsleeper.app.resources.battery_optimization_dialog_message
@@ -478,11 +479,18 @@ data class HomeScreen(
                 .background(SleepTheme.background),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            if (trackingState.isMockData) {
+                MockDataBanner(modifier = Modifier.windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top)))
+            }
             Box(
                 modifier = Modifier
                     .weight(0.8f)
                     .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
+                    .let {
+                        // 배너가 상태표시줄 인셋을 이미 먹었으면 여기서 또 먹지 않는다(이중 패딩 방지).
+                        if (trackingState.isMockData) it
+                        else it.windowInsetsPadding(WindowInsets.systemBars.only(WindowInsetsSides.Top))
+                    }
             ) {
 
                 when (homeState.selectedTab) {

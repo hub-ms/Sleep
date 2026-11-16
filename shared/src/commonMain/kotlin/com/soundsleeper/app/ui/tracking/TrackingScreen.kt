@@ -48,6 +48,7 @@ import com.soundsleeper.app.ui.alarm.CommonTimeSection
 import com.soundsleeper.app.ui.component.CurrentMusicCard
 import com.soundsleeper.app.ui.component.CustomDialog
 import com.soundsleeper.app.ui.component.DialogAction
+import com.soundsleeper.app.ui.component.MockDataBanner
 import com.soundsleeper.app.ui.home.MusicBrowserSection
 import com.soundsleeper.app.ui.music.MusicContract
 import com.soundsleeper.app.ui.theme.IconSize
@@ -154,6 +155,13 @@ fun TrackingContent(
                 return@HorizontalPager
             }
             Box(modifier = Modifier.fillMaxSize()) {
+            if (trackingState.isMockData) {
+                MockDataBanner(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .windowInsetsPadding(WindowInsets.statusBars)
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()

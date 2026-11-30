@@ -134,6 +134,7 @@ fun MonthCalendarDayCell(
     date: LocalDate,
     isSelected: Boolean,
     hasData: Boolean,
+    isCurrentMonth: Boolean = true,
     score: Int?,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -162,12 +163,12 @@ fun MonthCalendarDayCell(
                     text = date.day.toString(),
                     style = MaterialTheme.typography.bodyText,
                     fontWeight = FontWeight.Normal,
-                    color = if (hasData) onBackground else onBackground.copy(alpha = 0.35f)
+                    color = if (hasData && isCurrentMonth) onBackground else onBackground.copy(alpha = 0.35f)
                 )
             }
             Box(
                 modifier = Modifier
-                    .size(7.dp)
+                    .size(8.dp)
                     .clip(CircleShape)
                     .background(
                         if (hasData && score != null) scoreColor.getColorForScore(score)

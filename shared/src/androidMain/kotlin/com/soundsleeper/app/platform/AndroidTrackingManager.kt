@@ -2,6 +2,8 @@
 
 package com.soundsleeper.app.platform
 
+import com.soundsleeper.app.util.BreathFeatureExtractor
+import com.soundsleeper.app.util.SleepAnalyzer
 import android.Manifest
 import android.content.Context
 import android.content.Intent
@@ -18,6 +20,7 @@ import cafe.adriel.voyager.core.annotation.InternalVoyagerApi
 import com.russhwolf.settings.ExperimentalSettingsApi
 import com.soundsleeper.app.domain.model.EnvironmentFeature
 import com.soundsleeper.app.enum_.PredictionStageType
+import com.soundsleeper.app.domain.alarm.decideSmartWake
 import com.soundsleeper.app.domain.model.SleepMinuteAggregate
 import com.soundsleeper.app.domain.model.Stats
 import com.soundsleeper.app.domain.repository.SleepSessionRepository
@@ -58,8 +61,11 @@ import kotlin.math.abs
 import kotlin.math.sqrt
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.ExperimentalTime
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaLog
 
 
+/** 가속도 표본 하나(x, y, z m/s²와 수신 시각). */
 data class RawAccel(val values: FloatArray, val timestamp: Long) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -80,7 +86,9 @@ data class RawAccel(val values: FloatArray, val timestamp: Long) {
     }
 }
 
+/** 소음 표본 하나(dB와 수신 시각). */
 data class RawNoise(val db: Float, val timestamp: Long)
+/** 자이로 표본 하나(x, y, z rad/s와 수신 시각). */
 data class RawGyro(val values: FloatArray, val timestamp: Long) {
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
@@ -125,12 +133,17 @@ class AndroidTrackingManager(
     private val audioSystem: AudioSystem,
     private val activeSessionStore: ActiveSessionStore,
     private val wakeAlarmScheduler: WakeAlarmScheduler,
+    /** 이번 에포크의 초음파 호흡 피처를 주입할 분석기(싱글톤). [SleepAnalyzer.pendingEpochBreath] 참고. */
+    private val sleepAnalyzer: SleepAnalyzer,
     /**
      * 모델 파일이 없을 때 [SleepStageClassifier]의 mock 수면단계로 넘어가도 되는지.
-     * AndroidModule이 AppConfig.isDebug를 넘기므로 **릴리즈 빌드에서는 false**이고,
-     * 그 경우 모델이 없으면 지금까지처럼 측정을 거부한다(가짜 리포트가 사용자에게 나가지 않도록).
+     * AndroidModule이 `isDebug || allowMockModelInRelease`를 넘긴다 — 디버그 빌드와 내부 테스트용 release
+     * 빌드(local.properties `allow.mock.model.release=true`)에서만 true다. false면 모델이 없을 때
+     * 측정을 거부한다(프로덕션에서 가짜 리포트가 사용자에게 나가지 않도록).
      */
-    private val allowMockModel: Boolean
+    private val allowMockModel: Boolean,
+    /** [com.soundsleeper.app.LaunchFeatures.smartAlarm]. false면 저장된 설정과 무관하게 정시 알람만 울린다. */
+    private val smartAlarmAvailable: Boolean = true,
 ) : TrackingManager, SensorEventListener {
     private var scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
@@ -189,6 +202,10 @@ class AndroidTrackingManager(
    @Volatile private var isCleanedUp = false
    @Volatile private var isFinishing = false
 
+    /** 측정 시작 때 읽어 둔 스마트 알람 설정. 측정 중 설정 화면에서 바꿔도 이번 밤에는 반영하지 않는다. */
+    @Volatile private var smartAlarmEnabled = false
+    @Volatile private var smartAlarmRangeMinutes = 0
+
     companion object {
         private const val MIN_TRACKING_MINUTES = 30
         private const val WINDOW_DURATION_SECONDS = 30
@@ -206,6 +223,7 @@ class AndroidTrackingManager(
         private const val MIN_CONSECUTIVE_DANGER_BUCKETS = 2 // 연속 2버킷(60초) 이상 지속되어야 위험으로 판단
         private const val MIN_ENV_WINDOWS = (MIN_TRACKING_MINUTES * 60) / ENV_SAMPLE_INTERVAL_SECONDS
 
+        /** 측정 종료 시 버퍼에서 꺼낸 분석 입력(30초 창들, 환경 표본, 창 시각). */
         private data class CaptureResult(
             val sensorData: List<List<FloatArray>>,
             val environmentFeatures: List<EnvironmentFeature>,
@@ -223,6 +241,8 @@ class AndroidTrackingManager(
         // "측정 종료 → 리포트 화면 이동"이 되는지 빠르게 확인할 수 있다. 단, 네 수면단계가
         // 모두 나오는 건 실제 5분 이상일 때다(SleepStageClassifier.MOCK_TIME_SCALE 참고).
         private const val MOCK_MIN_WINDOWS = 2
+        /** QA 하트비트(TRACK_HEARTBEAT) 간격(분). */
+        private const val QA_HEARTBEAT_MINUTES = 10L
         private const val MOCK_MIN_ENV_WINDOWS = 1
 
         // 수면음악 기본 볼륨(기존 playMusic/알람 하드코딩과 동일한 값).
@@ -278,6 +298,7 @@ class AndroidTrackingManager(
                 "AndroidTrackingManager",
                 "백업 알람 복구 중인 세션 — 유실 안내 건너뜀: sessionId=${interrupted.sessionId}"
             )
+            QaLog.log(QaEvent.RECOVER, "sessionId" to interrupted.sessionId, "result" to "skip_fallback_handling")
             return
         }
 
@@ -289,8 +310,17 @@ class AndroidTrackingManager(
                 "AndroidTrackingManager",
                 "측정 중 프로세스 재시작 감지(아직 기상 전) — 세션/백업 알람 보존: sessionId=${interrupted.sessionId}"
             )
+            QaLog.log(
+                QaEvent.RECOVER, "sessionId" to interrupted.sessionId, "result" to "kept_before_wake",
+                "startAt" to interrupted.startTimeMillis, "wakeAt" to endInstant.toEpochMilliseconds(),
+                "measuringResumed" to false,
+            )
             return
         }
+        QaLog.log(
+            QaEvent.RECOVER, "sessionId" to interrupted.sessionId, "result" to "fallback_wake_after_due",
+            "startAt" to interrupted.startTimeMillis, "wakeAt" to endInstant.toEpochMilliseconds(),
+        )
 
         Log.w(
             "AndroidTrackingManager",
@@ -330,9 +360,11 @@ class AndroidTrackingManager(
             != PackageManager.PERMISSION_GRANTED
         ) {
             Log.e("AndroidTrackingManager", "RECORD_AUDIO 권한이 없어 수면 측정을 시작할 수 없습니다")
+            QaLog.log(QaEvent.TRACK_BLOCKED, "sessionId" to sessionId, "reason" to "mic_permission_denied", "where" to "manager")
             _trackingState.update { it.copy(permissionDenied = true) }
             return
         }
+        QaLog.log(QaEvent.TRACK_START, "sessionId" to sessionId, "step" to "request_fgs", "durationMin" to durationMillis / 60_000)
 
         val serviceIntent = Intent(context, SleepTrackingService::class.java).apply {
             action = SleepTrackingService.ACTION_START
@@ -348,6 +380,7 @@ class AndroidTrackingManager(
     // 이 경로로 안전하게 종료하고 State를 통해 UI에 알린다.
     fun notifyPermissionDenied() {
         Log.e("AndroidTrackingManager", "RECORD_AUDIO 권한이 없어 수면 측정을 시작할 수 없습니다")
+        QaLog.log(QaEvent.TRACK_BLOCKED, "reason" to "mic_permission_denied", "where" to "service")
         _trackingState.update { it.copy(permissionDenied = true) }
         onRequestStopForeground?.invoke()
     }
@@ -357,6 +390,10 @@ class AndroidTrackingManager(
         val initResult = sleepSessionRepository.initializeModel()
         if (initResult.isFailure) {
             Log.e("TrackingService", "모델 초기화 실패", initResult.exceptionOrNull())
+            QaLog.log(
+                QaEvent.TRACK_BLOCKED, "reason" to "model_init_failed",
+                "error" to initResult.exceptionOrNull()?.let { it::class.simpleName },
+            )
             clear()
             // 포그라운드 알림이 "수면 측정 중.."에 영구히 머무르지 않도록 정리 콜백을 호출한다.
             onRequestStopForeground?.invoke()
@@ -456,22 +493,21 @@ class AndroidTrackingManager(
                 )
             )
 
-            // 신규(Phase 8): 같은 30초 구간에 완성된 오디오 에포크가 있으면 함께 넘긴다.
-            // consumeLatestAudioEpoch()는 한 번 꺼내면 비워지므로, 여기서 정확히 한 번만 호출한다.
-            val audioEpoch = sensorBridge.consumeLatestAudioEpoch()
-
-            // 실험적(Phase 9): 초음파 호흡 추정치. 아직 판정/저장에는 안 쓰고 실기기
-            // 관찰용으로만 로그에 남긴다 — ml/script/ultrasonic_breath_sensing.py +
-            // UltrasonicBreathSensor 교차검증(오차 1회/분 이내)이 실제 세션 조건
-            // (수면음악 재생 중, 30초 에포크 경계)에서도 유지되는지 지켜보는 단계다.
-            sensorBridge.consumeLatestBreathRateBpm()?.let { bpm ->
-                Log.d("SleepTracker", "[실험] 초음파 추정 호흡수: ${bpm}회/분")
+            // 초음파 호흡 피처 6열을 이번 에포크 입력으로 주입한다(수면 단계 모델의 breath_input).
+            // 소음 스트림의 30초 경계와 가속도 창의 경계는 위상이 달라 최대 30초 어긋날 수 있다 —
+            // 피처 자체가 60초 추적 창 통계라 그 정도 어긋남은 영향이 작다. 없으면 null → 0 행.
+            val breath = sensorBridge.consumeLatestBreathFeatures()
+            breath?.let {
+                Log.d(
+                    "SleepTracker",
+                    "초음파 호흡: ${it[0] * 60f}회/분, 규칙성=${it[4]}, 품질=${it[BreathFeatureExtractor.QUALITY_IDX]}",
+                )
             }
+            sleepAnalyzer.pendingEpochBreath = breath
 
             sleepSessionRepository.analyzeSleepData(
                 sensorData = windowData,
                 environmentFeature = currentEnv,
-                rawAudioEpochSamples = audioEpoch,
             )
                 .onSuccess { analysis ->
                     Log.d("SleepTracker", "analyzeSleepData success, history size 증가")
@@ -479,8 +515,9 @@ class AndroidTrackingManager(
                     _trackingState.update {
                         it.copy(currentSleepStageType = analysis.predictionStageType)
                     }
-                    onNotificationUpdate?.invoke("수면 단계: ${analysis.predictionStageType.name}")
+                    // 알림에는 수면 단계(N3 등 내부 코드)를 노출하지 않는다 — 측정 중 안내만 보여 준다.
                     applyStageVolume(analysis.predictionStageType)
+                    maybeTriggerSmartWake(analysis.predictionStageType)
                 }
                 .onFailure { Log.e("SleepTracker", "analyzeSleepData 실패", it) }
         }
@@ -505,9 +542,8 @@ class AndroidTrackingManager(
     private fun startAllSensors() {
         startMeasuring()
         sensorBridge.startNoiseSensor(scope)
-        sensorBridge.startGyroscopeSensor(scope) // 👈 자이로스코프 데이터 수집 시작
-        // 실험적(Phase 9): 초음파 호흡 감지. 아직 판정에는 안 쓰고 로그만 남긴다
-        // (handleWindow의 consumeLatestBreathRateBpm 참고).
+        // 초음파 호흡 감지 — 에포크마다 호흡 피처 6열을 모델 입력으로 넣는다
+        // (handleWindow 의 consumeLatestBreathFeatures 참고).
         sensorBridge.startUltrasonicCarrier(scope)
     }
 
@@ -527,6 +563,63 @@ class AndroidTrackingManager(
         }
     }
 
+    /**
+     * 스마트 알람: 기상 시각 전 설정 범위 안에서 처음으로 얕은 단계가 나오면 알람을 일찍 울린다.
+     * 판정은 [decideSmartWake]. 끝내 얕은 단계가 안 나오면 [startElapsedTimeUpdater]가 정시에 울린다.
+     */
+    private suspend fun maybeTriggerSmartWake(stage: PredictionStageType) {
+        val state = _trackingState.value
+        if (!state.isTracking || state.isAlarmTriggered) return
+        val tz = TimeZone.currentSystemDefault()
+        val nowMillis = System.currentTimeMillis()
+        val endMillis = state.trackingEndTime.toInstant(tz).toEpochMilliseconds()
+        val shouldWake = decideSmartWake(
+            nowMillis = nowMillis,
+            startMillis = state.trackingStartTime.toInstant(tz).toEpochMilliseconds(),
+            endMillis = endMillis,
+            enabled = smartAlarmEnabled,
+            rangeMinutes = smartAlarmRangeMinutes,
+            stage = stage,
+            isMock = classifier.isMockMode(),
+        )
+        if (!shouldWake) return
+        Log.d("AndroidTrackingManager", "스마트 알람: 얕은 수면($stage) 감지, ${(endMillis - nowMillis) / 60_000}분 일찍 기상")
+        QaLog.log(
+            QaEvent.ALARM_FIRE, "path" to "smart", "sessionId" to state.sessionId,
+            "scheduledAt" to endMillis, "firedAt" to nowMillis, "deltaSec" to (nowMillis - endMillis) / 1000,
+            "stage" to stage.name, "rangeMin" to smartAlarmRangeMinutes,
+        )
+        triggerWakeAlarm()
+    }
+
+    /** 마지막으로 알림에 반영한 경과 분 — 같은 분이면 notify 하지 않는다. */
+    private var lastNotifiedElapsedMinutes: Long = -1
+
+    private fun trackingNotificationText(hours: Long, minutes: Long): String =
+        if (hours > 0) "수면 측정 중 · ${hours}시간 ${minutes}분" else "수면 측정 중 · ${minutes}분"
+
+    /**
+     * 측정 중 [QA_HEARTBEAT_MINUTES]분마다 남기는 생존 신호. 밤샘 측정(NIGHT/STAB/BAT/MEM)에서
+     * 하트비트 간격이 벌어지거나 끊기면 그 구간에 측정이 멈췄다는 뜻이다.
+     */
+    private fun logHeartbeat(elapsedMinutes: Long) {
+        if (!QaLog.isEnabled) return
+        val rt = Runtime.getRuntime()
+        val pm = context.getSystemService(android.os.PowerManager::class.java)
+        QaLog.log(
+            QaEvent.TRACK_HEARTBEAT,
+            "sessionId" to _trackingState.value.sessionId,
+            "elapsedMin" to elapsedMinutes,
+            "sensorWindows" to capturedSensorWindows.size,
+            "envWindows" to capturedEnvironmentFeatures.size,
+            "mock" to _trackingState.value.isMockData,
+            "heapUsedMb" to (rt.totalMemory() - rt.freeMemory()) / (1024 * 1024),
+            "interactive" to pm?.isInteractive,
+            "powerSave" to pm?.isPowerSaveMode,
+            "thermal" to pm?.currentThermalStatus,
+        )
+    }
+
     /** 1초마다 경과 시간을 갱신하고 알림 문구를 바꾸며, 기상 시각에 도달하면 [triggerWakeAlarm]을 호출한다. */
     private fun startElapsedTimeUpdater() {
         scope.launch {
@@ -543,7 +636,13 @@ class AndroidTrackingManager(
                 val totalSeconds = elapsedMillis / 1000
                 val hours = totalSeconds / 3600
                 val minutes = (totalSeconds % 3600) / 60
-                onNotificationUpdate?.invoke("측정 시간: ${hours}시간 ${minutes}분")
+                // 예전엔 1초마다 notify 해서(분 단위 문구인데도) 알림이 계속 갱신됐다. 분이 바뀔 때만 갱신한다.
+                val elapsedMinutes = totalSeconds / 60
+                if (elapsedMinutes != lastNotifiedElapsedMinutes) {
+                    lastNotifiedElapsedMinutes = elapsedMinutes
+                    onNotificationUpdate?.invoke(trackingNotificationText(hours, minutes))
+                    if (elapsedMinutes % QA_HEARTBEAT_MINUTES == 0L) logHeartbeat(elapsedMinutes)
+                }
 
                 val endInstant = _trackingState.value.trackingEndTime
                     .toInstant(TimeZone.currentSystemDefault())
@@ -551,6 +650,10 @@ class AndroidTrackingManager(
 
                 if (!_trackingState.value.isAlarmTriggered && nowMillis >= endMillis) {
                     Log.d("AndroidTrackingManager", "기상 시간 도달! 알람 트리거 시작")
+                    QaLog.log(
+                        QaEvent.ALARM_FIRE, "path" to "primary", "sessionId" to _trackingState.value.sessionId,
+                        "scheduledAt" to endMillis, "firedAt" to nowMillis, "deltaSec" to (nowMillis - endMillis) / 1000,
+                    )
                     triggerWakeAlarm()
                 }
 
@@ -609,6 +712,12 @@ class AndroidTrackingManager(
         durationMinutes: Int
     ) {
         Log.w("AndroidTrackingManager", "performFallbackWake() - 백업 경로로 기상 알람 복구")
+        val qaNow = System.currentTimeMillis()
+        val qaScheduled = startTimeMillis + durationMinutes * 60_000L
+        QaLog.log(
+            QaEvent.ALARM_FIRE, "path" to "fallback", "sessionId" to sessionId,
+            "scheduledAt" to qaScheduled, "firedAt" to qaNow, "deltaSec" to (qaNow - qaScheduled) / 1000,
+        )
         isFinishing = false
         if (scope.coroutineContext[Job]?.isActive != true) {
             scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
@@ -696,6 +805,12 @@ class AndroidTrackingManager(
 
             classifier.initialize(context, allowMock = allowMockModel)
             if (!initializeModel()) return@launch
+            QaLog.log(QaEvent.TRACK_START, "sessionId" to sessionId, "step" to "model_ready", "mock" to classifier.isMockMode())
+
+            sleepSettingRepository.observeSettings().first().alarm.let {
+                smartAlarmEnabled = smartAlarmAvailable && it.isSmartAlarmEnabled
+                smartAlarmRangeMinutes = it.smartAlarmRange
+            }
 
             playMusic(musicName)
             startAllSensors()
@@ -727,7 +842,13 @@ class AndroidTrackingManager(
             // 서비스가 살아있는 한 아래 startElapsedTimeUpdater()가 정각에 알람을 울리고
             // 이 예약을 취소한다. 여기서는 그게 안 됐을 경우를 위한 백업만 건다.
             wakeAlarmScheduler.schedule(sessionId, endTime.toInstant(tz).toEpochMilliseconds())
-            onNotificationUpdate?.invoke("수면 측정 중..")
+            QaLog.log(
+                QaEvent.TRACK_START, "sessionId" to sessionId, "step" to "started",
+                "startAt" to startTime.toEpochMilliseconds(), "wakeAt" to endTime.toInstant(tz).toEpochMilliseconds(),
+                "durationMin" to durationMillis / 60_000, "music" to musicName, "mock" to classifier.isMockMode(),
+            )
+            lastNotifiedElapsedMinutes = -1
+            onNotificationUpdate?.invoke("수면 측정 중")
             startElapsedTimeUpdater()
         }
     }
@@ -744,6 +865,7 @@ class AndroidTrackingManager(
         // DB에 저장되지 않는데도 리포트 화면은 그 sessionId 로 넘어가 10초를 허비했다.
         if (isFinishing) {
             Log.w("AndroidTrackingManager", "performFinish() 중복 호출 무시")
+            QaLog.log(QaEvent.TRACK_STOP, "step" to "duplicate_ignored")
             return
         }
         isFinishing = true
@@ -769,6 +891,15 @@ class AndroidTrackingManager(
             stopSensors()
 
             val capture = collectCapturedData()
+            val qaState = _trackingState.value
+            val qaTz = TimeZone.currentSystemDefault()
+            val qaStartMs = qaState.trackingStartTime.toInstant(qaTz).toEpochMilliseconds()
+            val qaEndMs = System.currentTimeMillis()
+            QaLog.log(
+                QaEvent.TRACK_STOP, "sessionId" to qaState.sessionId, "step" to "sensors_stopped",
+                "startAt" to qaStartMs, "endAt" to qaEndMs, "durMin" to (qaEndMs - qaStartMs) / 60_000,
+                "sensorWindows" to capture.sensorData.size, "envWindows" to capture.environmentFeatures.size,
+            )
             // mock 여부는 allowMockModel(= isDebug)이 아니라 분류기의 실제 상태로 판단한다 —
             // mock은 "디버그 빌드 **그리고** 모델 없음"일 때만 켜지므로, 디버그 빌드에 실제
             // 모델을 넣어 둔 경우 임계값이 실수로 낮아져선 안 된다.
@@ -780,6 +911,11 @@ class AndroidTrackingManager(
                     "TrackingService",
                     "데이터 부족: 센서 ${capture.sensorData.size}/$minWindows, " +
                         "환경 ${capture.environmentFeatures.size}/$minEnvWindows (mock=$isMock)"
+                )
+                QaLog.log(
+                    QaEvent.TRACK_STOP, "sessionId" to qaState.sessionId, "step" to "result", "result" to "insufficient_data",
+                    "sensorWindows" to capture.sensorData.size, "minWindows" to minWindows,
+                    "envWindows" to capture.environmentFeatures.size, "minEnvWindows" to minEnvWindows,
                 )
                 onRequestStopForeground?.invoke()
                 activeSessionStore.clear()
@@ -844,7 +980,6 @@ class AndroidTrackingManager(
         isCleanedUp = true
         runCatching { stopMeasuring() }
         runCatching { sensorBridge.stopNoiseSensor() }
-        runCatching { sensorBridge.stopGyroscopeSensor() } // 👈 자이로스코프 중단
         runCatching { sensorBridge.stopUltrasonicCarrier() }
         runCatching { musicPlayer.stop() }
     }
@@ -860,6 +995,7 @@ class AndroidTrackingManager(
             // 여기서 그냥 빠져나가면 isFinished 가 끝내 서지 않아, 화면은 10초 타임아웃을
             // 모두 기다린 뒤 존재하지 않는 세션의 리포트로 넘어간다.
             Log.e("TrackingService", "sessionId 가 없어 분석을 건너뜁니다")
+            QaLog.log(QaEvent.ANALYZE, "result" to "fail", "reason" to "no_session_id")
             _trackingState.update { it.copy(isFinished = true, finishedSessionId = null) }
             return
         }
@@ -876,6 +1012,8 @@ class AndroidTrackingManager(
             // 여기서 insertSession()을 또 부르면 같은 세션을 중복 저장하고, 그 함수는
             // runCatching 없이 네트워크 호출을 하므로 실패 시 이 코루틴이 그대로 죽는다.
             activeSessionStore.clear()
+            QaLog.log(QaEvent.ANALYZE, "sessionId" to report.sessionId, "result" to "ok", "where" to "tracking_finish")
+            QaLog.log(QaEvent.TRACK_STOP, "sessionId" to report.sessionId, "step" to "result", "result" to "saved")
             _trackingState.update {
                 it.copy(
                     isFinished = true,
@@ -887,6 +1025,8 @@ class AndroidTrackingManager(
             onRequestStopForeground?.invoke()
         }.onFailure { e ->
             Log.e("TrackingService", "분석 실패", e)
+            QaLog.log(QaEvent.ANALYZE, "sessionId" to sessionId, "result" to "fail", "error" to e::class.simpleName)
+            QaLog.log(QaEvent.TRACK_STOP, "sessionId" to sessionId, "step" to "result", "result" to "analyze_failed")
             // 🐛 버그 수정: 분석이 실패해도 isFinished를 설정하지 않아, TrackingScreen의 타이머는
             // 이미 멈췄는데(isTracking=false는 위에서 이미 설정됨) 리포트 화면으로는 영원히
             // 넘어가지 못하고 멈춰 있는 상태가 됐습니다. 실패해도 isFinished는 true로 설정해
@@ -1036,7 +1176,7 @@ class AndroidTrackingManager(
     private fun processMinuteAggregate(bucketTimestamp: Long) {
         if (minuteAccel.isEmpty() && minuteNoise.isEmpty()) return
 
-        // 💡 1주차 로드맵: 가속도계 + 자이로스코프 RAW 데이터 로깅 (7채널, 심박수 제거)
+        // 💡 1주차 로드맵: 가속도계 + 자이로스코프 RAW 데이터 로깅 (7채널)
         // 버킷의 마지막 소음값을 일괄 태깅하지 않고, 각 accel 샘플과 시간상 가장 가까운
         // 소음 샘플을 매칭합니다(accel/noise 모두 타임스탬프 오름차순이므로 two-pointer로 O(n+m)).
         var noiseIdx = 0

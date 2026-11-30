@@ -53,6 +53,7 @@ actual class PlayBillingManager(context: Context) {
         .enableAutoServiceReconnection()
         .build()
 
+    /** 구매 조회용 BillingClient가 연결돼 있지 않으면 연결될 때까지 기다린다. */
     private suspend fun ensureConnected() {
         if (restoreBillingClient.isReady) return
 
@@ -81,6 +82,7 @@ actual class PlayBillingManager(context: Context) {
         }
     }
 
+    /** RevenueCat에서 구독 상품의 요금제·오퍼를 조회해 화면용 상품 정보로 바꾼다. */
     actual suspend fun queryProductDetails(productIds: List<String>): List<BillingProductDetails> {
         // RevenueCat 키가 아직 설정되지 않은 동안(local.properties: revenuecat.api.key)에는
         // Purchases.sharedInstance 접근 자체가 크래시를 일으키므로 isConfigured로 먼저 확인한다.
@@ -102,6 +104,7 @@ actual class PlayBillingManager(context: Context) {
         return products.flatMap { it.toDomainList() }
     }
 
+    /** [planId] 오퍼로 Play 결제 화면을 띄우고 결과 구매를 돌려준다. 사용자가 취소하면 null. */
     @UnstableApi
     actual suspend fun launchPurchaseFlow(
         planId: String
@@ -186,6 +189,7 @@ actual class PlayBillingManager(context: Context) {
         }
     }
 
+    /** Play Billing에서 이 기기 스토어 계정의 구독 구매를 조회한다(구매 복원용). */
     actual suspend fun queryActivePurchases(): List<BillingPurchaseResult> {
         ensureConnected()
         val params = QueryPurchasesParams.newBuilder()
@@ -224,6 +228,7 @@ actual class PlayBillingManager(context: Context) {
         }
     }
 
+    /** RevenueCat 구독 옵션을 화면용 상품 정보로 바꾼다. 정가 단계가 없으면 null. */
     private fun SubscriptionOption.toDomain(
         productId: String
     ): BillingProductDetails? {
@@ -290,6 +295,7 @@ actual class PlayBillingManager(context: Context) {
         PeriodUnit.UNKNOWN -> ""
     }
 
+    /** Play 구매를 서버 검증용 결과로 바꾼다. 상품 ID가 없으면 null. */
     private fun Purchase.toDomain(): BillingPurchaseResult? {
         val productId = products.firstOrNull() ?: return null
 

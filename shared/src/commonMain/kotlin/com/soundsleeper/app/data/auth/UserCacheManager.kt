@@ -6,21 +6,25 @@ import com.soundsleeper.app.data.local.mapper.toUserEntity
 import com.soundsleeper.app.domain.model.SubscriptionStatus
 import com.soundsleeper.app.domain.model.User
 
+/** 로그인한 사용자 정보를 로컬 DB(UserEntity)에 캐시한다. 이 캐시가 바뀌면 로그인 상태 흐름도 다시 흐른다. */
 class UserCacheManager(
     private val userDao: UserDao,
     private val settings: ObservableSettings,
 ) {
+    /** 사용자 정보를 덮어써 저장한다. */
     fun saveUser(user: User) {
         userDao.upsertUser(user.toUserEntity())
 
         settings.putLong("logged_in_user_id", user.userId)
         settings.putString("key_user_email", user.email.orEmpty())
     }
+    /** 서버가 확인한 구독 상태로 캐시의 프리미엄 여부만 바꾼다. */
     fun updatePremiumStatus(subscriptionStatus: SubscriptionStatus) {
         userDao.updatePremiumStatus(
             subscriptionStatus.isPremium
         )
     }
+    /** 캐시된 사용자 정보를 지운다. */
     fun clearUser() {
         userDao.deleteUser()
 

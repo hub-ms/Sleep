@@ -3,6 +3,7 @@ package com.soundsleeper.app.util
 import kotlin.math.abs
 import kotlin.math.sqrt
 
+/** 가속도·자이로 신호에서 움직임 에너지를 계산하는 도우미. */
 object SignalProcessor {
     /**
      * 가속도·자이로 평균값으로부터 "움직임 에너지"를 계산한다.

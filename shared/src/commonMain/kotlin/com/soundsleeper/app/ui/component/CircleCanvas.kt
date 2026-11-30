@@ -58,6 +58,7 @@ fun CircleCanvas(
     }
 }
 
+/** 켜짐/꺼짐을 보여주는 빛나는 원. */
 @Composable
 private fun CircleIndicator(isEnabled: Boolean, shadowColor: Color) {
     // 숫자 피커가 켜짐/꺼짐으로 흐려질 때 콜론도 같은 속도로 따라가야 한 덩어리로 보인다.

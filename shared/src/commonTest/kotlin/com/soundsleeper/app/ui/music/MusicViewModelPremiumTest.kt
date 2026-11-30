@@ -43,7 +43,7 @@ class MusicViewModelPremiumTest {
         val premiumMusic = SleepMusic(
             musicName = "delta",
             title = "Delta",
-            category = MusicCategory.WAVE,
+            category = MusicCategory.AMBIENT,
             imageName = "delta",
             duration = 1800,
             volume = 0.7f,
@@ -99,7 +99,7 @@ class MusicViewModelPremiumTest {
         val waveMusic = SleepMusic(
             musicName = "delta",
             title = "Delta",
-            category = MusicCategory.WAVE,
+            category = MusicCategory.AMBIENT,
             imageName = "delta",
             duration = 1800,
             volume = 0.7f,
@@ -140,7 +140,7 @@ class MusicViewModelPremiumTest {
         val waveMusic = SleepMusic(
             musicName = "delta",
             title = "Delta",
-            category = MusicCategory.WAVE,
+            category = MusicCategory.AMBIENT,
             imageName = "delta",
             duration = 1800,
             volume = 0.7f,
@@ -167,97 +167,6 @@ class MusicViewModelPremiumTest {
         effectCollector.cancel()
     }
 
-    @Test
-    fun `premium user with auto-recommend enabled gets first playable recommendation applied`() = runTest {
-        val premiumUser = User(
-            userId = 1L,
-            email = "a@a.com",
-            nickname = "n",
-            isPremium = true,
-            isActive = true,
-            lastLoginAt = null,
-            createdAt = kotlinx.datetime.LocalDateTime(2026, 1, 1, 0, 0),
-            updatedAt = null,
-        )
-        val authRepository = FakeAuthRepository(
-            AuthStatus.LoggedIn(premiumUser, AuthProvider.GOOGLE, "token")
-        )
-        val premiumGate = PremiumGate(authRepository, backgroundScope)
-        runCurrent()
-
-        val musicA = SleepMusic(
-            musicName = "rain", title = "Rain", category = MusicCategory.NATURE,
-            imageName = "rain", duration = 1800, volume = 0.7f, isPremium = false,
-        )
-        val musicB = SleepMusic(
-            musicName = "wave", title = "Wave", category = MusicCategory.NATURE,
-            imageName = "wave", duration = 1800, volume = 0.7f, isPremium = false,
-        )
-        val settings = MapSettings()
-        settings.putBoolean(
-            com.soundsleeper.app.util.PreferencesKeys.SleepMusic.AUTO_RECOMMEND_ENABLED, true
-        )
-        val player = RecordingMusicPlayer()
-        val viewModel = MusicViewModel(
-            settings = settings,
-            musicRepository = FakeMultiMusicRepository(listOf(musicA, musicB)),
-            musicPlayer = player,
-            trackingManager = FakeTrackingManager(),
-            premiumGate = premiumGate,
-            brainwaveEngine = FakeBrainwaveEngine(),
-            scope = backgroundScope,
-        )
-        runCurrent()
-
-        viewModel.applyRecommendationIfAllowed(listOf(musicB.musicName, musicA.musicName))
-        runCurrent()
-
-        assertEquals(musicB, viewModel.state.value.selectedMusic)
-        assertTrue(viewModel.state.value.isPlaying)
-        assertEquals(1, player.playCalls)
-    }
-
-    @Test
-    fun `auto-recommend does nothing when the setting is off`() = runTest {
-        val premiumUser = User(
-            userId = 1L,
-            email = "a@a.com",
-            nickname = "n",
-            isPremium = true,
-            isActive = true,
-            lastLoginAt = null,
-            createdAt = kotlinx.datetime.LocalDateTime(2026, 1, 1, 0, 0),
-            updatedAt = null,
-        )
-        val authRepository = FakeAuthRepository(
-            AuthStatus.LoggedIn(premiumUser, AuthProvider.GOOGLE, "token")
-        )
-        val premiumGate = PremiumGate(authRepository, backgroundScope)
-        runCurrent()
-
-        val musicA = SleepMusic(
-            musicName = "rain", title = "Rain", category = MusicCategory.NATURE,
-            imageName = "rain", duration = 1800, volume = 0.7f, isPremium = false,
-        )
-        val player = RecordingMusicPlayer()
-        val viewModel = MusicViewModel(
-            settings = MapSettings(), // AUTO_RECOMMEND_ENABLED 기본값 false
-            musicRepository = FakeMultiMusicRepository(listOf(musicA)),
-            musicPlayer = player,
-            trackingManager = FakeTrackingManager(),
-            premiumGate = premiumGate,
-            brainwaveEngine = FakeBrainwaveEngine(),
-            scope = backgroundScope,
-        )
-        runCurrent()
-
-        viewModel.applyRecommendationIfAllowed(listOf(musicA.musicName))
-        runCurrent()
-
-        assertNull(viewModel.state.value.selectedMusic)
-        assertEquals(0, player.playCalls)
-    }
-
     private class FakeMultiMusicRepository(private val musics: List<SleepMusic>) : SleepMusicRepository {
         private val musicFlow = MutableStateFlow(musics)
 
@@ -270,7 +179,6 @@ class MusicViewModelPremiumTest {
 
         override fun getFavoriteMusic(): Flow<List<SleepMusic>> = flowOf(emptyList())
         override suspend fun toggleFavorite(musicName: String) = Unit
-        override suspend fun insertAll(musicList: List<SleepMusic>) = Unit
     }
 
     private class FakeAuthRepository(private val status: AuthStatus = AuthStatus.NotLoggedIn) : AuthRepository {
@@ -302,6 +210,9 @@ class MusicViewModelPremiumTest {
         override suspend fun resetLocalUserData(): Result<Unit> = unsupported()
 
         private fun <T> unsupported(): Result<T> = Result.failure(UnsupportedOperationException())
+
+        override suspend fun updateNickname(nickname: String): Result<User> =
+            Result.failure(UnsupportedOperationException("not used in this test"))
     }
 
     private class FakeSleepMusicRepository(private val music: SleepMusic) : SleepMusicRepository {
@@ -316,7 +227,6 @@ class MusicViewModelPremiumTest {
 
         override fun getFavoriteMusic(): Flow<List<SleepMusic>> = flowOf(emptyList())
         override suspend fun toggleFavorite(musicName: String) = Unit
-        override suspend fun insertAll(musicList: List<SleepMusic>) = Unit
     }
 
     private class RecordingMusicPlayer : MusicPlayer {

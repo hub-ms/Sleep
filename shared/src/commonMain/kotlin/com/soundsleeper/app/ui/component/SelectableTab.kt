@@ -77,6 +77,7 @@ fun <T> SelectableTabGroup(
     }
 }
 
+/** 선택 상태를 강조하는 탭 하나. */
 @Composable
 fun SelectableTab(
     isSelected: Boolean,

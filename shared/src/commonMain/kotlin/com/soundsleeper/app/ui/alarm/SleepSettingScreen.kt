@@ -36,6 +36,9 @@ import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import com.soundsleeper.app.resources.wake_alarm_reliability_action
+import com.soundsleeper.app.resources.wake_alarm_reliability_hint
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -69,8 +72,6 @@ import com.soundsleeper.app.resources.alarm_sound_enable_first_hint
 import com.soundsleeper.app.resources.alarm_sound_label
 import com.soundsleeper.app.resources.alarm_time_setting_description
 import com.soundsleeper.app.resources.bedtime_reminder_label
-import com.soundsleeper.app.resources.wake_alarm_reliability_hint
-import com.soundsleeper.app.resources.wake_alarm_reliability_action
 import com.soundsleeper.app.resources.bedtime_setting_description
 import com.soundsleeper.app.resources.change_alarm_sound
 import com.soundsleeper.app.resources.common_off
@@ -81,6 +82,7 @@ import com.soundsleeper.app.resources.ic_sleep
 import com.soundsleeper.app.resources.ic_volume_high
 import com.soundsleeper.app.resources.ic_volume_low
 import com.soundsleeper.app.resources.ic_volume_mute
+import com.soundsleeper.app.resources.music_timer_minutes_format
 import com.soundsleeper.app.resources.mypage_sleep_alarm_setting
 import com.soundsleeper.app.resources.setting_alarm
 import com.soundsleeper.app.resources.setting_smart_alarm
@@ -95,6 +97,7 @@ import com.soundsleeper.app.resources.volume_level_label
 import com.soundsleeper.app.resources.wake_label
 import com.soundsleeper.app.ui.component.CircleCanvas
 import com.soundsleeper.app.ui.component.DialTrack
+import com.soundsleeper.app.ui.component.PillChipGroup
 import com.soundsleeper.app.ui.component.ScreenTopBar
 import com.soundsleeper.app.ui.component.SelectableCard
 import com.soundsleeper.app.ui.component.ToggleSettingItem
@@ -132,12 +135,14 @@ import kotlin.math.roundToInt
 private val DISABLED_TINT: Color
     @Composable get() = onBackground.copy(alpha = 0.4f)
 
+/** 수면 설정 화면의 섹션 종류와 라벨. */
 enum class Setting(val labelRes: StringResource) {
     BEDTIME_REMINDER(Res.string.bedtime_reminder_label), ALARM(Res.string.setting_alarm), SMART_ALARM(
         Res.string.setting_smart_alarm
     )
 }
 
+/** 수면 설정 화면: 취침 알림, 기상 알람(시각·소리·음량), 스마트 알람. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SleepSettingContent(
@@ -183,8 +188,10 @@ fun SleepSettingContent(
                     showSoundSelection = true
                 }
             )
+            // 정확한 알람·전체화면 알림 권한이 없으면(안드로이드 14+ 에서 기본 거부되기도 한다)
+            // 기상 알람이 늦게 울리거나 잠금화면 위로 뜨지 않는다. 계산만 되고 그려지지 않던 안내.
             if (showWakeAlarmReliabilityHint && alarmState.isAlarmEnabled) {
-                WakeAlarmReliabilityHint(onClick = onRequestWakeAlarmReliability)
+                WakeAlarmReliabilityBanner(onRequest = onRequestWakeAlarmReliability)
             }
             if (showSoundSelection) {
                 ModalBottomSheet(
@@ -208,7 +215,7 @@ fun SleepSettingContent(
                         )
                     }
                 ) {
-                    var currentVolume by remember { mutableFloatStateOf(0.5f) }
+                    var currentVolume by remember { mutableFloatStateOf(alarmState.appVolume) }
                     var selectedVolume by remember { mutableFloatStateOf(snapVolume(currentVolume)) }
                     LaunchedEffect(currentVolume) { selectedVolume = snapVolume(currentVolume) }
                     val accentColor = when (selectedVolume) {
@@ -265,7 +272,10 @@ fun SleepSettingContent(
                                     dotColor = onBackground.copy(0.4f),
                                     selectedItem = currentVolume,
                                     fillFromEnd = false,
-                                    onSelectItem = onChangeVolume,
+                                    onSelectItem = { targetVolume ->
+                                        currentVolume = targetVolume
+                                        onChangeVolume(targetVolume)
+                                    },
                                     fractionToItem = { inputFraction ->
                                         // [핵심] 터치 비율을 받아서 볼륨 스냅 함수(snapVolume)를 적용하여 Float 반환
                                         snapVolume(inputFraction)
@@ -369,6 +379,7 @@ fun SleepSettingContent(
     }
 }
 
+/** 화면 위쪽의 취침·기상 시각과 예상 수면 시간 요약. */
 @Composable
 @ExperimentalMaterial3Api
 fun AlarmTopStatusSection(
@@ -429,7 +440,7 @@ fun AlarmTopStatusSection(
                 }
             )
 
-            if (alarmState.isAlarmEnabled) {
+            if (alarmState.isAlarmEnabled && alarmState.isSmartAlarmAvailable) {
                 ToggleSettingItem(
                     title = stringResource(Setting.SMART_ALARM.labelRes),
                     checked = alarmState.isSmartAlarmEnabled,
@@ -439,48 +450,26 @@ fun AlarmTopStatusSection(
                 )
 
                 if (alarmState.isSmartAlarmEnabled) {
-                    // 스마트 알람 영역 내부 구현 예시
-                    val sortedRanges =
-                        remember(alarmState.smartAlarmRangeList) { alarmState.smartAlarmRangeList.sorted() }
+                    val sortedRanges = remember(alarmState.smartAlarmRangeList) { alarmState.smartAlarmRangeList.sorted() }
 
                     if (sortedRanges.isNotEmpty()) {
+                        // 저장된 값이 목록에 없으면(옛 버전에서 다른 범위를 저장한 경우) 첫 값으로 본다.
+                        val selectedMinutes = alarmState.selectedSmartAlarmRange
+                            .takeIf { it in sortedRanges } ?: sortedRanges.first()
 
-                        // 인덱스를 fraction으로 매핑하는 헬퍼 (기존 작성 구조 유지)
-                        fun fractionForIndex(index: Int): Float =
-                            if (sortedRanges.size <= 1) 1f else 1f - index / (sortedRanges.size - 1f)
-
-                        val selectedIndex = sortedRanges.indexOf(alarmState.selectedSmartAlarmRange)
-                            .coerceAtLeast(0)
-                        val selectedMinutes = sortedRanges[selectedIndex]
-                        val currentFraction = fractionForIndex(selectedIndex)
-
-
-
-                        DialTrack(
-                            fraction = currentFraction,
-                            dotCount = sortedRanges.size - 1,
-                            progressBrush = Brush.horizontalGradient(listOf(primary, secondary)),
-                            trackColor = onBackground.copy(0.1f),
-                            dotColor = onBackground.copy(0.4f),
+                        // 종료 타이머·페이드아웃과 같은 칩 UI. 예전 슬라이더(DialTrack)는 걷어냈다 —
+                        // 값이 3개뿐이라 끌어서 고르는 것보다 바로 누르는 쪽이 빠르다.
+                        // ⚠️ selectedItem 은 **분 값**이어야 한다. 예전에 인덱스(0/1/2)를 넘겨서
+                        // 15/30/60 과 한 번도 일치하지 않아 아무 칩도 선택 표시가 안 됐다.
+                        PillChipGroup(
+                            modifier = Modifier.align(Alignment.CenterHorizontally),
+                            items = sortedRanges,
                             selectedItem = selectedMinutes,
-                            fillFromEnd = true, // 끝에서부터 채우는 사양 대응
-                            onSelectItem = onSelectSmartAlarmRange,
-                            fractionToItem = { inputFraction ->
-                                val totalSteps = sortedRanges.size - 1
-                                // fillFromEnd 가 참이므로 비율 뒤집기 보정
-                                val invertedFraction = 1f - inputFraction
-                                val nearestIndex = (invertedFraction * totalSteps).roundToInt()
-                                    .coerceIn(0, totalSteps)
-                                sortedRanges[nearestIndex]
-                            }
-                        ) {
-                            // 스마트 알람용 핸들 UI
-                            Surface(
-                                modifier = Modifier.size(32.dp),
-                                shape = RoundedCornerShape(16.dp),
-                                color = onBackground,
-                                shadowElevation = 4.dp
-                            ) {}
+                            onSelectItem = { option ->
+                                onSelectSmartAlarmRange(option)
+                            },
+                        ) { option ->
+                            stringResource(Res.string.music_timer_minutes_format, option)
                         }
                         Text(
                             text = stringResource(
@@ -503,49 +492,42 @@ fun AlarmTopStatusSection(
 }
 
 /**
- * 기상 알람이 OS 백업 알람(정확한 알람/전체화면 알림 권한)까지 받을 수 있게 안내하는
- * 인라인 힌트. 진입할 때마다 뜨는 모달 다이얼로그 대신, AlarmStatusCard의 "기상 알람을
- * 먼저 활성화해주세요" 같은 인라인 톤을 그대로 따른다 — 이 화면에서 모달을 또 띄우면
- * 지난 폴리싱에서 뺀 배터리 최적화 다이얼로그와 같은 불만이 반복된다.
- */
-@Composable
-private fun WakeAlarmReliabilityHint(onClick: () -> Unit) {
-    Surface(
-        modifier = Modifier
-            .padding(8.dp)
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        color = surface,
-    ) {
-        Row(
-            modifier = Modifier.padding(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Text(
-                text = stringResource(Res.string.wake_alarm_reliability_hint),
-                style = MaterialTheme.typography.caption,
-                color = textSecondary,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = stringResource(Res.string.wake_alarm_reliability_action),
-                style = MaterialTheme.typography.caption,
-                color = primary,
-                fontWeight = FontWeight.Bold,
-            )
-        }
-    }
-}
-
-/**
  * 시각 피커 옆 아이콘.
  *
  * 예전에는 피커가 꺼져 있어도 아이콘만 원래 색으로 남아 켜진 것처럼 보였다.
  * 꺼지면 숫자와 같이 흐려지고, 켜지면 하단 탭바의 선택 아이콘과 같은 방식
  * (흐린 복제본을 아래 깔아 번지게 하는 것)으로 주위를 빛나게 한다.
  */
+/** 기상 알람 신뢰성(권한) 안내 한 줄 배너 — 문구 + "허용하기" 버튼. */
+@Composable
+private fun WakeAlarmReliabilityBanner(onRequest: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        shape = RoundedCornerShape(12.dp),
+        color = warning.copy(alpha = 0.12f),
+    ) {
+        Row(
+            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = stringResource(Res.string.wake_alarm_reliability_hint),
+                style = MaterialTheme.typography.caption,
+                color = onBackground,
+                modifier = Modifier.weight(1f),
+            )
+            TextButton(onClick = onRequest) {
+                Text(
+                    text = stringResource(Res.string.wake_alarm_reliability_action),
+                    style = MaterialTheme.typography.caption,
+                    color = primary,
+                    fontWeight = FontWeight.Bold,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 fun PickerStateIcon(
     painter: Painter,
@@ -656,6 +638,7 @@ private fun BedtimeStatusColumn(
     )
 }
 
+/** 기상 시각 요약 칸. */
 @Composable
 private fun WakeStatusColumn(
     alarmState: AlarmContract.State,
@@ -679,6 +662,7 @@ private fun WakeStatusColumn(
     )
 }
 
+/** 라벨과 시각을 세로로 보여주는 요약 칸. */
 @Composable
 private fun StatusColumn(
     icon: Painter,
@@ -778,7 +762,7 @@ private fun AlarmSoundRow(
         Text(
             text = if (isEnabled) stringResource(ResourceMapper.getAlarmTitleRes(selectedAlarm.id))
             else stringResource(Res.string.alarm_sound_enable_first_hint),
-            style = MaterialTheme.typography.caption,
+            style = MaterialTheme.typography.bodyText,
             color = if (isEnabled) onBackground else DISABLED_TINT,
         )
         if (onChangeAlarmSound != null && alarmState.isAlarmEnabled) {
@@ -794,6 +778,7 @@ private fun AlarmSoundRow(
     }
 }
 
+/** 켜기/끄기 토글과 시각 피커를 묶은 섹션(알람·취침 알림 공용). */
 @Composable
 fun CommonTimeSection(
     pickerKey: String,
@@ -829,6 +814,7 @@ fun CommonTimeSection(
     }
 }
 
+/** 시·분 무한 스크롤 피커. 분이 한 바퀴 돌면 시도 따라 넘어간다. */
 @Composable
 fun CommonTimePicker(
     pickerKey: String,
@@ -964,6 +950,7 @@ fun CommonTimePicker(
     }
 }
 
+/** 한 번에 너무 많이 넘어가지 않도록 플링 속도를 제한한 스냅 동작. */
 @Composable
 fun rememberLimitedSnapFlingBehavior(listState: LazyListState): FlingBehavior {
     val snapFling =
@@ -1004,9 +991,11 @@ private const val VOLUME_STEP = 0.1f
 
 private val VOLUME_VALUE_TEXT_WIDTH = 64.dp
 
+/** 음량을 0.1 단위로 맞춘다. */
 private fun snapVolume(raw: Float): Float =
     (round(raw / VOLUME_STEP) * VOLUME_STEP).coerceIn(0f, 1f)
 
+/** 스마트 알람 범위별 설명 문구. */
 @Composable
 private fun smartAlarmRangeDescription(minutes: Int): String = when (minutes) {
     15 -> stringResource(Res.string.smart_alarm_range_desc_15)

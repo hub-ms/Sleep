@@ -2,9 +2,9 @@ package com.soundsleeper.app.util
 
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.ic_music_note
-import com.soundsleeper.app.resources.piano
+import com.soundsleeper.app.resources.tent_rain_camping
 import com.soundsleeper.app.resources.title_alarm_wave
-import com.soundsleeper.app.resources.title_piano
+import com.soundsleeper.app.resources.title_tent_rain_camping
 import com.soundsleeper.app.resources.title_unknown
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -14,7 +14,7 @@ class ResourceMapperTest {
 
     @Test
     fun `알려진 음악 이미지 키는 해당 드로어블로 매핑된다`() {
-        assertEquals(Res.drawable.piano, ResourceMapper.getMusicImageRes("piano"))
+        assertEquals(Res.drawable.tent_rain_camping, ResourceMapper.getMusicImageRes("tent_rain_camping"))
     }
 
     @Test
@@ -24,7 +24,7 @@ class ResourceMapperTest {
 
     @Test
     fun `알려진 음악 제목 키는 해당 문자열로 매핑된다`() {
-        assertEquals(Res.string.title_piano, ResourceMapper.getMusicTitleRes("piano"))
+        assertEquals(Res.string.title_tent_rain_camping, ResourceMapper.getMusicTitleRes("tent_rain_camping"))
     }
 
     @Test

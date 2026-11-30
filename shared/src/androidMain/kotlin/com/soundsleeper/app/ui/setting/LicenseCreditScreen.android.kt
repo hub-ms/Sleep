@@ -79,6 +79,7 @@ actual fun LibraryListSection() {
     }
 }
 
+/** 오픈소스 라이브러리 한 줄(이름, 버전, 라이선스). */
 @Composable
 @ExperimentalStdlibApi
 private fun LibraryRow(library: Library) {

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_title">솜니웨이브</string>
+    <string name="widget_loading">수면 기록을 불러오는 중…</string>
+    <string name="widget_start_sleep">수면 시작</string>
+    <string name="widget_description">최근 수면 요약을 보고 바로 수면 측정을 시작해요</string>
+</resources>

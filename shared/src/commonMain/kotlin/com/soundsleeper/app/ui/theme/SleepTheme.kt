@@ -31,6 +31,7 @@ data class SleepScoreColors(
     val fair: Color = Color(0xFFFFB300),      // 따뜻한 앰버 옐로우
     val poor: Color = Color(0xFFFF5252)       // 소프트 레드
 )
+/** 수면 점수 구간별 색. */
 fun SleepScoreColors.getColorForScore(score: Int): Color = when {
     score >= 81 -> excellent
     score >= 61 -> good
@@ -46,6 +47,7 @@ data class SleepStageColors(
     val rem: Color = Color(0xFF00E5FF),   // 네온 시안 - 활발한 뇌 활동
     val deep: Color = Color(0xFF3D5AFE)   // 오션 블루 - 차분하고 묵직함
 )
+/** 수면 단계별 색. */
 fun SleepStageColors.getColorForStage(stageType: SleepStageType): Color = when (stageType) {
     SleepStageType.AWAKE -> awake
     SleepStageType.LIGHT -> light
@@ -100,6 +102,7 @@ val DefaultSleepStageColors = SleepStageColors()
 val LocalSleepScoreColors = staticCompositionLocalOf { DefaultSleepScoreColors }
 val LocalSleepStageColors = staticCompositionLocalOf { DefaultSleepStageColors }
 
+/** 앱 전체 테마(항상 다크 팔레트, Pretendard 글꼴). */
 @Composable
 fun SleepAppTheme(
     content: @Composable () -> Unit

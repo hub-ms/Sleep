@@ -2,6 +2,7 @@
 
 package com.soundsleeper.app.data.local.repository
 
+import com.soundsleeper.app.data.local.PendingSessionSyncStore
 import com.soundsleeper.app.data.local.dao.SleepSessionDao
 import com.soundsleeper.app.data.remote.api.SleepSessionApi
 import com.soundsleeper.app.data.remote.mapper.toRequest
@@ -9,10 +10,7 @@ import com.soundsleeper.app.data.sleep.PredictionHistoryManager
 import com.soundsleeper.app.data.sleep.SleepSessionFactory
 import com.soundsleeper.app.data.sleep.SleepStageTimelineGenerator
 import com.soundsleeper.app.data.sleep.SleepStatisticsCalculator
-import com.soundsleeper.app.platform.AccelChannels
-import com.soundsleeper.app.platform.HeartRateSource
 import com.soundsleeper.app.util.SleepAnalyzer
-import com.soundsleeper.app.util.SleepFeatureBuilder
 import com.soundsleeper.app.domain.model.EnvironmentFeature
 import com.soundsleeper.app.domain.model.SleepAnalysis
 import com.soundsleeper.app.domain.model.SleepSession
@@ -22,13 +20,13 @@ import io.github.aakira.napier.Napier
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlin.time.Clock
-import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.TimeZone
-import kotlinx.datetime.minus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.concurrent.Volatile
 import kotlin.time.Instant
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaLog
 
 /**
  * 수면 측정/분석/저장의 실제 구현체. [AndroidTrackingManager]가 매 30초 윈도우마다
@@ -42,11 +40,8 @@ class SleepSessionRepositoryImpl(
     private val sleepStageTimelineGenerator: SleepStageTimelineGenerator,
     private val sleepSessionFactory: SleepSessionFactory,
     private val sleepAnalyzer: SleepAnalyzer,
-    /**
-     * 스마트워치 심박 공급원. **nullable 이다** — jvm(데스크톱·테스트)에는 구현이 없고,
-     * 워치가 없는 사용자도 정상 경로다(모델이 `hr_available = 0` 으로 동작한다).
-     */
-    private val heartRateSource: HeartRateSource? = null,
+    /** 업로드 실패한 세션 ID 목록. null 이면 재시도 없이 예전처럼 동작한다(테스트용). */
+    private val pendingSync: PendingSessionSyncStore? = null,
 ) : SleepSessionRepository {
 
     private var latestEnvironmentContext: EnvironmentFeature? = null
@@ -71,12 +66,16 @@ class SleepSessionRepositoryImpl(
             isSessionAnalyzing = true
             val rawAnalysisList = predictionHistoryManager.getAll()
             Napier.d("analyze: predictions=${rawAnalysisList.size}, timestamps=${timestamps.size}, " + "manager=${Clock.System.hashCode()}")
-            if (rawAnalysisList.isEmpty()) throw Exception("No analysis data found")
+            if (rawAnalysisList.isEmpty()) {
+                QaLog.log(QaEvent.ANALYZE, "sessionId" to sessionId, "result" to "fail", "reason" to "no_predictions", "timestamps" to timestamps.size)
+                throw Exception("No analysis data found")
+            }
 
             // 측정 중에는 "지금까지의 정보"만으로 디코딩하므로 각 epoch 가 결정될 당시에는
             // 뒤따르는 맥락이 없었다. 세션이 끝난 지금은 밤 전체가 보이므로 Viterbi 를 한 번
             // 더 돌려 마지막 구간까지 교정하고, 최소 지속시간/REM 잠복기 규칙도 전체 기준으로
             // 다시 적용한다. 길이가 어긋나면(이론상 없지만) 실시간 결과를 그대로 쓴다.
+            // 최종 수면도는 밤 전체 피처로 sleep_model.tflite(밤 단위 피처 GBDT)를 다시 돌려 낸다.
             val analysisList = finalizeStages(rawAnalysisList)
 
             val trackingStartTime = timestamps.firstOrNull() ?: analysisList.first().timestamp
@@ -114,8 +113,19 @@ class SleepSessionRepositoryImpl(
                 now = now,
                 playedMusicName = playedMusicName,
             )
+            QaLog.log(
+                QaEvent.ANALYZE, "sessionId" to sessionId, "result" to "ok", "epochs" to analysisList.size,
+                "startAt" to trackingStartTime, "date" to sessionDate, "wakeTime" to session.wakeTime,
+                "sleepMin" to (duration.lightMinutes + duration.deepMinutes + duration.remMinutes).toInt(),
+                "awakeMin" to duration.awakeMinutes.toInt(), "deepMin" to duration.deepMinutes.toInt(),
+                "remMin" to duration.remMinutes.toInt(), "latencyMin" to duration.sleepLatencyMinutes.toInt(),
+                "efficiency" to sleepEfficiency, "wakeCount" to wakeCount,
+            )
             sleepSessionDao.insertSession(session)
             Napier.d("insert sessionId=${session.sessionId}")
+            // 새 세션을 올리는 김에 예전에 실패했던 세션도 다시 올려 본다.
+            syncPendingSessions()
+            QaLog.log(QaEvent.SESSION_SAVE, "sessionId" to session.sessionId, "step" to "local_insert", "result" to "ok", "mode" to "insert_or_replace")
             syncSession(session)
             session
         }.also {
@@ -124,20 +134,47 @@ class SleepSessionRepositoryImpl(
             isSessionAnalyzing = false
         }
     }
-    /** 세션을 서버에 백업 동기화한다. 실패해도 로컬 저장은 이미 끝났으므로 로그만 남기고 삼킨다. */
+    /**
+     * 세션을 서버에 백업 동기화한다. 실패해도 로컬 저장은 이미 끝났으므로 화면을 막지 않고,
+     * 세션 ID 를 [pendingSync] 에 넣어 다음 로그인·다음 측정 저장 때 다시 올린다.
+     * 서버는 (userId, sessionId) upsert 라 같은 세션을 여러 번 올려도 중복되지 않는다.
+     */
     private suspend fun syncSession(
         session: SleepSession
-    ) {
-        runCatching {
+    ): Boolean {
+        return runCatching {
             sleepSessionApi.saveSession(
                 session.toRequest()
-            )
+            ).getOrThrow()
+        }.onSuccess {
+            pendingSync?.remove(session.sessionId)
+            QaLog.log(QaEvent.SESSION_SAVE, "sessionId" to session.sessionId, "step" to "server_sync", "result" to "ok")
         }.onFailure {
+            pendingSync?.add(session.sessionId)
+            QaLog.log(
+                QaEvent.SESSION_SAVE, "sessionId" to session.sessionId, "step" to "server_sync", "result" to "fail",
+                "error" to it::class.simpleName, "retryQueued" to (pendingSync != null),
+            )
             Napier.e(
                 "수면 세션 서버 동기화 실패",
                 it
             )
+        }.isSuccess
+    }
+
+    override suspend fun syncPendingSessions(): Int {
+        val store = pendingSync ?: return 0
+        var synced = 0
+        for (id in store.pendingIds()) {
+            // 그사이 지워진 세션은 올릴 게 없으니 목록에서만 뺀다.
+            val session = sleepSessionDao.getSessionById(id)
+            if (session == null) {
+                store.remove(id)
+                continue
+            }
+            if (syncSession(session)) synced++ else break // 네트워크가 안 되면 나머지도 실패하니 멈춘다.
         }
+        return synced
     }
 
     /** 특정 날짜의 세션을 가져온다(리포트 화면에서 날짜 선택 시 사용). */
@@ -151,9 +188,17 @@ class SleepSessionRepositoryImpl(
     ): List<SleepSession> =
         sleepSessionDao.getSessionsByDateRange(fromEpochMs, toEpochMs)
 
-    /** 세션을 삭제한다(리포트 화면의 삭제 기능, 또는 측정 취소 시). */
-    override suspend fun deleteSession(sessionId: String) =
+    /**
+     * 세션을 로컬에서 지운 뒤 서버 백업도 지운다(리포트 화면의 삭제 기능, 또는 측정 취소 시).
+     * 로컬 삭제가 우선이다 — 오프라인이거나 서버 호출이 실패해도 화면에서는 바로 사라지고,
+     * 실패는 로그로만 남긴다(서버는 같은 요청을 멱등하게 처리하므로 재시도해도 안전).
+     */
+    override suspend fun deleteSession(sessionId: String) {
         sleepSessionDao.deleteSession(sessionId)
+        sleepSessionApi.deleteSession(sessionId).onFailure {
+            Napier.w("서버 세션 삭제 실패(sessionId=$sessionId): ${it.message}")
+        }
+    }
 
     /** 측정 시작 전 모델이 준비됐는지 확인한다. 준비 안 됐으면 측정을 시작하지 않도록 실패를 반환한다. */
     override suspend fun initializeModel(): Result<Unit> {
@@ -201,7 +246,6 @@ class SleepSessionRepositoryImpl(
     override suspend fun analyzeSleepData(
         sensorData: List<FloatArray>,
         environmentFeature: EnvironmentFeature?,
-        rawAudioEpochSamples: FloatArray?,
     ): Result<SleepAnalysis> = withContext(Dispatchers.Default) {
         val environmentFeature = environmentFeature ?: latestEnvironmentContext
 
@@ -219,25 +263,7 @@ class SleepSessionRepositoryImpl(
         val history = predictionHistoryManager.getAll()
         val sessionStartTime = history.firstOrNull()?.timestamp ?: Clock.System.now().toEpochMilliseconds()
 
-        // 이 에포크(직전 30초)의 심박을 워치에서 읽어 분석기에 주입한다.
-        //
-        // 왜 여기인가: 심박 조회는 suspend 인데 `analyzeWindow` 는 동기다. 이 함수는 이미
-        // suspend 라 자연스럽게 들어간다. 분석기는 **값만** 받아 플랫폼 의존이 새지 않는다.
-        //
-        // **중앙값**을 쓰는 이유: 학습 데이타의 에포크 bpm 도 중앙값이다
-        // (`make_dataset.heart_rate_for_epoch` 가 구간 표본의 median 을 취한다).
-        // 평균을 쓰면 학습과 다른 통계가 들어가고, 워치의 튀는 표본 하나에 끌린다.
-        //
-        // ⚠️ `HeartRateSamples.rmssdMs`(워치 실측 RMSSD)는 **아직 쓰지 않는다.** 학습
-        // 데이타에는 에포크당 bpm 하나뿐이라 실측 RMSSD 가 없고, 추론에서만 그걸 넣으면
-        // 학습에서 본 적 없는 입력이 된다. MESA 의 RR 을 쓰는 단계에서 함께 들어간다.
-        sleepAnalyzer.pendingEpochBpm = runCatching {
-            val end = Clock.System.now().toEpochMilliseconds()
-            heartRateSource?.read(end - AccelChannels.EPOCH_SEC * 1000L, end)
-                ?.bpm
-                ?.takeIf { it.isNotEmpty() }
-                ?.let { SleepFeatureBuilder.epochBpmFromSamples(it) }
-        }.getOrNull()
+        // 심박 수집 경로는 없다 — 모델의 심박 6열은 항상 0(hr_available = 0)이다.
 
         sleepAnalyzer.analyzeWindow(sensorData, environmentFeature, sessionStartTime)
         .onSuccess { analysis ->
@@ -277,13 +303,6 @@ class SleepSessionRepositoryImpl(
     override suspend fun getSessionById(sessionId: String): SleepSession? =
         withContext(Dispatchers.IO) { sleepSessionDao.getSessionById(sessionId) }
 
-    /** 오늘로부터 최근 N일간의 세션들을 가져온다(최근 평균 비교 카드 등에서 사용). */
-    override suspend fun getRecentSessions(days: Int): List<SleepSession> {
-        val today = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()).date
-        val fromDate = today.minus(days, DateTimeUnit.DAY)
-        return getSessionByDateRange(fromDate, today)
-    }
-
     /**
      * "데이터 초기화". 서버 삭제가 실패하면 로컬은 그대로 둔다 — 로컬만 비우면 서버엔
      * 기록이 남아 있다가 다음 동기화에서 되살아나 보일 수 있다(withdraw()와 같은 순서).
@@ -291,5 +310,11 @@ class SleepSessionRepositoryImpl(
     override suspend fun deleteAllSessions(): Result<Unit> =
         sleepSessionApi.deleteAllSessions().onSuccess {
             sleepSessionDao.deleteAllSessions()
+            pendingSync?.clear()
         }
+
+    override suspend fun deleteAllLocalSessions(): Result<Unit> = runCatching {
+        sleepSessionDao.deleteAllSessions()
+        pendingSync?.clear()
+    }
 }

@@ -2,6 +2,18 @@
 
 package com.soundsleeper.app.ui.tracking
 
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.material3.Surface
+import androidx.compose.ui.graphics.Color
+import com.soundsleeper.app.domain.brainwave.AdaptiveBrainwaveSelector
+import com.soundsleeper.app.resources.ic_lock
+import com.soundsleeper.app.resources.tracking_brainwave_band_alpha
+import com.soundsleeper.app.resources.tracking_brainwave_band_theta
+import com.soundsleeper.app.resources.tracking_brainwave_band_delta
+import com.soundsleeper.app.resources.tracking_brainwave_locked
+import com.soundsleeper.app.resources.tracking_brainwave_off
+import com.soundsleeper.app.resources.tracking_brainwave_on
+import com.soundsleeper.app.resources.tracking_brainwave_on_band
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -60,6 +72,7 @@ import com.soundsleeper.app.ui.theme.caption
 import com.soundsleeper.app.ui.theme.sectionTitle
 import com.soundsleeper.app.util.DateTimeUtil.formatElapsedTimeFromMillis
 import com.soundsleeper.app.util.DateTimeUtil.toAmPmTimeString
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
@@ -114,6 +127,35 @@ fun TrackingContent(
     val offsetYAnim = remember { Animatable(0f) }
     val hasTriggeredFinish = remember { mutableStateOf(false) }
     val dragStartTime = remember { mutableLongStateOf(0L) }
+
+    // 🐛 버그 수정: 예전에는 onVerticalDrag가 호출될 때마다(포인터가 조금만 움직여도 연달아
+    // 들어옴) coroutineScope.launch{}로 매번 새 코루틴을 띄워 offsetYAnim을 읽고-갱신했다.
+    // 실제 손가락 스와이프처럼 이벤트가 촘촘히 들어오면 여러 코루틴이 동시에 같은 값을
+    // 읽어 일부 갱신이 뒤엉켜 유실됐다(마지막에 끝난 코루틴만 반영) — 아무리 길게/세게 끌어도
+    // 제스처가 거의 반응하지 않던 원인. 채널로 델타를 순서대로 큐잉하고 전용 코루틴
+    // 하나에서만 순차 처리해 갱신이 섞이지 않게 한다.
+    val dragDeltaChannel = remember { Channel<Float>(Channel.UNLIMITED) }
+    LaunchedEffect(dragDeltaChannel) {
+        for (dragAmount in dragDeltaChannel) {
+            val current = offsetYAnim.value
+
+            if (dragAmount < 0 || current < 0) {
+                val resistanceFactor = 1f / (1f + abs(current) / 150f)
+                val newOffset = current + (dragAmount * resistanceFactor)
+                offsetYAnim.snapTo(newOffset)
+
+                val dragDuration = Clock.System.now()
+                    .toEpochMilliseconds() - dragStartTime.longValue
+
+                if (!hasTriggeredFinish.value && newOffset <= -400f && dragDuration >= 250L) {
+                    hasTriggeredFinish.value = true
+                    isTrackingFinishDialogShow.value = true
+                }
+            } else {
+                offsetYAnim.snapTo(current + dragAmount)
+            }
+        }
+    }
 
     // 0 = 측정 화면, 1 = 음악 선택. 예전에는 showMusicList 로 바텀시트를 띄우게 되어
     // 있었지만 그 값을 true 로 바꾸는 코드가 어디에도 없어 영원히 닫힌 채였다. 잠들기 직전에
@@ -186,7 +228,7 @@ fun TrackingContent(
                     ) {
                         BreathingDot()
                         Text(
-                            text = stringResource(Res.string.tracking_in_progress_title),
+                            text = stringResource(Res.string.tracking_measuring_label),
                             style = MaterialTheme.typography.caption,
                             color = SleepTheme.textSecondary,
                         )
@@ -197,29 +239,38 @@ fun TrackingContent(
                         fontWeight = FontWeight.Bold,
                         color = onBackground
                     )
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        BreathingDot()
-                        Text(
-                            text = trackingState.currentSleepStageType.toDisplayLabel(),
-                            style = MaterialTheme.typography.caption,
-                            color = SleepTheme.textSecondary,
-                        )
-                    }
+                    // 오른쪽 수면 단계 텍스트는 제거됐지만, 왼쪽 weight(1f)와 균형을 맞춰
+                    // 시간 텍스트를 계속 가운데에 두기 위해 빈 weight(1f) 공간은 남긴다.
+                    Spacer(modifier = Modifier.weight(1f))
                 }
                 if (musicState.selectedMusic != null) {
-                    CurrentMusicCard(
-                        musicState = musicState,
-                        elapsedSleepMusicSeconds = elapsedSleepMusicSeconds,
-                        onTogglePlaying = onTogglePlaying,
-                        onToggleFavorite = onToggleFavorite,
-                        fixedHeight = true,
-                        isUserPremium = isUserPremium,
-                        onSendIntent = onSendMusicIntent,
-                    )
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        CurrentMusicCard(
+                            musicState = musicState,
+                            elapsedSleepMusicSeconds = elapsedSleepMusicSeconds,
+                            onTogglePlaying = onTogglePlaying,
+                            onToggleFavorite = onToggleFavorite,
+                            // 낮은 카드: 240dp 카드가 작은 화면에서 아래 "수면 종료" 스와이프 바를 화면 밖으로 밀었다.
+                            reduced = true,
+                            isUserPremium = isUserPremium,
+                            onSendIntent = onSendMusicIntent,
+                        )
+                        // 직접 고른 뇌파 트랙이 겹쳐 재생 중이면 맞춤 뇌파음은 쉬므로 칩도 숨긴다.
+                        if (musicState.isAdaptiveBrainwaveAvailable && musicState.selectedWaveMusic == null) {
+                            AdaptiveBrainwaveChip(
+                                isUserPremium = isUserPremium,
+                                isEnabled = musicState.isAdaptiveBrainwaveEnabled,
+                                band = musicState.adaptiveBrainwaveBand,
+                                onClick = {
+                                    if (isUserPremium) onSendMusicIntent(MusicContract.Intent.ToggleAdaptiveBrainwave)
+                                    else onLockedTrackClicked()
+                                },
+                            )
+                        }
+                    }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -304,27 +355,9 @@ fun TrackingContent(
                                 },
                                 onVerticalDrag = { change, dragAmount ->
                                     change.consume()
-                                    coroutineScope.launch {
-                                        val current = offsetYAnim.value
-
-                                        if (dragAmount < 0 || current < 0) {
-                                            val resistanceFactor =
-                                                1f / (1f + abs(current) / 150f)
-                                            val newOffset =
-                                                current + (dragAmount * resistanceFactor)
-                                            offsetYAnim.snapTo(newOffset)
-
-                                            val dragDuration = Clock.System.now()
-                                                .toEpochMilliseconds() - dragStartTime.longValue
-
-                                            if (!hasTriggeredFinish.value && newOffset <= -400f && dragDuration >= 250L) {
-                                                hasTriggeredFinish.value = true
-                                                isTrackingFinishDialogShow.value = true
-                                            }
-                                        } else {
-                                            offsetYAnim.snapTo(current + dragAmount)
-                                        }
-                                    }
+                                    // 순서를 보장하려고 직접 처리하지 않고 dragDeltaChannel의
+                                    // 전용 소비자 코루틴 하나로 넘긴다(위 주석 참고).
+                                    dragDeltaChannel.trySend(dragAmount)
                                 }
                             )
                         },
@@ -483,6 +516,7 @@ private fun TrackingMusicPage(
     }
 }
 
+/** 측정 화면의 경과 시간·기상 예정 시각 영역. */
 @Composable
 fun TimeSection(
     alarmState: AlarmContract.State,
@@ -501,8 +535,12 @@ fun TimeSection(
     val onBackgroundColor = onBackground
     // 🎨 UI/UX 개편: "경과시간 링 크기 확대" — 240dp → 280dp. 선 굵기도 같은 비율(6dp → 8dp)로
     // 키워야 더 커진 링에 비해 얇아 보이지 않는다.
+    //
+    // 다만 알람이 활성화되면 아래에 기상 시각 피커까지 같이 떠서 화면이 빡빡해지므로,
+    // 그때만 링 크기를 줄인다(알람이 꺼져 있으면 기존 280dp 그대로).
+    val boxSize = if (alarmState.isAlarmEnabled) 220.dp else 280.dp
     Box(
-        modifier = Modifier.size(280.dp),
+        modifier = Modifier.size(boxSize),
         contentAlignment = Alignment.Center
     ) {
         // 경과 시간은 1초에 한 번만 갱신된다. 그 값을 그대로 그리면 트랙이 1초씩 계단처럼
@@ -651,3 +689,59 @@ private fun BreathingDot() {
     )
 }
 
+/**
+ * 측정 화면 음악 카드 아래의 "맞춤 뇌파음" 칩. 프리미엄이면 켜고 끌 수 있고, 켜져 있으면 지금 합성 중인
+ * 대역(알파·세타·델타)을 함께 보여 준다. 무료 사용자에게는 자물쇠와 함께 보이고 누르면 페이월로 간다.
+ */
+@Composable
+private fun AdaptiveBrainwaveChip(
+    isUserPremium: Boolean,
+    isEnabled: Boolean,
+    band: AdaptiveBrainwaveSelector.Band?,
+    onClick: () -> Unit,
+) {
+    val active = isUserPremium && isEnabled
+    val bandLabel = band?.let {
+        stringResource(
+            when (it) {
+                AdaptiveBrainwaveSelector.Band.ALPHA -> Res.string.tracking_brainwave_band_alpha
+                AdaptiveBrainwaveSelector.Band.THETA -> Res.string.tracking_brainwave_band_theta
+                AdaptiveBrainwaveSelector.Band.DELTA -> Res.string.tracking_brainwave_band_delta
+            }
+        )
+    }
+    val text = when {
+        !isUserPremium -> stringResource(Res.string.tracking_brainwave_locked)
+        !isEnabled -> stringResource(Res.string.tracking_brainwave_off)
+        bandLabel != null -> stringResource(Res.string.tracking_brainwave_on_band, bandLabel)
+        else -> stringResource(Res.string.tracking_brainwave_on)
+    }
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(50),
+        color = if (active) SleepTheme.primary.copy(alpha = 0.18f) else Color.Transparent,
+        border = BorderStroke(1.dp, if (active) SleepTheme.primary else onBackground.copy(alpha = 0.25f)),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            if (!isUserPremium) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_lock),
+                    contentDescription = null,
+                    tint = onBackground.copy(alpha = 0.6f),
+                    modifier = Modifier.size(12.dp),
+                )
+            } else {
+                BreathingDot()
+            }
+            Text(
+                text = text,
+                style = MaterialTheme.typography.caption,
+                color = if (active) onBackground else onBackground.copy(alpha = 0.6f),
+            )
+        }
+    }
+}

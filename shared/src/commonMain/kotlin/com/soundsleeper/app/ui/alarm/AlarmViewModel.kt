@@ -1,6 +1,7 @@
 package com.soundsleeper.app.ui.alarm
 
 import com.soundsleeper.app.ui.common.AppScopedScreenModel
+import com.soundsleeper.app.ui.tracking.isTooShortForReport
 import com.russhwolf.settings.ObservableSettings
 import com.soundsleeper.app.domain.repository.SleepSettingRepository
 import com.soundsleeper.app.platform.AudioSystem
@@ -12,6 +13,7 @@ import com.soundsleeper.app.util.PreferencesKeys.Settings.KEY_REMINDER_ENABLED
 import com.soundsleeper.app.util.PreferencesKeys.Settings.KEY_REMINDER_HOUR
 import com.soundsleeper.app.util.PreferencesKeys.Settings.KEY_REMINDER_MINUTE
 import io.github.aakira.napier.Napier
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -24,7 +26,13 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.milliseconds
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaLog
 
+/**
+ * 알람·취침 알림 설정과 기상 알람 끄기를 담당하는 ViewModel. 설정은 로컬 DB에 바로 저장하고,
+ * 측정 중 알람 시각을 바꾸면 측정 관리자에도 알린다.
+ */
 class AlarmViewModel(
     private val sleepSettingRepository: SleepSettingRepository,
     private val player: MusicPlayer,
@@ -32,7 +40,10 @@ class AlarmViewModel(
     private val trackingManager: TrackingManager,
     private val settings: ObservableSettings,
     private val reminderScheduler: BedtimeReminderScheduler,
-)  : AppScopedScreenModel() {
+    scope: CoroutineScope? = null,
+    /** [com.soundsleeper.app.LaunchFeatures.smartAlarm]. */
+    private val smartAlarmAvailable: Boolean = true,
+)  : AppScopedScreenModel(scope) {
     private val _state = MutableStateFlow(AlarmContract.State())
     val state = _state.asStateFlow()
 
@@ -55,7 +66,8 @@ class AlarmViewModel(
                     alarmHour = savedSleepSetting.alarm.hour,
                     alarmMinute = savedSleepSetting.alarm.minute,
                     isAlarmEnabled = savedSleepSetting.alarm.isEnabled,
-                    isSmartAlarmEnabled = savedSleepSetting.alarm.isSmartAlarmEnabled,
+                    isSmartAlarmEnabled = smartAlarmAvailable && savedSleepSetting.alarm.isSmartAlarmEnabled,
+                    isSmartAlarmAvailable = smartAlarmAvailable,
                     selectedSmartAlarmRange = savedSleepSetting.alarm.smartAlarmRange,
                     appVolume = savedSleepSetting.alarm.sound.volume,
                     systemVolume = audioSystem.getSystemAlarmVolume()
@@ -85,9 +97,12 @@ class AlarmViewModel(
             val currentAppVolume = _state.value.appVolume
             if (currentAppVolume != systemVolume) {
                 _state.update { it.copy(systemVolume = systemVolume) }
-                player.setVolume(
-                    systemVolume * currentAppVolume
-                )
+                // 🐛 버그 수정: 플레이어는 수면 음악과 공유된다. 알람이 울리지 않을 때도 볼륨을
+                // 덮어써서, 측정 중 시스템 음량이 바뀌면 수면 음악 볼륨이 엉뚱한 값으로 바뀌었다.
+                val s = _state.value
+                if (s.isAlarmPlaying || s.isAlarmPreviewPlaying) {
+                    player.setVolume(systemVolume * currentAppVolume)
+                }
             }
         }
         modelScope.launch {
@@ -98,12 +113,14 @@ class AlarmViewModel(
         }
     }
 
+    /** 화면 동작을 받아 순서대로 처리한다. */
     fun sendIntent(intent: AlarmContract.Intent) {
         modelScope.launch {
             _intentChannel.send(intent)
         }
     }
 
+    /** 인텐트 하나를 처리한다. */
     private suspend fun processIntent(intent: AlarmContract.Intent) {
         when (intent) {
             is AlarmContract.Intent.ToggleAlarm -> {
@@ -194,14 +211,22 @@ class AlarmViewModel(
                 // 항상 기본값 23:00~07:00, 즉 8시간 고정으로 계산했다. 그 탓에 아래 단축 수면 분기가
                 // 한 번도 발동하지 못하고 짧게 끝난 세션까지 리포트로 보냈다.
                 // 측정 화면과 같은 기준인 실제 경과 시간을 쓴다.
-                val sleepDurationMinutes = trackingSnapshot.elapsedMillis / (1000 * 60)
+
 
                 _state.update {
                     it.copy(isAlarmPlaying = false)
                 }
+                QaLog.log(
+                    QaEvent.ALARM_STOP, "sessionId" to currentSessionId,
+                    "elapsedMin" to trackingSnapshot.elapsedMillis / 60_000,
+                    "next" to if (isTooShortForReport(trackingSnapshot.elapsedMillis)) "home_too_short" else "report",
+                )
 
-                if(sleepDurationMinutes<30) {
-                    // 30분 미만이면 finish() 호출 없이 홈으로 이동하여 리포트 생성을 막는다.
+                if (isTooShortForReport(trackingSnapshot.elapsedMillis)) {
+                    // 🐛 버그 수정: 예전에는 30분 미만이면 finish() 없이 홈으로만 가서, 측정 서비스·센서·
+                    // 알람 소리가 계속 돌았다. 측정은 끝내되(매니저가 짧은 세션은 저장 없이 정리한다)
+                    // 리포트로 보내지 않고 홈으로 간다.
+                    trackingManager.finish(currentSessionId, currentMusicName)
                     _effect.emit(AlarmContract.Effect.NavigateToHome)
                     return
                 }
@@ -225,6 +250,7 @@ class AlarmViewModel(
             }
 
             is AlarmContract.Intent.ToggleSmartAlarm -> {
+                if (!smartAlarmAvailable) return
                 val newStatus = !_state.value.isSmartAlarmEnabled
                 val currentRange = _state.value.selectedSmartAlarmRange
                 // 🐛 버그 수정: SleepSettingLocalMapper.toDomain()이 꺼진 상태에서는
@@ -249,6 +275,14 @@ class AlarmViewModel(
                 _state.update { it.copy(selectedSmartAlarmRange = intent.range) }
                 sleepSettingRepository.updateSmartAlarmRange(intent.range)
             }
+            is AlarmContract.Intent.SetBedtimeReminder -> {
+                settings.putBoolean(KEY_REMINDER_ENABLED, true)
+                _state.update {
+                    it.copy(reminderHour = intent.hour, reminderMinute = intent.minute, isReminderEnabled = true)
+                }
+                lastCycle = null
+                updateReminderTime(hour = intent.hour, minute = intent.minute)
+            }
             is AlarmContract.Intent.ToggleSleepReminder -> {
                 settings.putBoolean(KEY_REMINDER_ENABLED, intent.enabled)
                 _state.update { it.copy(isReminderEnabled = intent.enabled) }
@@ -260,6 +294,7 @@ class AlarmViewModel(
             }
         }
     }
+    /** 분 피커가 한 바퀴(12칸) 넘어갈 때마다 시를 하나 올리거나 내린다. */
     private fun calculateHour(
         currentHour: Int,
         globalIndex: Int
@@ -271,13 +306,17 @@ class AlarmViewModel(
         val diff = newCycle - prevCycle
         return (currentHour + diff + 24) % 24
     }
+    /** 알람 시각을 저장하고, 측정 중이면 측정 종료 시각도 바꾼다. */
     private suspend fun updateAlarmTime(
         hour: Int,
         minute: Int
     ) {
         sleepSettingRepository.updateAlarmTime(hour, minute)
-        if (trackingManager.trackingState.value.isTracking) trackingManager.updateEndTime(hour, minute)
+        val tracking = trackingManager.trackingState.value.isTracking
+        QaLog.log(QaEvent.ALARM_SCHEDULE, "kind" to "alarm_setting", "hour" to hour, "minute" to minute, "reschedulesActiveSession" to tracking)
+        if (tracking) trackingManager.updateEndTime(hour, minute)
     }
+    /** 취침 알림 시각을 저장하고, 켜져 있으면 다시 예약한다. */
     private suspend fun updateReminderTime(
         hour: Int,
         minute: Int
@@ -285,6 +324,7 @@ class AlarmViewModel(
         sleepSettingRepository.updateReminderTime(hour, minute)
         if (_state.value.isReminderEnabled) reminderScheduler.schedule(hour, minute)
     }
+    /** 사용자가 슬라이더로 음량을 바꿨다. 잠시 시스템 음량 변경 알림을 무시해 슬라이더가 되튀지 않게 한다. */
     fun onUserVolumeChange(volume: Float) {
         isUserChangingVolume.value = true
         _state.update { it.copy(appVolume = volume) }
@@ -295,6 +335,7 @@ class AlarmViewModel(
         }
     }
 
+    /** 시스템 음량 × 앱 음량을 플레이어에 적용한다. */
     private fun applyVolume() {
         val system = _state.value.systemVolume
         val app = _state.value.appVolume
@@ -303,6 +344,7 @@ class AlarmViewModel(
         syncSystemVolumeIfNeeded(system)
     }
 
+    /** 시스템 알람 음량을 맞춘다. */
     private fun syncSystemVolumeIfNeeded(systemVolume: Float) {
         audioSystem.setSystemAlarmVolume(systemVolume)
     }

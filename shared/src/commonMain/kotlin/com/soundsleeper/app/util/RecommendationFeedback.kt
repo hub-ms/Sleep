@@ -11,12 +11,14 @@ import com.soundsleeper.app.ui.report.ReportContract
  * 보여줄 것이 없으므로 null.
  */
 object RecommendationFeedback {
+    /** 추천 곡을 들은 밤의 점수가 최근 평균과 비교해 몇 점 달랐는지. */
     data class Result(
         val musicName: String,
         /** 오늘 점수 - 최근 평균 점수(%p). 양수면 추천 트랙을 들은 밤이 평소보다 좋았다는 뜻. */
         val scoreDeltaVsRecentAverage: Int,
     )
 
+    /** 오늘 밤 들은 곡이 전날 판정으로 추천된 곡이고 비교할 평균이 있으면 결과를, 아니면 null. */
     fun evaluate(
         today: ReportContract.ReportData,
         previousDay: ReportContract.ReportData?,

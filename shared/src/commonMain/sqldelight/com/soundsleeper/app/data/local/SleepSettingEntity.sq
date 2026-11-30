@@ -32,12 +32,6 @@ INSERT OR REPLACE INTO SleepSettingEntity (
     1, ?, ?, ?, ?, ?, ?
 );
 
--- 🐛 버그 수정: updateAlarmTime/updateEnabled/... 전부 "WHERE alarmId = 1"로만 갱신하는
--- UPDATE 문인데, upsertAlarm이 한 번도 불린 적 없으면 alarmId=1 행 자체가 없어 이 UPDATE들이
--- 0행에 적용되고 조용히 아무 일도 하지 않는다 — 사용자가 설정을 바꿔도 DB엔 전혀 반영되지
--- 않고, AlarmViewModel의 메모리 상태만 바뀐 것처럼 보이다가 앱을 재시작하면 기본값으로
--- 되돌아갔다. 앱 첫 실행 시 DatabaseHolder가 이 쿼리로 기본값 행을 한 번 심어 두면(이미
--- 있으면 건드리지 않음) 이후의 모든 updateXxx가 정상적으로 그 행을 갱신한다.
 insertOrIgnoreDefaultAlarm:
 INSERT OR IGNORE INTO SleepSettingEntity (
     alarmId,

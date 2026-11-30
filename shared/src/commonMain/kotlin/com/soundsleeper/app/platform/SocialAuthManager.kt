@@ -9,8 +9,10 @@ package com.soundsleeper.app.platform
  */
 expect class SocialAuthManager {
 
+    /** 구글 계정 선택기로 ID 토큰을 받는다. [silent]면 화면 없이 이전 계정으로만 시도한다. 취소·실패 시 null. */
     suspend fun getGoogleToken(silent: Boolean = false): String?
+    /** 카카오톡(없으면 카카오 계정) 로그인으로 access 토큰을 받는다. 취소·실패 시 null. */
     suspend fun getKakaoToken(): String?
-    suspend fun getAppleToken(): String?
+    /** 카카오 SDK 로그인 상태를 지운다(구글은 저장된 상태가 없다). */
     suspend fun logout()
 }

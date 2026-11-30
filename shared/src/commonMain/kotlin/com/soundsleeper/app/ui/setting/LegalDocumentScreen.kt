@@ -2,6 +2,8 @@
 
 package com.soundsleeper.app.ui.setting
 
+import com.soundsleeper.app.domain.model.LegalTableRow
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -130,6 +132,7 @@ fun LegalContent(
     }
 }
 
+/** 불러온 약관 문서를 제목·시행일·조항 순으로 그린다. */
 @Composable
 private fun LegalDocumentContent(
     title: String,
@@ -190,14 +193,32 @@ private fun LegalDocumentContent(
                 modifier = Modifier.weight(1f),
                 contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp)
             ) {
+                // 머리말(첫 조항 앞 본문)은 목차보다 먼저 — 원문(웹 페이지)과 같은 순서.
+                if (document.intro.isNotEmpty()) {
+                    item {
+                        Column(
+                            modifier = Modifier.padding(top = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            document.intro.forEach { paragraph ->
+                                Text(
+                                    text = paragraph,
+                                    style = MaterialTheme.typography.bodyText.copy(lineHeight = bodyLineHeight),
+                                    color = onBackground,
+                                )
+                            }
+                        }
+                    }
+                }
                 item {
                     // 빠른 이동 목록을 헤더에 고정하지 않고 첫 항목으로 둔 이유: 조항이 11~12개라
                     // 세로로 세우면 화면을 다 차지해서, 본문과 함께 위로 밀려 사라지는 편이 낫다.
                     QuickNavList(
                         sections = document.sections,
                         onSectionClick = { index ->
-                            // 0번 항목이 이 목록 자신이라 본문 인덱스는 한 칸씩 밀린다.
-                            scope.launch { listState.animateScrollToItem(index + 1) }
+                            // 앞에 목차(와 머리말) 항목이 있어 본문 인덱스는 그만큼 밀린다.
+                            val offset = if (document.intro.isNotEmpty()) 2 else 1
+                            scope.launch { listState.animateScrollToItem(index + offset) }
                         }
                     )
                 }
@@ -315,6 +336,7 @@ private fun LegalSectionBlock(section: LegalSection) {
     }
 }
 
+/** 조항 하나의 본문과 표를 그린다. */
 @Composable
 private fun LegalSectionBody(section: LegalSection) {
     val paragraphStyle = MaterialTheme.typography.bodyText.copy(lineHeight = bodyLineHeight)
@@ -324,6 +346,16 @@ private fun LegalSectionBody(section: LegalSection) {
         modifier = Modifier.padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        // 원문 순서를 담은 블록이 있으면(GitHub Pages 에서 받은 문서) 그 순서대로 그린다.
+        if (section.blocks.isNotEmpty()) {
+            section.blocks.forEach { block ->
+                block.paragraph?.let { Text(text = it, style = paragraphStyle, color = onBackground) }
+                if (block.bullets.isNotEmpty()) LegalBullets(block.bullets, paragraphStyle)
+                if (block.tableRows.isNotEmpty()) LegalTable(block.tableRows, paragraphStyle, noteStyle)
+            }
+            section.callout?.let { LegalCallout(it) }
+            return@Column
+        }
         section.paragraphs.forEach { paragraph ->
             Text(
                 text = paragraph,
@@ -332,72 +364,28 @@ private fun LegalSectionBody(section: LegalSection) {
             )
         }
 
-        if (section.bullets.isNotEmpty()) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                section.bullets.forEach { bullet ->
-                    // 불릿을 고정폭 칸에 넣어, 문장이 두 줄 이상 넘어가도 들여쓰기가 맞는다.
-                    Row(verticalAlignment = Alignment.Top) {
-                        Text(
-                            text = "•",
-                            modifier = Modifier.width(16.dp),
-                            style = paragraphStyle,
-                            color = onBackground
-                        )
-                        Text(
-                            modifier = Modifier.weight(1f),
-                            text = bullet,
-                            style = paragraphStyle,
-                            color = onBackground
-                        )
-                    }
-                }
-            }
-        }
+        if (section.bullets.isNotEmpty()) LegalBullets(section.bullets, paragraphStyle)
+        if (section.tableRows.isNotEmpty()) LegalTable(section.tableRows, paragraphStyle, noteStyle)
+        section.callout?.let { LegalCallout(it) }
+    }
+}
 
-        if (section.tableRows.isNotEmpty()) {
-            Surface(
-                shape = RoundedCornerShape(16.dp),
-                color = surface
-            ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    section.tableRows.forEach { row ->
-                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
-                                text = row.label,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = onBackground
-                            )
-                            Text(
-                                text = row.value,
-                                style = paragraphStyle,
-                                color = onBackground
-                            )
-                            // 3열 표의 마지막 열(수집 방법 / 이전 시기 및 보유 기간).
-                            row.note?.let { note ->
-                                Text(
-                                    text = note,
-                                    style = noteStyle,
-                                    color = onBackground.copy(alpha = 0.8f)
-                                )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        section.callout?.let { callout ->
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = primary.copy(alpha = 0.08f)
-            ) {
+/** 불릿 목록. 불릿을 고정폭 칸에 넣어, 문장이 두 줄 이상 넘어가도 들여쓰기가 맞는다. */
+@Composable
+private fun LegalBullets(bullets: List<String>, paragraphStyle: TextStyle) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        bullets.forEach { bullet ->
+            Row(verticalAlignment = Alignment.Top) {
                 Text(
-                    text = callout,
-                    modifier = Modifier.padding(14.dp),
-                    style = MaterialTheme.typography.caption,
+                    text = "•",
+                    modifier = Modifier.width(16.dp),
+                    style = paragraphStyle,
+                    color = onBackground
+                )
+                Text(
+                    modifier = Modifier.weight(1f),
+                    text = bullet,
+                    style = paragraphStyle,
                     color = onBackground
                 )
             }
@@ -405,6 +393,60 @@ private fun LegalSectionBody(section: LegalSection) {
     }
 }
 
+/** 표. 휴대폰 폭에서 열을 나란히 두면 글자가 끊기므로 label → value → note 를 세로로 쌓는다. */
+@Composable
+private fun LegalTable(rows: List<LegalTableRow>, paragraphStyle: TextStyle, noteStyle: TextStyle) {
+    Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = surface
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            rows.forEach { row ->
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = row.label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = onBackground
+                    )
+                    Text(
+                        text = row.value,
+                        style = paragraphStyle,
+                        color = onBackground
+                    )
+                    // 3열 표의 마지막 열(수집 방법 / 이전 시기 및 보유 기간).
+                    row.note?.let { note ->
+                        Text(
+                            text = note,
+                            style = noteStyle,
+                            color = onBackground.copy(alpha = 0.8f)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 강조 상자. */
+@Composable
+private fun LegalCallout(callout: String) {
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = primary.copy(alpha = 0.08f)
+    ) {
+        Text(
+            text = callout,
+            modifier = Modifier.padding(14.dp),
+            style = MaterialTheme.typography.caption,
+            color = onBackground
+        )
+    }
+}
+
+/** 문서를 불러오지 못했을 때의 안내와 다시 시도 버튼. */
 @Composable
 private fun LegalErrorView(onRetry: () -> Unit, onBackClick: (() -> Unit)?) {
     Column(

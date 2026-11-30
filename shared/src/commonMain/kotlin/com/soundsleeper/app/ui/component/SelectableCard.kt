@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -20,6 +21,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.ic_check
@@ -47,6 +49,8 @@ fun SelectableCard(
     text: String,
     isSelected: Boolean,
     onClick: () -> Unit,
+    /** 카드 최소 높이. 기본값이면 내용 높이를 따른다(설문·탈퇴 사유처럼 크게 눌러야 하는 곳은 [LargeSelectableCardHeight]). */
+    minHeight: Dp = Dp.Unspecified,
 ) {
     Surface(
         modifier = Modifier
@@ -63,6 +67,7 @@ fun SelectableCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(min = minHeight)
                 .padding(8.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalAlignment = Alignment.CenterVertically
@@ -92,3 +97,6 @@ fun SelectableCard(
         }
     }
 }
+
+/** 온보딩 설문·회원탈퇴 사유 카드의 최소 높이 — 기본 카드(약 44dp)의 두 배. */
+val LargeSelectableCardHeight: Dp = 88.dp

@@ -13,6 +13,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+/** 리포트 그래프의 좌표 계산 도우미. 수면 시각 축은 밤 21시를 0분으로 놓고 다음 날 정오까지를 기본 범위로 쓴다. */
 object ChartUtil {
     private const val BASE_HOUR = 21
     private const val SAMPLE_INTERVAL_SECONDS = 30
@@ -36,6 +37,7 @@ object ChartUtil {
         minute()        // 분 (2자리 자동으로 맞춰짐)
     }
 
+    /** 시각을 21시 기준 경과 분으로 바꾼다(자정을 넘긴 시각은 24시간을 더한다). */
     private fun timeToRelativeMinutes(time: LocalDateTime): Int {
         return if (time.hour >= BASE_HOUR) {
             (time.hour - BASE_HOUR) * 60 + time.minute
@@ -43,11 +45,13 @@ object ChartUtil {
             (time.hour + (24 - BASE_HOUR)) * 60 + time.minute
         }
     }
+    /** 21시 기준 경과 분을 "HH:mm" 라벨로 되돌린다. */
     private fun relativeMinutesToTimeString(relativeMinutes: Int): String {
         val rawHour = (BASE_HOUR + relativeMinutes / 60) % 24
         val minute = relativeMinutes % 60
         return LocalTime(rawHour, minute).format(TIME_FORMATTER)
     }
+    /** 주어진 시각들을 모두 담는 Y축 범위(21시 기준 분, 5분 단위로 맞춘다). 비어 있으면 21:00~12:00. */
     fun calculateTimeRange(inputTimes: List<LocalDateTime>): Pair<Int, Int> {
         if (inputTimes.isEmpty()) return Pair(0, 900) // 기본 범위 (21:00 ~ 12:00 = 15시간)
 
@@ -60,6 +64,7 @@ object ChartUtil {
 
         return Pair(max(0, snappedMin), min(1440, snappedMax))
     }
+    /** 입면 지연 그래프의 Y축 범위(분, 5분 단위, 최소 상한 10분). 비어 있으면 0~60분. */
     fun calculateLatencyMinutesRange(inputLatencyMinutes: List<Double>): Pair<Int, Int> {
         if (inputLatencyMinutes.isEmpty()) return Pair(0, 60)
 
@@ -71,6 +76,7 @@ object ChartUtil {
 
         return Pair(max(0, snappedMin), max(10, snappedMax))
     }
+    /** 넘겨준 데이터 종류(시각·소음·입면 지연)에 맞는 Y축 눈금 라벨을 만든다. */
     fun generateYLabels(
         inputTimes: List<LocalDateTime> = emptyList(),
         inputNoises: List<Float> = emptyList(),
@@ -128,6 +134,7 @@ object ChartUtil {
         return lower to lower + span
     }
 
+    /** 시각을 그래프 높이 안의 Y 좌표로 바꾼다(위가 이른 시각). */
     fun timeToY(chartHeight: Float, time: LocalDateTime, inputTimes: List<LocalDateTime>): Float {
         val (minBound, maxBound) = calculateTimeRange(inputTimes)
         val range = (maxBound - minBound).coerceAtLeast(1)
@@ -137,10 +144,12 @@ object ChartUtil {
         val ratio = (clampedMins - minBound).toFloat() / range.toFloat()
         return chartHeight * (1f - ratio)
     }
+    /** 수면 점수(0~100)를 Y 좌표로 바꾼다(위가 100점). */
     fun scoreToY(chartHeight: Float, score: Int): Float {
         val clampedScore = score.coerceIn(0, 100)
         return chartHeight * (1f - clampedScore / 100f)
     }
+    /** 30초 소음 표본을 [bucketSize]개씩 묶어 평균한다. 0 이하(측정 안 됨)는 빼고, 유효값이 없는 묶음은 null. */
     fun List<Float>.chunkedAverageOrNull(
         bucketSize: Int = NOISE_BUCKET_SAMPLE_COUNT,
     ): List<Float?> {
@@ -150,6 +159,29 @@ object ChartUtil {
             if (valid.isEmpty()) null else valid.sum() / valid.size
         }
     }
+    /**
+     * 측정 구간 안의 위치([sessionFraction], 0~1)를 소음 그래프 위 가로 위치(0~1)로 바꾼다.
+     *
+     * 그래프는 원 표본 [rawSampleCount]개를 [bucketSize]개씩 묶은 평균점을 0..(점 개수-1) 칸에 찍고,
+     * 앞쪽에서 값이 없던 묶음 [leadingTrimmedBuckets]개를 잘라 낸다. 같은 변환을 거꾸로 적용한다.
+     * 잘려 나간 앞뒤 구간에 떨어지면 null.
+     */
+    fun noisePlotFraction(
+        sessionFraction: Float,
+        rawSampleCount: Int,
+        leadingTrimmedBuckets: Int,
+        plottedPointCount: Int,
+        bucketSize: Int = NOISE_BUCKET_SAMPLE_COUNT,
+    ): Float? {
+        if (rawSampleCount <= 0 || plottedPointCount <= 0 || bucketSize <= 0) return null
+        if (plottedPointCount == 1) return 0.5f
+        val rawIndex = sessionFraction.coerceIn(0f, 1f) * (rawSampleCount - 1)
+        val pointIndex = rawIndex / bucketSize - leadingTrimmedBuckets
+        if (pointIndex < -0.5f || pointIndex > plottedPointCount - 0.5f) return null
+        return (pointIndex / (plottedPointCount - 1)).coerceIn(0f, 1f)
+    }
+
+    /** 앞뒤의 null은 잘라 내고, 가운데 빈 구간은 양옆 값으로 선형 보간해 끊김 없는 곡선용 값으로 만든다. */
     fun List<Float?>.trimAndInterpolateGaps(): List<Float> {
         val trimmed = dropWhile { it == null }.dropLastWhile { it == null }
         if (trimmed.isEmpty()) return emptyList()
@@ -173,6 +205,7 @@ object ChartUtil {
         }
         return result.map { it!! }
     }
+    /** 점들을 지나며 넘치지 않는(단조) 3차 곡선 경로를 만든다. 값이 실제보다 튀어 보이는 오버슈트를 막는다. */
     fun monotoneCubicPath(points: List<Offset>): Path {
         val path = Path()
         if (points.isEmpty()) return path

@@ -8,11 +8,13 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 
+/** 측정에 필요한 권한 상태를 들고 있는 ViewModel. 권한 요청 결과로 갱신된다. */
 class PermissionViewModel : AppScopedScreenModel() {
 
     private val _state = MutableStateFlow(PermissionContract.State())
     val state: StateFlow<PermissionContract.State> = _state.asStateFlow()
 
+    /** 권한 하나의 허용 여부를 반영한다. */
     fun updatePermission(type: PermissionType, granted: Boolean) {
         Napier.d(tag = "OnboardingVM", message = "Update permission: $type = $granted")
         _state.update {

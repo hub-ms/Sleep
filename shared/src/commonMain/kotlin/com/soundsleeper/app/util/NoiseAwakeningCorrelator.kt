@@ -1,5 +1,6 @@
 package com.soundsleeper.app.util
 
+import kotlinx.datetime.LocalDateTime
 import com.soundsleeper.app.enum_.SleepStageType
 import com.soundsleeper.app.ui.report.ReportContract
 import kotlinx.datetime.TimeZone
@@ -23,10 +24,28 @@ object NoiseAwakeningCorrelator {
     /** 각성 시작 시각으로부터 이만큼 전까지의 소음 스파이크를 "원인일 수 있다"고 본다. */
     private val LOOKBACK_WINDOW = 10.minutes
 
+    /** 소음 스파이크와 짝지어진 각성 구간 하나와 그 직전 가장 큰 소음(dB). */
     data class Match(
         val awakeStage: com.soundsleeper.app.domain.model.SleepStage,
         val noiseDb: Float,
     )
+
+    /**
+     * [time] 이 측정 구간(첫 단계 시작 ~ 마지막 단계 끝)의 어디쯤인지 0~1 로. [findMatches] 와 같은
+     * 모델(소음 기록을 구간에 균등하게 펼친다)이라, 소음 그래프에서 그 시각의 x 위치를 찾는 데 쓴다.
+     * 단계 기록이 없거나 구간 밖이면 null.
+     */
+    fun sessionFraction(data: ReportContract.ReportData, time: LocalDateTime): Float? {
+        val first = data.stageTimeline.firstOrNull() ?: return null
+        val last = data.stageTimeline.last()
+        val tz = TimeZone.currentSystemDefault()
+        val start = first.startTime.toInstant(tz)
+        val end = last.startTime.toInstant(tz) + last.duration
+        val span = end - start
+        if (span <= kotlin.time.Duration.ZERO) return null
+        val fraction = ((time.toInstant(tz) - start) / span).toFloat()
+        return fraction.takeIf { it in 0f..1f }
+    }
 
     /**
      * 수면 중(입면 지연 구간 제외) AWAKE 구간 중, 시작 직전에 소음 스파이크가 있었던 것들을 찾는다.

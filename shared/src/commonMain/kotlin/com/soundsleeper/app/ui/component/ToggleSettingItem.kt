@@ -17,6 +17,7 @@ import com.soundsleeper.app.ui.theme.SleepTheme.primary
 import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 import com.soundsleeper.app.ui.theme.SleepTheme.onPrimary
 
+/** 제목과 스위치가 있는 설정 한 줄. */
 @Composable
 fun ToggleSettingItem(
     title: String,

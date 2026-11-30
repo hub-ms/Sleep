@@ -1,6 +1,19 @@
 package com.soundsleeper.app.ui.paywall
 
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.shape.CircleShape
+import kotlin.time.Clock
+import kotlin.time.ExperimentalTime
+import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.number
+import kotlinx.datetime.todayIn
+import com.soundsleeper.app.resources.paywall_timeline_charge_title
+import com.soundsleeper.app.resources.paywall_timeline_renewal_title
+import com.soundsleeper.app.resources.paywall_timeline_renewal_desc
+import com.soundsleeper.app.resources.paywall_timeline_withdrawal
+import com.soundsleeper.app.resources.paywall_timeline_date_label
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -18,10 +31,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -33,8 +44,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.painter.Painter
@@ -44,22 +53,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.domain.model.BillingProductDetails
+import com.soundsleeper.app.ui.component.EarlyBirdBanner
 import com.soundsleeper.app.ui.component.LoadingIndicator
+import com.soundsleeper.app.resources.paywall_restore_purchases
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.bg_onboarding
 import com.soundsleeper.app.resources.common_close
 import com.soundsleeper.app.resources.common_privacy_policy
 import com.soundsleeper.app.resources.common_terms_of_service
-import com.soundsleeper.app.resources.ic_alarm
-import com.soundsleeper.app.resources.ic_calendar
 import com.soundsleeper.app.resources.ic_check
 import com.soundsleeper.app.resources.ic_close
-import com.soundsleeper.app.resources.ic_premium
 import com.soundsleeper.app.resources.paywall_cta_start_trial_7day
 import com.soundsleeper.app.resources.paywall_cta_subscribe
 import com.soundsleeper.app.resources.paywall_cycle_monthly
 import com.soundsleeper.app.resources.paywall_cycle_yearly
 import com.soundsleeper.app.resources.paywall_feature_ai_advice
+import com.soundsleeper.app.resources.paywall_feature_brainwave
 import com.soundsleeper.app.resources.paywall_feature_premium_music
 import com.soundsleeper.app.resources.paywall_feature_self_comparison
 import com.soundsleeper.app.resources.paywall_header_title
@@ -70,7 +79,6 @@ import com.soundsleeper.app.resources.paywall_price_suffix_yearly
 import com.soundsleeper.app.resources.paywall_savings_percent
 import com.soundsleeper.app.resources.paywall_timeline_cancel
 import com.soundsleeper.app.resources.paywall_timeline_charge_today
-import com.soundsleeper.app.resources.paywall_timeline_day_label
 import com.soundsleeper.app.resources.paywall_timeline_step1_desc
 import com.soundsleeper.app.resources.paywall_timeline_step1_title
 import com.soundsleeper.app.resources.paywall_timeline_step2_desc
@@ -115,6 +123,7 @@ private fun billingCycleLabel(iso: String): String = when (iso.uppercase()) {
     else -> "-"
 }
 
+/** 결제 주기(ISO-8601)에 맞는 요금제 이름(월간/연간). */
 @Composable
 private fun planLabel(billingPeriodIso: String): String = when (billingPeriodIso.uppercase()) {
     "P1M" -> stringResource(Res.string.paywall_plan_monthly)
@@ -122,6 +131,7 @@ private fun planLabel(billingPeriodIso: String): String = when (billingPeriodIso
     else -> pricePeriodSuffix(billingPeriodIso)
 }
 
+/** 가격 뒤에 붙는 주기 표시("/월", "/년"). */
 @Composable
 private fun pricePeriodSuffix(iso: String): String = when (iso.uppercase()) {
     "P1M" -> stringResource(Res.string.paywall_price_suffix_monthly)
@@ -132,10 +142,17 @@ private fun pricePeriodSuffix(iso: String): String = when (iso.uppercase()) {
 /**
  * 🎨 UI/UX 개편: "원화기호 대신 글자" — Play가 내려주는 [BillingProductDetails.formattedPrice]는
  * 로케일대로 "₩39,000" 처럼 통화 기호가 붙어 있다. 숫자/쉼표만 남기고 "원"을 직접 붙인다.
+ *
+ * 원화일 때만 바꾼다. 다른 통화("$9.99")에 같은 처리를 하면 소수점이 사라져 "999원"이 된다.
  */
-private fun formatPriceAsWonText(formattedPrice: String): String =
-    formattedPrice.filter { it.isDigit() || it == ',' } + "원"
+internal fun formatPriceAsWonText(formattedPrice: String, currencyCode: String): String =
+    if (currencyCode.equals("KRW", ignoreCase = true)) {
+        formattedPrice.filter { it.isDigit() || it == ',' } + "원"
+    } else {
+        formattedPrice
+    }
 
+/** 페이월 화면: 혜택 목록, 요금제 카드, 결제 일정, 구독 버튼, 약관·구매 복원 링크. */
 @Composable
 fun PaywallContent(
     state: PaywallContract.State,
@@ -145,6 +162,7 @@ fun PaywallContent(
     onNavigateToTerms: () -> Unit,
     onNavigateToPrivacy: () -> Unit,
     onBackClick: () -> Unit,
+    onRestoreClicked: () -> Unit = {},
 ) {
     val selectedProduct = state.products.find { it.planId == state.selectedPlanId }
     // 연간이 월간 대비 몇 % 싼지. 두 주기가 모두 내려왔을 때만 계산된다.
@@ -165,7 +183,8 @@ fun PaywallContent(
             Box(modifier = Modifier.fillMaxWidth()) {
                 Text(
                     text = stringResource(Res.string.paywall_header_title),
-                    style = MaterialTheme.typography.headlineSmall,
+                    style = MaterialTheme.typography.sectionTitle,
+                    modifier = Modifier.align(Alignment.CenterStart),
                     fontWeight = FontWeight.Bold,
                     color = onBackground
                 )
@@ -181,14 +200,16 @@ fun PaywallContent(
                     )
                 }
             }
-            // 플랜 카드와 비교표는 이 안에 둔다. 예전에는 루트가 스크롤되지 않아서 큰 시스템
-            // 폰트나 영어 문자열에서 아래 내용이 잘려 보이지도 않고 닿을 수도 없었다.
+            // 페이월은 스크롤 없이 한 화면에 모두 보여준다(작은 화면 360x640dp 기준으로 간격을 맞췄다).
+            // 혜택·플랜·타임라인이 남는 높이를 쓰고, CTA 와 약관 링크는 항상 아래에 붙는다.
             Column(
                 modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
+                // 얼리버드 안내는 혜택 목록보다 위 — 가격 결정 전에 "지금 요금이 유지된다"를
+                // 먼저 보여주는 편이 결제·가입을 미루는 이유를 줄인다.
+                state.earlyBird?.let { EarlyBirdBanner(status = it) }
                 PlanComparison()
                 if (state.products.isEmpty() && state.isLoading) {
                     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -206,7 +227,7 @@ fun PaywallContent(
                     // 전체 폭을 쓰게 한다.
                     Column(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         state.products.forEach { product ->
                             val isYearly = product.billingPeriodIso8601.equals("P1Y", ignoreCase = true)
@@ -286,7 +307,8 @@ fun PaywallContent(
 
                             else -> stringResource(Res.string.paywall_cta_subscribe)
                         },
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.sectionTitle
                     )
                 }
             }
@@ -295,25 +317,51 @@ fun PaywallContent(
             // 있어야 하므로(Play 정책) 남긴다.
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(24.dp, Alignment.CenterHorizontally)
+                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     text = stringResource(Res.string.common_terms_of_service),
-                    style = MaterialTheme.typography.bodyText,
+                    style = MaterialTheme.typography.caption,
                     textDecoration = TextDecoration.Underline,
-                    color = onBackground,
+                    color = onBackground.copy(alpha = 0.8f),
+                    maxLines = 1,
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .clickable { onNavigateToTerms() }
-                        .padding(vertical = 4.dp, horizontal = 4.dp)
+                        .padding(horizontal = 8.dp, vertical = 14.dp)
+                )
+                Text(
+                    text = "·",
+                    style = MaterialTheme.typography.caption,
+                    color = onBackground.copy(alpha = 0.5f),
                 )
                 Text(
                     text = stringResource(Res.string.common_privacy_policy),
-                    style = MaterialTheme.typography.bodyText,
+                    style = MaterialTheme.typography.caption,
                     textDecoration = TextDecoration.Underline,
-                    color = onBackground,
+                    color = onBackground.copy(alpha = 0.8f),
+                    maxLines = 1,
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .clickable { onNavigateToPrivacy() }
-                        .padding(vertical = 4.dp, horizontal = 4.dp)
+                        .padding(horizontal = 8.dp, vertical = 14.dp)
+                )
+                Text(
+                    text = "·",
+                    style = MaterialTheme.typography.caption,
+                    color = onBackground.copy(alpha = 0.5f),
+                )
+                Text(
+                    text = stringResource(Res.string.paywall_restore_purchases),
+                    style = MaterialTheme.typography.caption,
+                    textDecoration = TextDecoration.Underline,
+                    color = onBackground.copy(alpha = 0.8f),
+                    maxLines = 1,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .clickable(enabled = !state.isRestoring && !state.isPurchasing) { onRestoreClicked() }
+                        .padding(horizontal = 8.dp, vertical = 14.dp)
                 )
             }
         }
@@ -356,7 +404,7 @@ private fun PaywallBackground() {
  *
  * 이 계산은 예전에 있다가 화면 재작성(`b29cdce`) 때 유실됐다. 가격은 Play 가 로캘별로
  * 내려주므로 formattedPrice 가 아니라 priceAmountMicros 로 견줘야 한다.
- */
+*/
 @Composable
 private fun rememberYearlySavingsPercent(products: List<BillingProductDetails>): Int? =
     remember(products) {
@@ -372,6 +420,7 @@ private fun rememberYearlySavingsPercent(products: List<BillingProductDetails>):
 /** 추천 뱃지가 있는 카드의 라벨+가격 칸 높이에 맞춘 공통 최소 높이. */
 private val PLAN_CARD_PRICE_COLUMN_HEIGHT = 56.dp
 
+/** 요금제 하나의 선택 카드(가격, 할인율 배지). */
 @Composable
 private fun PlanCard(
     product: BillingProductDetails,
@@ -402,10 +451,8 @@ private fun PlanCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    // 라벨("연간 플랜"/"월간 플랜")은 가격보다 덜 중요한 보조 정보라 캡션
-                    // 크기로 줄인다 — 가격 숫자가 더 눈에 띄어야 한다.
                     text = planLabel(product.billingPeriodIso8601),
-                    style = MaterialTheme.typography.caption,
+                    style = MaterialTheme.typography.sectionTitle,
                     color = onBackground,
                     fontWeight = FontWeight.Bold
                 )
@@ -420,14 +467,14 @@ private fun PlanCard(
                 ) {
                     Row(verticalAlignment = Alignment.Bottom) {
                         Text(
-                            text = formatPriceAsWonText(product.formattedPrice),
+                            text = formatPriceAsWonText(product.formattedPrice, product.currencyCode),
                             style = MaterialTheme.typography.sectionTitle,
                             color = primary,
                             fontWeight = FontWeight.Bold,
                         )
                         Text(
                             text = pricePeriodSuffix(product.billingPeriodIso8601),
-                            style = MaterialTheme.typography.caption,
+                            style = MaterialTheme.typography.bodyText,
                             color = onBackground.copy(alpha = 0.7f),
                             modifier = Modifier.padding(start = 2.dp)
                         )
@@ -446,6 +493,7 @@ private fun PlanCard(
     }
 }
 
+/** 페이월에 나열할 프리미엄 혜택 하나(아이콘과 문구). */
 data class PremiumFeatures(
     val icon: DrawableResource,
     val label: StringResource,
@@ -453,6 +501,9 @@ data class PremiumFeatures(
 
 private val premiumFeatures = listOf(
     PremiumFeatures(Res.drawable.ic_check, Res.string.paywall_feature_premium_music),
+    // 🎨 뇌파(바이노럴 비트)는 "프리미엄 음악" 한 줄에 묻혀 있어 전환 포인트로 보이지 않았다.
+    // 전용 불릿으로 분리해 명시적인 셀링포인트로 올린다.
+    PremiumFeatures(Res.drawable.ic_check, Res.string.paywall_feature_brainwave),
     PremiumFeatures(Res.drawable.ic_check, Res.string.paywall_feature_ai_advice),
     PremiumFeatures(Res.drawable.ic_check, Res.string.paywall_feature_self_comparison),
 )
@@ -470,7 +521,7 @@ private fun PlanComparison() {
     ) {
         Column(
             modifier = Modifier.padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             premiumFeatures.forEach { feature ->
                 PremiumFeatureRow(
@@ -482,6 +533,7 @@ private fun PlanComparison() {
     }
 }
 
+/** 혜택 한 줄. */
 @Composable
 private fun PremiumFeatureRow(
     icon: Painter,
@@ -490,13 +542,13 @@ private fun PremiumFeatureRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         Icon(
             painter = icon,
             contentDescription = null,
             tint = primary,
-            modifier = Modifier.size(28.dp)
+            modifier = Modifier.size(20.dp)
         )
         Text(
             text = label,
@@ -507,15 +559,21 @@ private fun PremiumFeatureRow(
 }
 
 
+/**
+ * 무료체험·알림·결제가 **며칠에** 어떻게 진행되는지 보여주는 타임라인. 연간·월간 공통.
+ *
+ * 단계 라벨은 "N일 차" 대신 실제 날짜(오늘 기준 [SubscriptionSchedule])다. 각 단계 아래 설명 줄은
+ * 예전에 만들어 놓고 그리지 않던 값이라 이번에 함께 그린다. 맨 아래에 구독 취소·청약철회 안내를 둔다.
+ */
+@OptIn(ExperimentalTime::class)
 @Composable
 private fun SubscriptionTimeline(product: BillingProductDetails) {
-    // 예전에는 세 단계가 전부 하드코딩이었다 — "7일", "5일 차", "7일 차", 그리고 3단계
-    // 설명에 "1년 동안 반값"이라고 적혀 있었다. Play Console 에서 체험 기간이나 할인
-    // 조건을 바꾸면 화면이 조용히 거짓말을 하게 된다. 단계를 오퍼 데이터에서 만든다.
+    // 체험 기간·할인 조건은 Play 오퍼 데이터에서 만든다(하드코딩하면 Console 설정을 바꿀 때 화면이 틀린다).
     val unitYear = stringResource(Res.string.paywall_unit_year)
     val unitMonth = stringResource(Res.string.paywall_unit_month)
     val unitDay = stringResource(Res.string.paywall_unit_day)
 
+    /** ISO-8601 기간을 "7일" 같은 화면 문구로 바꾼다. */
     fun label(iso: String?): String? = BillingPeriod.toLocalizedLabel(
         iso = iso,
         yearUnit = unitYear,
@@ -523,9 +581,11 @@ private fun SubscriptionTimeline(product: BillingProductDetails) {
         dayUnit = unitDay,
     )
 
+    val today = remember { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
+    val schedule = remember(today, product.freeTrialPeriodIso8601, product.billingPeriodIso8601) {
+        SubscriptionSchedule.compute(today, product.freeTrialPeriodIso8601, product.billingPeriodIso8601)
+    }
     val trialLabel = label(product.freeTrialPeriodIso8601)
-    val trialDays = BillingPeriod.approximateDays(product.freeTrialPeriodIso8601)
-        .takeIf { it > 0 }
     val cycleLabel = billingCycleLabel(product.billingPeriodIso8601)
     val introLabel = label(product.introPeriodIso8601)
 
@@ -553,60 +613,57 @@ private fun SubscriptionTimeline(product: BillingProductDetails) {
         )
     }
 
+    val todayLabel = stringResource(Res.string.paywall_timeline_today)
+    val trialEnd = schedule.trialEnd
     val steps = buildList {
-        if (trialLabel != null && trialDays != null) {
+        if (trialLabel != null && trialEnd != null) {
             add(
                 TimelineStepData(
-                    label = stringResource(Res.string.paywall_timeline_today),
+                    label = todayLabel,
                     title = stringResource(Res.string.paywall_timeline_step1_title, trialLabel),
                     description = stringResource(Res.string.paywall_timeline_step1_desc),
-                    icon = Res.drawable.ic_calendar,
                 )
             )
-            // 체험이 알림 리드타임보다 짧으면 보낼 자리가 없다.
-            if (trialDays > TRIAL_REMINDER_LEAD_DAYS) {
+            schedule.reminder?.let { reminder ->
                 add(
                     TimelineStepData(
-                        label = stringResource(
-                            Res.string.paywall_timeline_day_label,
-                            trialDays - TRIAL_REMINDER_LEAD_DAYS,
-                        ),
+                        label = monthDayLabel(reminder),
                         title = stringResource(Res.string.paywall_timeline_step2_title),
                         description = stringResource(Res.string.paywall_timeline_step2_desc),
-                        isReminder = true,
-                        icon = Res.drawable.ic_alarm,
                     )
                 )
             }
             add(
                 TimelineStepData(
-                    label = stringResource(Res.string.paywall_timeline_day_label, trialDays),
+                    label = monthDayLabel(trialEnd),
                     title = stringResource(Res.string.paywall_timeline_step3_title),
                     description = chargeDescription,
-                    icon = Res.drawable.ic_premium,
                 )
             )
         } else {
-            // 무료체험이 없는 플랜(월간)은 오늘 바로 결제된다. 단계를 세 개로 억지로
-            // 맞추면 있지도 않은 체험 기간을 암시하게 된다. 세그먼트가 하나뿐이라 상단
-            // 인디케이터 바도 자연히 "즉시 결제" 한 칸으로만 보인다.
+            // 무료체험이 없으면 오늘 바로 결제되고, 다음 갱신일을 보여준다.
             add(
                 TimelineStepData(
-                    label = stringResource(Res.string.paywall_timeline_today),
-                    title = stringResource(Res.string.paywall_timeline_step3_title),
+                    label = todayLabel,
+                    title = stringResource(Res.string.paywall_timeline_charge_title),
                     description = stringResource(
                         Res.string.paywall_timeline_charge_today,
                         product.formattedPrice,
                         cycleLabel,
                     ),
-                    icon = Res.drawable.ic_premium,
                 )
             )
+            schedule.nextRenewal?.let { renewal ->
+                add(
+                    TimelineStepData(
+                        label = monthDayLabel(renewal),
+                        title = stringResource(Res.string.paywall_timeline_renewal_title),
+                        description = stringResource(Res.string.paywall_timeline_renewal_desc),
+                    )
+                )
+            }
         }
     }
-
-    // 오늘이 늘 첫 단계다.
-    val currentStepIndex = 0
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -614,8 +671,8 @@ private fun SubscriptionTimeline(product: BillingProductDetails) {
         color = SleepTheme.cardFill,
     ) {
         Column(
-            modifier = Modifier.padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
                 text = stringResource(Res.string.paywall_timeline_title),
@@ -624,47 +681,68 @@ private fun SubscriptionTimeline(product: BillingProductDetails) {
                 color = onBackground,
             )
 
-            // 1. 상단: 연간/월간에 따라 다른 진행 안내.
-            // 🎨 UI/UX 개편: "월간은 텍스트로만, 연간은 트랙 위를 이동하는 원으로" — 월간은
-            // 체험 없이 오늘 바로 결제되는 단일 단계라 아이콘·버튼처럼 보이는 상자 없이
-            // 아래 상세 텍스트 하나로 충분하다. 연간은 트라이얼→리마인더→결제의 여러 단계가
-            // 있어, 화면에 뜰 때 한 번 첫 단계부터 마지막 단계까지 원이 트랙을 따라 이동하며
-            // 전체 여정을 보여주는 설명용 애니메이션을 추가한다.
-            if (steps.size > 1) {
-                TimelineProgressTrack(steps = steps)
-            }
-
-            // 2. 하단: 정보 행(Row) 리스트 — 연간/월간 공통. 월간은 단계가 하나뿐이라
-            // 사실상 이 텍스트 한 줄이 안내의 전부다.
-            Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Column {
                 steps.forEachIndexed { index, step ->
-                    val isCurrent = index == currentStepIndex
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        verticalAlignment = Alignment.Top
-                    ) {
-                        Text(
-                            text = step.label,
-                            modifier = Modifier.width(54.dp),
-                            style = MaterialTheme.typography.caption,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isCurrent) primary else SleepTheme.textSecondary,
-                        )
-                        Text(
-                            text = step.title,
-                            style = MaterialTheme.typography.caption,
-                            fontWeight = FontWeight.Bold,
-                            color = if (isCurrent) primary else onBackground,
-                        )
-                    }
+                    TimelineStepRow(step = step, isCurrent = index == 0, isLast = index == steps.lastIndex)
                 }
             }
 
-            // 3. 안내 문구
+            // 구독 취소·청약철회 안내(연간·월간 공통).
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                TimelineNotice(stringResource(Res.string.paywall_timeline_cancel))
+                TimelineNotice(stringResource(Res.string.paywall_timeline_withdrawal))
+            }
+        }
+    }
+}
+
+/** 타임라인 한 줄: 왼쪽 점과 세로 레일, 날짜, 제목과 설명. */
+@Composable
+private fun TimelineStepRow(step: TimelineStepData, isCurrent: Boolean, isLast: Boolean) {
+    val accent = if (isCurrent) primary else SleepTheme.secondary
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        // 단계를 잇는 세로 레일. 마지막 단계는 점만 찍는다.
+        Column(
+            modifier = Modifier.fillMaxHeight().width(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .padding(top = 3.dp)
+                    .size(10.dp)
+                    .background(accent, CircleShape)
+            )
+            if (!isLast) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .width(2.dp)
+                        .background(onBackground.copy(alpha = 0.2f))
+                )
+            }
+        }
+        Text(
+            text = step.label,
+            modifier = Modifier.width(56.dp),
+            style = MaterialTheme.typography.caption,
+            fontWeight = FontWeight.Bold,
+            color = if (isCurrent) primary else SleepTheme.textSecondary,
+        )
+        Column(
+            modifier = Modifier.weight(1f).padding(bottom = if (isLast) 0.dp else 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
             Text(
-                text = stringResource(Res.string.paywall_timeline_cancel),
+                text = step.title,
+                style = MaterialTheme.typography.caption,
+                fontWeight = FontWeight.Bold,
+                color = if (isCurrent) primary else onBackground,
+            )
+            Text(
+                text = step.description,
                 style = MaterialTheme.typography.caption,
                 color = SleepTheme.textSecondary,
             )
@@ -672,87 +750,25 @@ private fun SubscriptionTimeline(product: BillingProductDetails) {
     }
 }
 
-/**
- * 구독 안내 타임라인 — 무료체험 시작/종료 알림/구독 시작 각 단계의 아이콘을 그라디언트로
- * 이어진 트랙 위에 한 번에 모두 보여준다.
- *
- * 🎨 UI/UX 개편: "핸들이 움직이는 설명용 애니메이션" 제거 — 전체 여정이 한눈에 다 보이는
- * 쪽이 애니메이션이 끝나기를 기다리는 것보다 빠르게 이해된다. 오늘(0번째 단계)에 해당하는
- * 배지만 강조색으로 채워 지금 위치를 표시한다.
- *
- * 레일 높이·점눈금·배지 모양은 알람 설정 화면의 볼륨 슬라이더/스마트 알람 범위([DialTrack])와
- * 같은 톤으로 맞춘다 — 같은 화면 묶음 안에서 "트랙 위에 값을 표시한다"는 같은 문법을 쓴다.
- */
+/** 타임라인 아래 "· 안내" 한 줄. */
 @Composable
-private fun TimelineProgressTrack(steps: List<TimelineStepData>) {
-    val dotColor = onPrimary.copy(alpha = 0.4f)
-    Box(
-        modifier = Modifier.fillMaxWidth().height(TIMELINE_TRACK_HEIGHT),
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(TIMELINE_RAIL_HEIGHT)
-                .clip(RoundedCornerShape(50.dp))
-                .background(
-                    Brush.horizontalGradient(colors = listOf(primary, SleepTheme.secondary)),
-                )
-        ) {
-            Canvas(modifier = Modifier.fillMaxSize().padding(horizontal = TIMELINE_TRACK_HEIGHT / 2)) {
-                val spacing = size.width / steps.size
-                for (i in 0..steps.size) {
-                    drawCircle(
-                        color = dotColor,
-                        radius = 1.5.dp.toPx(),
-                        center = Offset(i * spacing, size.height / 2),
-                    )
-                }
-            }
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            steps.forEachIndexed { index, step ->
-                val isCurrent = index == 0
-                Box(
-                    modifier = Modifier
-                        .size(TIMELINE_TRACK_HEIGHT)
-                        .background(
-                            if (isCurrent) primary else SleepTheme.secondary,
-                            RoundedCornerShape(16.dp),
-                        ),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painter = painterResource(step.icon),
-                        contentDescription = step.label,
-                        tint = onPrimary,
-                        modifier = Modifier.size(IconSize.Default)
-                    )
-                }
-            }
-        }
-    }
+private fun TimelineNotice(text: String) {
+    Text(
+        text = "· $text",
+        style = MaterialTheme.typography.caption,
+        color = SleepTheme.textSecondary,
+    )
 }
 
-/** 단계 배지(원) 크기 — [DialTrack]의 핸들 크기(32dp)와 맞춘다. */
-private val TIMELINE_TRACK_HEIGHT = 32.dp
+/** "12월 6일". */
+@Composable
+private fun monthDayLabel(date: LocalDate): String =
+    stringResource(Res.string.paywall_timeline_date_label, date.month.number, date.day)
 
-/** 배지 사이를 잇는 레일 높이 — [DialTrack]의 트랙 높이(24dp)와 맞춘다. */
-private val TIMELINE_RAIL_HEIGHT = 24.dp
-
-/** 무료체험이 끝나기 며칠 전에 알림을 보내는지. */
-private const val TRIAL_REMINDER_LEAD_DAYS = 2
-
+/** 타임라인 한 단계(시점 라벨, 제목, 설명). */
 private data class TimelineStepData(
     val label: String,
     val title: String,
     val description: String,
-    // 체험 종료를 미리 알려주는 단계에만 알림 아이콘을 붙이기 위한 표시.
-    val isReminder: Boolean = false,
-    // 🎨 UI/UX 개편: 상태 인디케이터 바의 각 세그먼트에 줄글 대신 숫자+아이콘을 보여주기
-    // 위해 추가했다. 단계 의미(오늘 시작/리마인더/결제)에 맞는 아이콘을 각 생성부에서 정한다.
-    val icon: DrawableResource,
 )
+

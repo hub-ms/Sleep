@@ -6,25 +6,30 @@
 #   http://developer.android.com/guide/developing/tools/proguard.html
 
 # ─────────────────────────────────────────────────────────────────────
-# 크래시 리포트 가독성 — 이게 없으면 Play Console/Crashlytics 스택트레이스에
-# 소스 파일명도 줄 번호도 안 남아서 조사가 불가능하다. release 가 minify 되는
-# 이상 이 두 줄은 선택이 아니다. mapping.txt 와 함께 봐야 복원된다.
+# 1. 크래시 리포트 및 디버깅 가독성
 # ─────────────────────────────────────────────────────────────────────
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# 제네릭 타입 정보. Ktor 의 typeInfo<T>() 와 kotlinx-serialization 의 제네릭
-# serializer 해석이 Signature 를 읽는다. 지우면 List<T>/Map<K,V> DTO 의 응답
-# 역직렬화가 런타임에만 깨진다(빌드는 통과한다).
+# 제네릭 타입 정보 및 어노테이션 유지 (Ktor, kotlinx-serialization 필수)
 -keepattributes Signature,InnerClasses,EnclosingMethod,Exceptions
 -keepattributes *Annotation*,RuntimeVisibleAnnotations,AnnotationDefault
 
 # ─────────────────────────────────────────────────────────────────────
-# 서드파티
+# 2. Kotlinx Serialization 최적화 및 안정성 (R8 Full Mode 대응)
 # ─────────────────────────────────────────────────────────────────────
-# 카카오 SDK — 내부적으로 Retrofit + Gson 을 쓴다(transitive).
-# 앱이 Retrofit 을 직접 안 써도 아래 규칙이 없으면 R8 full mode 에서
-# AuthApi 의 Call<T> 제네릭이 지워져 카카오톡 로그인 복귀 시 크래시한다.
+-keepattributes *Serializers*
+-keep @kotlinx.serialization.Serializable class * {
+    *;
+}
+-keepclassmembers class * {
+    @kotlinx.serialization.SerialName <fields>;
+}
+
+# ─────────────────────────────────────────────────────────────────────
+# 3. 서드파티 SDK 및 플랫폼 연동
+# ─────────────────────────────────────────────────────────────────────
+# 카카오 SDK — Retrofit + Gson 반사(Reflection) 유지
 -keep class com.kakao.sdk.**.model.* { <fields>; }
 -keep class * extends com.google.gson.TypeAdapter
 
@@ -34,36 +39,59 @@
 -keep,allowobfuscation,allowshrinking interface retrofit2.Call
 -keep,allowobfuscation,allowshrinking class retrofit2.Response
 
-# https://github.com/square/okhttp/pull/6792
+# OkHttp 경고 무시
 -dontwarn org.bouncycastle.jsse.**
 -dontwarn org.conscrypt.*
 -dontwarn org.openjsse.**
 
-# Voyager: ScreenModelStore 가 KClass 를 키로 쓰고, Screen 은 저장된 상태에서
-# 복원될 수 있다. 몇 KB 비용으로 "디버그에선 되는데 릴리즈에선 빈 화면" 부류를 막는다.
+# Voyager (네비게이션): Screen 및 ScreenModel 유지
 -keep class * implements cafe.adriel.voyager.core.screen.Screen { *; }
 -keep class * extends cafe.adriel.voyager.core.model.ScreenModel { *; }
 
-# TFLite: JNI + 델리게이트 리플렉션 로딩. AAR 자체 규칙의 커버리지가 일정하지 않다.
+# TFLite (수면 단계 분류 모델): JNI 및 네이티브 메서드 유지
 -keep class org.tensorflow.lite.** { *; }
 -keep class org.tensorflow.** { native <methods>; }
 -dontwarn org.tensorflow.lite.**
 
+# Ktor 및 SLF4J 경고 방지
 -dontwarn io.ktor.**
 -dontwarn org.slf4j.**
 
+# Credential Manager (구글 로그인/계정 연결): 리플렉션 팩토리 대응
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** { *; }
+-keep class com.google.android.libraries.identity.googleid.** { *; }
+
+# SQLDelight 로컬 데이터베이스 엔티티 유지
+-keep class com.soundsleeper.app.data.local.** { *; }
+
+# WorkManager & Room Database (R8 최소화 대응)
+-keep class androidx.work.impl.WorkDatabase { *; }
+-keep class * extends androidx.work.impl.WorkDatabase { *; }
+-keep class * extends androidx.room.RoomDatabase { *; }
+-keep class * extends androidx.work.Worker { *; }
+-keep class * extends androidx.work.ListenableWorker { *; }
+-keep class * extends androidx.work.InputMerger { *; }
+-keep class androidx.work.impl.background.systemjob.SystemJobService { *; }
+-keep class androidx.work.impl.background.systemalarm.ConstraintProxy* { *; }
+-keep class androidx.work.impl.background.systemalarm.ConstraintProxyUpdateReceiver { *; }
+-keep class androidx.work.impl.background.systemalarm.RescheduleReceiver { *; }
+-keep class androidx.work.impl.utils.ForceStopRunnable$BroadcastReceiver { *; }
+
 # ─────────────────────────────────────────────────────────────────────
-# 의도적으로 넣지 않은 것
-#
-# kotlinx-serialization / Koin / Firebase / Play Billing / Play Review /
-# Coil / Compose 는 각자 artifact 안에 consumer ProGuard 규칙을 넣어 배포한다.
-# 선제적으로 -keep class kotlinx.serialization.** { *; } 류를 넣으면 APK 만
-# 커지고, 정작 필요한 한 줄이 무엇인지 가려진다.
-#
-# release 스모크에서 아래가 보이면 그때 좁은 규칙을 추가한다:
-#   SerializationException: Serializer for class 'X' is not found
-#     -> @Serializable 의 $serializer/Companion 이 제거된 것
-#   NoDefinitionFound / NoBeanDefFoundException (Koin)
-#     -> single<Interface> 의 인터페이스가 병합된 것
-#        -> -keep interface com.soundsleeper.app.domain.repository.** { *; }
+# 4. R8 성능 최적화 플래그
 # ─────────────────────────────────────────────────────────────────────
+# 불필요한 로그 및 디버그 코드 제거 (선택적 최적화)
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+}
+
+# ─────────────────────────────────────────────────────────────────────
+# 5. QA 시나리오 로그(SomniQA) 가독성
+# ─────────────────────────────────────────────────────────────────────
+# SCREEN 이벤트는 Voyager Screen 의 클래스명을, 실패 이벤트는 예외 클래스명을 남긴다.
+# 이름만 보존하고(-keepnames) 축소·최적화는 그대로 허용한다.
+-keepnames class * implements cafe.adriel.voyager.core.screen.Screen
+-keepnames class * extends java.lang.Throwable

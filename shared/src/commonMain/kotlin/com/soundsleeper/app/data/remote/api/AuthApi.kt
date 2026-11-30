@@ -12,6 +12,7 @@ import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import kotlinx.serialization.json.Json
 
+/** 인증·계정 API 클라이언트(`/auth`, `/user`). 실패는 Result로, 서버가 준 사유는 전용 예외로 바꾼다. */
 class AuthApi(
     private val client: HttpClient,
 ) {
@@ -49,6 +50,21 @@ class AuthApi(
         response.body<AuthInfoResponse>().also { Napier.i("API: socialLogin 성공") }
     }.onFailure { Napier.e("API: socialLogin 예외 - ${it.message}", it) }
 
+    /** `POST /auth/reviewer` — 스토어 심사 계정 이메일 로그인. */
+    suspend fun reviewerLogin(request: ReviewerLoginRequest): Result<AuthInfoResponse> = runCatching {
+        val response = client.post("auth/reviewer") {
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }
+        when {
+            response.status == HttpStatusCode.Unauthorized -> throw ReviewerLoginRejectedError(disabled = false)
+            response.status == HttpStatusCode.NotFound -> throw ReviewerLoginRejectedError(disabled = true)
+            response.status.value >= 400 -> throw Exception("Reviewer login failed: ${response.status}")
+        }
+        response.body<AuthInfoResponse>()
+    }.onFailure { Napier.w("API: reviewerLogin 실패 - ${it::class.simpleName}") }
+
+    /** `POST /auth/connect/social` — 로그인한 계정에 소셜 수단을 연결한다. */
     suspend fun connectSocial(request: SocialConnectRequest): Result<Unit> = runCatching {
         val response = client.post("auth/connect/social") {
             contentType(ContentType.Application.Json)
@@ -69,11 +85,13 @@ class AuthApi(
         }
     }.onFailure { Napier.e("connectSocial 예외: ${it.message}", it) }
 
+    /** `POST /auth/logout` — 서버가 토큰을 블랙리스트에 올린다. */
     suspend fun logout(): Result<Unit> = runCatching {
         client.post("auth/logout")
         Unit
     }.onFailure { Napier.w("logout 예외: ${it.message}") } // 실패해도 로컬 정리는 Repository가 계속 진행
 
+    /** `DELETE /auth/withdraw` — 회원 탈퇴(유예 기간 뒤 영구 삭제). */
     suspend fun withdraw(reason: String? = null): Result<Unit> = runCatching {
         val response = client.delete("auth/withdraw") {
             if (reason != null) parameter("reason", reason)
@@ -81,6 +99,7 @@ class AuthApi(
         if (response.status.value >= 400) throw Exception("Withdraw failed: ${response.status}")
     }.onFailure { Napier.e("withdraw 예외: ${it.message}", it) }
 
+    /** `POST /auth/refresh` — 새 토큰 쌍을 받는다. */
     suspend fun refreshToken(refreshToken: String): Result<AuthInfoResponse> = runCatching {
         val response = client.post("auth/refresh") {
             header(HttpHeaders.Authorization, "Bearer $refreshToken")
@@ -113,6 +132,23 @@ class AuthApi(
         response.body<UserResponse>()
     }.onFailure { Napier.w("getUserInfo 예외: ${it.message}") }
     /**
+     * PATCH /user/nickname — 닉네임을 바꾸고 바뀐 계정 정보를 받는다.
+     * 400/409는 서버 문구를 담은 [NicknameRejectedError]로, 그 밖의 실패는 일반 예외로 바꾼다.
+     */
+    suspend fun updateNickname(nickname: String): Result<UserResponse> = runCatching {
+        val response = client.patch("user/nickname") {
+            contentType(ContentType.Application.Json)
+            setBody(NicknameUpdateRequest(nickname))
+        }
+        when {
+            response.status.isSuccess() -> response.body<UserResponse>()
+            response.status == HttpStatusCode.BadRequest || response.status == HttpStatusCode.Conflict ->
+                throw NicknameRejectedError(response.bodyAsText())
+            else -> throw ApiHttpException(response.status.value, "updateNickname failed: ${response.status}")
+        }
+    }.onFailure { Napier.w("updateNickname 실패: ${it.message}") }
+
+    /**
      * 클라이언트에 expectSuccess가 꺼져 있어 409도 예외 없이 돌아온다. 그대로 두면 호출부가
      * Result.success로 받아 해제되지 않은 provider를 UI에서 지워버리므로 여기서 상태를 해석한다.
      */
@@ -128,6 +164,7 @@ class AuthApi(
         return this
     }
 
+    /** `POST /auth/social/disconnect/{provider}` — 소셜 수단 해제. 409면 LastAuthMethodError. */
     suspend fun disconnectSocial(provider: AuthProvider): Result<HttpResponse> = runCatching {
         client.post("auth/social/disconnect/$provider") {
             contentType(ContentType.Application.Json)

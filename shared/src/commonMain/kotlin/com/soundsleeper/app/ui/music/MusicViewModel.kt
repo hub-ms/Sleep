@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import com.soundsleeper.app.domain.brainwave.AdaptiveBrainwaveSelector
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
@@ -35,7 +37,10 @@ import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.ExperimentalTime
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaLog
 
+/** 수면 음악 재생·뇌파 오버레이·타이머·페이드아웃·추천 적용을 담당하는 ViewModel. 마지막 재생 상태를 저장해 앱을 다시 열어도 이어 간다. */
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalTime::class)
 class MusicViewModel(
     private val settings: ObservableSettings,
@@ -45,6 +50,8 @@ class MusicViewModel(
     private val premiumGate: PremiumGate,
     private val brainwaveEngine: BrainwaveEngine,
     scope: CoroutineScope? = null,
+    /** [com.soundsleeper.app.LaunchFeatures.adaptiveBrainwave]. 끄면 고정 프리셋(뇌파 탭)만 남는다. */
+    private val adaptiveBrainwaveAvailable: Boolean = true,
 )  : AppScopedScreenModel(scope) {
 
     private val _state = MutableStateFlow(MusicContract.State())
@@ -113,6 +120,22 @@ class MusicViewModel(
                     sendIntent(MusicContract.Intent.StopPlaying)
                 }
         }
+        // 사용자가 직접 켠 뇌파 레이어(selectedWaveMusic)는 기상 알람이 울리거나 측정이 끝나면 끈다.
+        // 측정 밖(홈에서 미리 듣기)에서 켠 건 건드리지 않도록 "측정 중 → 알람/종료" 전환에서만 끈다.
+        modelScope.launch {
+            var wasTracking = false
+            trackingManager.trackingState
+                .map { it.isTracking to it.isAlarmTriggered }
+                .distinctUntilChanged()
+                .collect { (isTracking, isAlarmTriggered) ->
+                    val endedNow = wasTracking && (!isTracking || isAlarmTriggered)
+                    wasTracking = isTracking && !isAlarmTriggered
+                    if (endedNow && _state.value.selectedWaveMusic != null) {
+                        brainwaveEngine.stop()
+                        _state.update { it.copy(selectedWaveMusic = null) }
+                    }
+                }
+        }
         // 측정 중 음악은 AndroidTrackingManager 가 MusicViewModel 을 거치지 않고 직접 튼다.
         // 그래서 isPlaying 이 false 로 남아 카드의 경과 시간이 00:00 에 얼어붙고 종료 타이머도
         // 영영 발동하지 않았다. 측정 상태를 보고 "지금 음악이 울리고 있다"는 사실을 되돌려 받는다.
@@ -134,6 +157,25 @@ class MusicViewModel(
                     }
                 }
         }
+        // 🐛 버그 수정: 화면의 재생 표시는 이 ViewModel 의 isPlaying 만 보고 있어서, 플레이어가 실제로
+        // 멈춰도(재생 오류, 측정 매니저의 정지 등) "재생 중"으로 남았다. 플레이어의 실제 상태가
+        // 재생 → 정지로 바뀌면 화면도 따라 내린다. (정지 → 재생은 버퍼링 중 잠깐 false 가 보일 수 있어
+        // 화면이 먼저 올린 값을 그대로 둔다.)
+        musicPlayer.sleepMusicPlayingFlow?.let { playingFlow ->
+            modelScope.launch {
+                playingFlow.collectLatest { playing ->
+                    if (playing) return@collectLatest
+                    // 곡 전환은 "이전 플레이어 해제(false) → 새 플레이어 재생(true)"을 거친다.
+                    // 잠깐의 false 로 화면을 내리지 않도록 잠시 기다렸다가 그래도 멈춰 있으면 반영한다.
+                    delay(PLAYER_STOP_SYNC_GRACE)
+                    if (!playingFlow.value && _state.value.isPlaying && _state.value.selectedMusic != null) {
+                        val elapsed = elapsedSleepMusicSeconds.value
+                        _state.update { it.copy(isPlaying = false, elapsedSeconds = elapsed) }
+                    }
+                }
+            }
+        }
+        observeAdaptiveBrainwave()
         // 💡 타이머 처리: 1초마다 남은 시간 감소 및 자동 종료 (페이드아웃 포함)
         modelScope.launch {
             tickerFlow(1.seconds).collect {
@@ -149,6 +191,10 @@ class MusicViewModel(
                     }
 
                     if (nextSeconds == 0) {
+                        QaLog.log(
+                            QaEvent.MUSIC_TIMER, "event" to "fired", "timerMin" to currentState.timerMinutes,
+                            "music" to currentState.selectedMusic?.musicName, "action" to "stop_playing",
+                        )
                         sendIntent(MusicContract.Intent.StopPlaying)
                         _state.update { it.copy(timerMinutes = null, remainingSeconds = null) }
                         // 볼륨을 원래대로 복원
@@ -166,73 +212,34 @@ class MusicViewModel(
                     PreferencesKeys.SleepMusic.AUTO_STOP_ENABLED, true
                 ),
                 // 프리미엄 전용 설정값 복원
-                sleepTimerMinutes = settings.getInt(
-                    PreferencesKeys.SleepMusic.SLEEP_TIMER_MINUTES, 30
-                ),
                 fadeOutSeconds = settings.getInt(
                     PreferencesKeys.SleepMusic.FADE_OUT_SECONDS, 0
                 ),
-                isAutoRecommendEnabled = settings.getBoolean(
-                    PreferencesKeys.SleepMusic.AUTO_RECOMMEND_ENABLED, false
+                isAdaptiveBrainwaveEnabled = adaptiveBrainwaveAvailable && settings.getBoolean(
+                    PreferencesKeys.SleepMusic.ADAPTIVE_BRAINWAVE_ENABLED, true
                 ),
+                isAdaptiveBrainwaveAvailable = adaptiveBrainwaveAvailable,
             )
         }
         loadMusicList()
         restoreLastPlayedMusic()
     }
 
-    /**
-     * AI 추천 음원을 자동으로 적용한다.
-     *
-     * 조건: 프리미엄 사용자 + 자동 추천 설정 ON + 사용자가 직접 선택한 적 없음.
-     * 추천 음원이 프리미엄 잠금 처리가 되어 있으면 적용하지 않는다.
-     */
-    fun applyRecommendationIfAllowed(recommendedMusicNames: List<String>) {
-        modelScope.launch {
-            premiumGate.awaitResolved()
-            // 프리미엄이 아니면 자동 적용하지 않음
-            if (!premiumGate.isPremium.value) return@launch
-            // 설정이 꺼져 있으면 적용하지 않음
-            if (!_state.value.isAutoRecommendEnabled) return@launch
-            // 사용자가 직접 선택했으면 덮어쓰지 않음
-            if (settings.getBoolean(PreferencesKeys.SleepMusic.MANUAL_MUSIC_SELECTED, false)) return@launch
-            // 이미 선택된 음원이 있으면 덮어쓰지 않음
-            if (_state.value.selectedMusic != null) return@launch
-
-            // 추천 목록에서 첫 번째 사용 가능한 음원을 선택
-            val musicList = _state.value.musicList
-            for (name in recommendedMusicNames) {
-                val music = musicList.find { it.musicName == name }
-                if (music != null && premiumGate.canPlay(music)) {
-                    // 자동 선택이므로 수동 플래그는 설정하지 않음
-                    _state.update {
-                        it.copy(
-                            selectedMusic = music,
-                            isPlaying = true,
-                            startTime = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()),
-                            elapsedSeconds = 0,
-                            remainingSeconds = it.sleepTimerMinutes * 60,
-                        )
-                    }
-                    musicPlayer.loadMusic(music.musicName)
-                    musicPlayer.play(music.musicName, type = SoundType.SLEEP, startSeconds = 0)
-                    settings.putString(PreferencesKeys.SleepMusic.LAST_PLAYED_MUSIC_NAME, music.musicName)
-                    settings.putBoolean(PreferencesKeys.SleepMusic.WAS_PLAYING, true)
-                    settings.putInt(PreferencesKeys.SleepMusic.LAST_PLAYED_POSITION_SECONDS, 0)
-                    return@launch
-                }
-            }
-        }
-    }
+    /** 화면 동작을 받아 순서대로 처리한다. */
     fun sendIntent(intent: MusicContract.Intent) {
         modelScope.launch {
             _intentChannel.send(intent)
         }
     }
 
+    /** 인텐트 하나를 처리한다. */
     private suspend fun processIntent(intent: MusicContract.Intent) {
         when (intent) {
             is MusicContract.Intent.SetTimer -> {
+                QaLog.log(
+                    QaEvent.MUSIC_TIMER, "event" to "set", "timerMin" to intent.minutes,
+                    "expectedStopAt" to intent.minutes?.let { Clock.System.now().toEpochMilliseconds() + it * 60_000L },
+                )
                 _state.update {
                     it.copy(
                         timerMinutes = intent.minutes,
@@ -243,6 +250,7 @@ class MusicViewModel(
                 settings.putBoolean(PreferencesKeys.SleepMusic.AUTO_STOP_ENABLED, false)
             }
             is MusicContract.Intent.SetAutoStopTimer -> {
+                QaLog.log(QaEvent.MUSIC_TIMER, "event" to "auto_stop_mode")
                 settings.putBoolean(PreferencesKeys.SleepMusic.AUTO_STOP_ENABLED, true)
                 _state.update {
                     it.copy(
@@ -253,20 +261,26 @@ class MusicViewModel(
                 }
             }
             is MusicContract.Intent.ChangeFadeOut -> {
-                if (!premiumGate.canCustomizeTimer) return
+                if (!premiumGate.canCustomizeTimer) {
+                    _effectChannel.send(MusicContract.Effect.NavigateToPaywall)
+                    return
+                }
                 val seconds = intent.seconds.coerceIn(0, 300)
                 settings.putInt(PreferencesKeys.SleepMusic.FADE_OUT_SECONDS, seconds)
                 _state.update { it.copy(fadeOutSeconds = seconds) }
             }
-            is MusicContract.Intent.SetAutoRecommend -> {
-                if (!premiumGate.canAutoApplyRecommendation) return
-                settings.putBoolean(PreferencesKeys.SleepMusic.AUTO_RECOMMEND_ENABLED, intent.enabled)
-                _state.update { it.copy(isAutoRecommendEnabled = intent.enabled) }
-                // 자동 추천을 끄면 수동 플래그도 초기화하여 다음 자동 적용을 허용
-                if (!intent.enabled) {
-                    settings.putBoolean(PreferencesKeys.SleepMusic.MANUAL_MUSIC_SELECTED, false)
+            is MusicContract.Intent.ToggleAdaptiveBrainwave -> {
+                if (!adaptiveBrainwaveAvailable) return
+                if (!premiumGate.isPremium.value) {
+                    _effectChannel.send(MusicContract.Effect.NavigateToPaywall)
+                    return
                 }
+                val enabled = !_state.value.isAdaptiveBrainwaveEnabled
+                settings.putBoolean(PreferencesKeys.SleepMusic.ADAPTIVE_BRAINWAVE_ENABLED, enabled)
+                _state.update { it.copy(isAdaptiveBrainwaveEnabled = enabled) }
             }
+            is MusicContract.Intent.PremiumSettingClicked ->
+                _effectChannel.send(MusicContract.Effect.NavigateToPaywall)
             is MusicContract.Intent.MusicSelected -> {
                 val music = intent.music
                 if (music != null && !premiumGate.canPlay(music)) {
@@ -289,9 +303,6 @@ class MusicViewModel(
                     settings.putBoolean(PreferencesKeys.SleepMusic.WAS_PLAYING, false)
                     return
                 }
-
-                // 사용자가 직접 선택했으므로 자동 추천이 덮어쓰지 않도록 플래그 설정
-                settings.putBoolean(PreferencesKeys.SleepMusic.MANUAL_MUSIC_SELECTED, true)
 
                 val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
                 _state.update {
@@ -351,8 +362,10 @@ class MusicViewModel(
                         )
                     }
                     currentMusic?.let {
-                        musicPlayer.seek(pausedAt)
-                        musicPlayer.play(it, type = SoundType.SLEEP, startSeconds = pausedAt)
+                        // 🐛 버그 수정: 예전에는 seek(pausedAt) 후 play()가 플레이어를 새로 만들어
+                        // 위치가 날아갔고(pausedAt 은 곡 위치가 아니라 누적 청취 시간이다), 측정 중엔
+                        // 다시 들리지도 않았다. 같은 곡이 준비돼 있으면 플레이어가 멈춘 자리에서 이어 튼다.
+                        musicPlayer.play(it, type = SoundType.SLEEP, startSeconds = 0)
 
                         settings.putBoolean(PreferencesKeys.SleepMusic.WAS_PLAYING, true)
                         settings.putInt(PreferencesKeys.SleepMusic.LAST_PLAYED_POSITION_SECONDS, pausedAt)
@@ -393,12 +406,12 @@ class MusicViewModel(
                 } else {
                     brainwaveEngine.play(music.musicName)
                     _state.update { it.copy(selectedWaveMusic = music) }
-                }
-            }
-            is MusicContract.Intent.ToggleAlarmPreview -> {
-                _state.update {
-                    val now = Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault())
-                    it.copy(isPlaying = true, startTime = now, elapsedSeconds = 0)
+                    // 바이노럴 비트는 좌우 채널에 다른 주파수를 내보내 차이를 만드는 방식이라
+                    // 스피커로는 효과가 없다. 처음 켤 때 한 번만 안내한다.
+                    if (!settings.getBoolean(PreferencesKeys.SleepMusic.WAVE_HEADPHONE_NOTICE_SHOWN, false)) {
+                        settings.putBoolean(PreferencesKeys.SleepMusic.WAVE_HEADPHONE_NOTICE_SHOWN, true)
+                        _effectChannel.send(MusicContract.Effect.ShowWaveHeadphoneNotice)
+                    }
                 }
             }
             is MusicContract.Intent.ToggleFavorite -> {
@@ -473,13 +486,71 @@ class MusicViewModel(
         }
     }
 
+    /**
+     * 프리미엄 "맞춤 실시간 뇌파음".
+     *
+     * 수면 음악을 고르고 측정을 시작하면, 측정 매니저가 30초마다 내는 수면 단계와 경과 시간,
+     * 온보딩 설문으로 읽은 성향에 맞춰 [AdaptiveBrainwaveSelector]가 고른 바이노럴 비트를 음악 위에
+     * 함께 합성해 들려준다(OS 믹서가 두 스트림을 섞는다). 단계가 바뀌면 엔진이 몇 초에 걸쳐 새 주파수로
+     * 옮겨 간다. 음악이 멈추거나(일시정지·타이머·깊은 잠 자동 정지) 측정이 끝나면 함께 멈춘다.
+     * 사용자가 직접 고른 뇌파 트랙(selectedWaveMusic)이 있으면 그쪽을 존중해 켜지 않는다.
+     */
+    private fun observeAdaptiveBrainwave() {
+        modelScope.launch {
+            val profile = AdaptiveBrainwaveSelector.profileFromSurvey(
+                listOf("sleep_concern", "desired_change").flatMap { key ->
+                    settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey(key))
+                        ?.split(",")?.filter { it.isNotBlank() }.orEmpty()
+                }
+            )
+            combine(
+                trackingManager.trackingState
+                    // 기상 알람이 울리기 시작하면 측정은 아직 진행 중이어도 뇌파음을 끈다(알람 위에 겹치지 않게).
+                    .map { Triple(it.isTracking && !it.isAlarmTriggered, it.currentSleepStageType, it.elapsedMillis / 60_000L) }
+                    .distinctUntilChanged(),
+                _state
+                    .map { s ->
+                        s.isPlaying && s.selectedMusic != null && s.selectedWaveMusic == null && s.isAdaptiveBrainwaveEnabled
+                    }
+                    .distinctUntilChanged(),
+                premiumGate.isPremium,
+            ) { (isTracking, stage, elapsedMinutes), musicReady, isPremium ->
+                if (isTracking && musicReady && isPremium) {
+                    AdaptiveBrainwaveSelector.select(stage, elapsedMinutes, profile)
+                } else {
+                    null
+                }
+            }
+                .distinctUntilChanged()
+                .collect { target ->
+                    if (target == null) {
+                        if (_state.value.adaptiveBrainwaveBand != null) {
+                            brainwaveEngine.stop()
+                            _state.update { it.copy(adaptiveBrainwaveBand = null) }
+                        }
+                    } else {
+                        brainwaveEngine.playAdaptive(target.carrierHz, target.beatHz, ADAPTIVE_BRAINWAVE_VOLUME)
+                        _state.update { it.copy(adaptiveBrainwaveBand = target.band) }
+                    }
+                }
+        }
+    }
+
+    /** 지금으로부터 [seconds]초 전 시각(이어 재생 시 시작 시각 복원용). */
     private fun nowMinusSeconds(seconds: Int) =
         Clock.System.now().minus(seconds.seconds)
             .toLocalDateTime(TimeZone.currentSystemDefault())
 
+    /** 카탈로그를 구독해 목록과 선택 곡 정보를 최신으로 유지한다. */
     private fun loadMusicList() {
         modelScope.launch {
             musicRepository.getAllMusic().collect { musicList ->
+                QaLog.log(
+                    QaEvent.MUSIC_PLAYER, "event" to "list_loaded", "count" to musicList.size,
+                    "premiumTracks" to musicList.count { it.isPremium },
+                    "withoutTitle" to musicList.count { it.title.isBlank() },
+                    "withoutImage" to musicList.count { it.imageName.isBlank() },
+                )
                 _state.update {
                     it.copy(musicList = musicList)
                 }
@@ -496,5 +567,11 @@ class MusicViewModel(
          * distinctUntilChanged 가 같은 값을 합쳐 버려 조건이 성립하지 않았다.
          */
         val AUTO_STOP_DEEP_SLEEP_HOLD = 90.seconds
+
+        /** 맞춤 뇌파음 볼륨 — 음악(0.4)보다 충분히 낮게 깔아 음악을 가리지 않는다. */
+        const val ADAPTIVE_BRAINWAVE_VOLUME = 0.12f
+
+        /** 플레이어가 멈춘 뒤 화면의 재생 표시를 내리기까지 기다리는 시간(곡 전환·버퍼링 흡수). */
+        val PLAYER_STOP_SYNC_GRACE = 3.seconds
     }
 }

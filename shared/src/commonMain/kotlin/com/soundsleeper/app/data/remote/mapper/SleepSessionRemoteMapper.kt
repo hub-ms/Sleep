@@ -1,41 +1,9 @@
 package com.soundsleeper.app.data.remote.mapper
 
 import com.soundsleeper.app.data.remote.dto.request.SleepSessionRequest
-import com.soundsleeper.app.data.remote.dto.response.SleepSessionResponse
-import com.soundsleeper.app.domain.model.EnvironmentFeature
 import com.soundsleeper.app.domain.model.SleepSession
-import com.soundsleeper.app.domain.model.Stats
-import kotlinx.datetime.LocalDateTime
 
-fun SleepSessionResponse.toDomain() = SleepSession(
-    sessionId = sessionId,
-    date = date,
-    wakeTime = LocalDateTime(1970, 1, 1, 0, 0),
-    environment = SleepSession.Environment(
-        history = emptyList(),
-        stats = EnvironmentFeature.Statistics(
-            noise = Stats(),
-        ),
-        flags = EnvironmentFeature.Flag(
-            isNoiseDanger = false,
-        ),
-    ),
-    duration = SleepSession.Duration(
-        awakeMinutes = awakeMinutes,
-        lightMinutes = lightMinutes,
-        deepMinutes = deepMinutes,
-        remMinutes = remMinutes,
-        targetMinutes = 480.0,
-        sleepLatencyMinutes = sleepLatencyMinutes
-    ),
-    stageTimeline = emptyList(),
-    stagesDistribution = emptyMap(),
-
-    sleepEfficiency = sleepEfficiency,
-    wakeCount = wakeCount,
-    createdAt = createdAt,
-)
-
+/** 로컬 리포트를 서버 백업 요청 본문으로 바꾼다. */
 fun SleepSession.toRequest() = SleepSessionRequest(
     sessionId = sessionId,
     date = date,
@@ -47,5 +15,7 @@ fun SleepSession.toRequest() = SleepSessionRequest(
     sleepEfficiency = sleepEfficiency,
     wakeCount = wakeCount,
     createdAt = createdAt,
+    updatedAt = createdAt,
+    avgNoiseDb = environment.stats.noise.avg,
     stages = stageTimeline
 )

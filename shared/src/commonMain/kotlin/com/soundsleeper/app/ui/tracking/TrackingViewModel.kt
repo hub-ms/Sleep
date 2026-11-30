@@ -1,6 +1,7 @@
 package com.soundsleeper.app.ui.tracking
 
 import com.soundsleeper.app.ui.common.AppScopedScreenModel
+import com.soundsleeper.app.domain.insight.NoiseShieldController
 import com.soundsleeper.app.domain.model.EnvironmentFeature
 import com.soundsleeper.app.domain.repository.AuthRepository
 import com.soundsleeper.app.platform.SensorBridge
@@ -9,6 +10,7 @@ import com.soundsleeper.app.domain.repository.SleepSettingRepository
 import com.soundsleeper.app.util.DateTimeUtil.tickerFlow
 import com.soundsleeper.app.util.IdGenerator.generateSessionId
 import io.github.aakira.napier.Napier
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -22,6 +24,9 @@ import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.ExperimentalTime
+import com.soundsleeper.app.domain.model.User
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaLog
 
 /**
  * 측정 화면(TrackingScreen)의 ViewModel. 측정 시작/종료/취소 Intent를 받아
@@ -35,7 +40,10 @@ class TrackingViewModel(
     private val sensorBridge: SensorBridge,
     private val sleepSettingRepository: SleepSettingRepository,
     internal val trackingManager: TrackingManager,
-)  : AppScopedScreenModel() {
+    scope: CoroutineScope? = null,
+    /** 프리미엄 "소음 방어 실드". 측정 시작/종료를 따라 스스로 켜지고 꺼진다(테스트에서는 생략). */
+    noiseShield: NoiseShieldController? = null,
+)  : AppScopedScreenModel(scope) {
 
 
     private val _state = MutableStateFlow(TrackingContract.State())
@@ -67,6 +75,7 @@ class TrackingViewModel(
      * (4) 알람이 울렸는지/권한이 거부됐는지 감시해 기상 화면·권한 안내로 보내기.
      */
     init {
+        noiseShield?.attach(modelScope)
         Napier.d("elapsedSleepTimeMillis: $elapsedSleepTimeMillis")
         // trackingManager(서비스/센서 레이어)가 가진 상태를 그대로 이 화면의 state로 미러링한다.
         modelScope.launch {
@@ -86,6 +95,8 @@ class TrackingViewModel(
                 .collect { (isFinished, finishedSessionId) ->
                     if (!isFinished) return@collect
                     stopAllSensors()
+                    // 수동 종료는 FinishTracking 쪽이 이동을 결정한다(예전엔 여기와 거기서 두 번 이동했다).
+                    if (isManualFinishInProgress) return@collect
                     _effect.emit(TrackingContract.Effect.NavigateToReport(finishedSessionId))
                 }
         }
@@ -146,6 +157,10 @@ class TrackingViewModel(
                     val currentUserType = authRepository.getUserContext()
                     val sessionId = generateSessionId(currentUserType)
                     Napier.d("sessionId=$sessionId")
+                    QaLog.log(
+                        QaEvent.TRACK_START, "sessionId" to sessionId, "step" to "ui_request",
+                        "guest" to (currentUserType is User.AuthInfo.Guest),
+                    )
 
                     // 1. 설정된 알람 시각 가져오기
                     val savedSettings = sleepSettingRepository.observeSettings().first()
@@ -181,17 +196,36 @@ class TrackingViewModel(
                     // 노이즈 센서를 먼저 켜고(startAllSensors), 가속도/자이로 등 나머지 센서와
                     // 분석/저장 파이프라인은 trackingManager.start가 서비스 쪽에서 담당한다.
                     startAllSensors()
+                    // 새 측정이 시작되면 수동 종료 표시를 지운다(종료 처리 직후엔 안전망 collector 가 늦게
+                    // isFinished 를 볼 수 있어, 종료 경로에서 바로 지우면 이동이 두 번 났다).
+                    isManualFinishInProgress = false
                     trackingManager.start(sessionId, calculatedDurationMillis, intent.musicName)
                     _effect.emit(TrackingContract.Effect.NavigateToTracking(calculatedDurationMillis, sessionId))
                 }
             }
             is TrackingContract.Intent.FinishTracking -> {
                 // 측정 화면에서 사용자가 직접 "측정 종료"를 눌렀을 때 처리한다.
+                if (isManualFinishInProgress) return
+                isManualFinishInProgress = true
                 modelScope.launch {
                     stopAllSensors()
                     val currentSessionId = state.value.sessionId ?: ""
                     val currentMusicName = state.value.musicName
+                    // 30분이 지나지 않았으면 리포트가 만들어지지 않는다(매니저가 저장 없이 정리).
+                    // 리포트 탭으로 보내면 지난 리포트나 데모가 떠서 혼란스러우니 바로 홈으로 간다.
+                    val isTooShort = isTooShortForReport(state.value.elapsedMillis)
+                    QaLog.log(
+                        QaEvent.TRACK_STOP, "sessionId" to currentSessionId, "step" to "ui_finish",
+                        "elapsedMin" to state.value.elapsedMillis / 60_000, "tooShortForReport" to isTooShort,
+                    )
                     trackingManager.finish(currentSessionId, currentMusicName)
+                    if (isTooShort) {
+                        withTimeoutOrNull(3_000L.milliseconds) {
+                            trackingManager.trackingState.first { it.isFinished }
+                        }
+                        _effect.emit(TrackingContract.Effect.NavigateToHome)
+                        return@launch
+                    }
                     // 분석이 끝나 isFinished가 true가 될 때까지 최대 10초 기다린다.
                     val finishedState = withTimeoutOrNull(10_000L.milliseconds) {
                         trackingManager.trackingState.first { it.isFinished }
@@ -203,11 +237,19 @@ class TrackingViewModel(
                     // 타임아웃으로 끝내 결과를 못 받았을 때만 원래 sessionId로 최선 추정한다.
                     val resolvedSessionId = if (finishedState != null) finishedState.finishedSessionId
                         else currentSessionId.ifBlank { null }
+                    QaLog.log(
+                        QaEvent.TRACK_STOP, "sessionId" to currentSessionId, "step" to "navigate_report",
+                        "finished" to (finishedState != null), "reportSessionId" to resolvedSessionId,
+                    )
                     _effect.emit(TrackingContract.Effect.NavigateToReport(sessionId = resolvedSessionId))
                 }
             }
         }
     }
+
+    /** 사용자가 직접 종료를 눌러 처리 중인지 — isFinished 안전망 collector 와 이동이 겹치지 않게 한다. */
+    @kotlin.concurrent.Volatile
+    private var isManualFinishInProgress = false
 
     /** 측정 시작 시 이 ViewModel이 직접 켜는 센서(소음 측정)를 시작한다. 가속도/자이로는 trackingManager가 켠다. */
     private fun startAllSensors() {

@@ -5,6 +5,7 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+/** 계정 정보 응답. 서버(Spring)와 앱이 같은 클래스를 쓴다. */
 @Serializable
 data class UserResponse(
     @SerialName("userId") val userId: Long = 0L,

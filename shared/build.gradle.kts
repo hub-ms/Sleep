@@ -71,18 +71,12 @@ kotlin {
             implementation(libs.voyager.navigator)
             implementation(libs.sqldelight.coroutines.extensions)
 
-            implementation(libs.coil.compose)
-            implementation(libs.coil.network)
 
             implementation(project.dependencies.platform(libs.firebase.bom))
             implementation(libs.aboutlibraries.compose)
         }
         androidMain.dependencies {
             implementation(libs.sqldelight.android.driver)
-
-            // 스마트워치 심박. 폰에는 심박 센서가 없고, 심박이 있을 때와 없을 때의
-            // 실측 차이가 macro F1 0.5201 vs 0.4184 라 이 의존성이 성능의 핵심이다.
-            implementation(libs.androidx.health.connect.client)
 
             implementation(libs.koin.android)
             implementation(libs.kotlinx.coroutines.android)
@@ -99,10 +93,16 @@ kotlin {
             implementation(libs.tensorflow.lite)
 
             implementation(libs.googleid)
+            // 🐛 버그 수정: 이게 없으면 API 34 미만 기기의 CredentialManager.getCredential()이
+            // GetCredentialProviderConfigurationException으로 바로 실패한다(구글 로그인을
+            // 눌러도 반응이 없던 원인 중 하나).
+            implementation(libs.androidx.credentials.play.services.auth)
             implementation(libs.kakao.v2.user)
-            implementation(libs.firebase.auth)
-            implementation(libs.firebase.messaging)
+            // 1:1 문의를 카카오톡 채널 채팅방으로 바로 연다(TalkApiClient.chatChannel).
+            implementation(libs.kakao.v2.talk)
             implementation(libs.firebase.crashlytics)
+            // 가입·구독 퍼널 이벤트(AnalyticsTracker). 버전은 commonMain 의 firebase-bom 이 정한다.
+            implementation(libs.firebase.analytics)
             implementation(libs.billing.ktx)
             implementation(libs.revenuecat.purchases.kmp.core)
         }
@@ -111,7 +111,32 @@ kotlin {
             implementation(libs.kotlinx.coroutines.test)
             implementation(libs.multiplatform.settings.test)
         }
+        val jvmTest by getting {
+            dependencies {
+                // 🐛 버그 수정: ViewModel이 쓰는 Compose Resources의 getString()이 데스크톱
+                // (jvm) 타겟에서 시스템 테마(라이트/다크) 판별을 위해 skiko 네이티브 라이브러리를
+                // 로드하는데, 이 네이티브 런타임 아티팩트가 빠져 있어 getString()을 거치는 모든
+                // ViewModel 테스트(로그인 실패 메시지, 탈퇴 안내, 페이월 에러 메시지 등)가
+                // LibraryLoadException으로 실패했다. skiko 버전은 resolved classpath(0.150.1)와
+                // 맞춰 둔다 — Compose Multiplatform 버전을 올리면 이 버전도 같이 올려야 한다.
+                runtimeOnly("org.jetbrains.skiko:skiko-awt-runtime-windows-x64:0.150.1")
+                // Repository 단위 테스트: 실제 DAO 를 인메모리 SQLite 로, 실제 API 클래스를 MockEngine 으로 돌린다.
+                implementation(libs.sqldelight.sqlite.driver)
+                implementation(libs.ktor.client.mock)
+                implementation(libs.ktor.client.content.negotiation)
+                implementation(libs.ktor.serialization.kotlinx.json)
+            }
+        }
     }
+}
+
+// 🐛 버그 수정: 위 skiko 런타임을 추가해도, 테스트 JVM이 "headless"임을 모르면
+// getString()의 시스템 테마 판별(SystemTheme.awt.kt)이 실제 디스플레이를 찾으려다 비결정적으로
+// 멈추거나 지연됐다(결과적으로 ViewModel의 getString() 경로 이후 state 업데이트가 테스트
+// 타임아웃 안에 끝나지 않아 간헐적으로 실패). java.awt.headless=true를 명시해 AWT가 바로
+// 헤드리스 기본값으로 처리하게 한다.
+tasks.withType<Test>().configureEach {
+    systemProperty("java.awt.headless", "true")
 }
 
 sqldelight {

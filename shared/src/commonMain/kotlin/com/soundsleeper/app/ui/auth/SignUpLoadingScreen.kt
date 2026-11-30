@@ -23,6 +23,7 @@ import com.soundsleeper.app.ui.theme.SleepTheme.background
 import com.soundsleeper.app.ui.theme.caption
 import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 
+/** 가입 직후 잠깐 보여주는 환영 로딩 화면. */
 @Composable
 fun SignUpLoadingContent() {
     Box(

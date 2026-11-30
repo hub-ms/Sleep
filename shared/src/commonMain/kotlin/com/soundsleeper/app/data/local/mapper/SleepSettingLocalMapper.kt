@@ -5,6 +5,7 @@ import com.soundsleeper.app.domain.model.Alarm
 import com.soundsleeper.app.domain.model.Reminder
 import com.soundsleeper.app.domain.model.SleepSetting
 
+/** 설정 행을 알람·취침 알림 설정으로 나눠 바꾼다. */
 fun SleepSettingEntity.toDomain() = SleepSetting(
     alarm = Alarm(
         hour = alarmHour,

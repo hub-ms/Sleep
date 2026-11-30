@@ -13,6 +13,7 @@ import com.soundsleeper.app.resources.pretendard_bold
 import com.soundsleeper.app.resources.pretendard_regular
 import org.jetbrains.compose.resources.Font
 
+/** Compose 리소스의 Pretendard 글꼴 패밀리. */
 @Composable
 fun rememberPretendard(): FontFamily {
     val regular = Font(Res.font.pretendard_regular, FontWeight.Normal)

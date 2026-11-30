@@ -1,5 +1,6 @@
 package com.soundsleeper.app.ui.component
 
+import androidx.compose.ui.graphics.PathEffect
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.report_chart_no_data
 import org.jetbrains.compose.resources.stringResource
@@ -13,7 +14,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -48,6 +48,7 @@ import com.soundsleeper.app.util.ChartUtil.trimAndInterpolateGaps
 import com.soundsleeper.app.util.ChartUtil
 import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 
+/** 환경 그래프에 보여줄 요약 값(평균·최대 소음 등). */
 data class EnvironmentValues(
     val noiseAvg: Float = 0f,
     val noiseMax: Float = 0f,
@@ -56,6 +57,7 @@ data class EnvironmentValues(
     val history: List<EnvironmentFeature.Snapshot> = emptyList()
 )
 
+/** 지표 값으로 좋음/보통/나쁨 상태를 정한다. */
 @Composable
 fun EnvironmentCategory.toStatus(values: EnvironmentValues): EnvironmentStatus = when (this) {
     EnvironmentCategory.NOISE -> EnvironmentStatus(
@@ -67,23 +69,41 @@ fun EnvironmentCategory.toStatus(values: EnvironmentValues): EnvironmentStatus =
     )
 }
 
+/** 밤사이 소음 곡선 그래프(10분 평균, 빈 구간 보간). */
 @Composable
 fun EnvironmentChart(
     category: EnvironmentCategory,
     values: EnvironmentValues, // values.history에 전체 데이터 리스트가 있다고 가정
     color: Color,
     labelStyle: TextStyle,
+    /**
+     * 강조할 시각의 측정 구간 내 위치(0~1, [com.soundsleeper.app.util.NoiseAwakeningCorrelator.sessionFraction]).
+     * 리포트의 "밤사이 깬 순간"을 누르면 그 시각에 점과 세로 점선을 찍는다. null 이면 강조 없음.
+     */
+    highlightSessionFraction: Float? = null,
 ) {
     // 30초 표본을 그대로 그리면 점이 너무 촘촘해 밤새 그래프가 뭉개진다. 10분 평균으로 묶는다.
     // 0(측정값 없음)을 단순히 걸러내던 예전 방식은 센서 공백만큼 x축을 조용히 압축해
     // 시간 축이 실제와 어긋났다. 지금은 끝단 결측만 잘라내고 중간은 보간한다.
-    val dataPoints = remember(category, values.history) {
+    val buckets = remember(category, values.history) {
         when (category) {
             EnvironmentCategory.NOISE -> values.history.map { it.noise }
-        }
-            .chunkedAverageOrNull()
-            .trimAndInterpolateGaps()
+        }.chunkedAverageOrNull()
     }
+    val dataPoints = remember(buckets) { buckets.trimAndInterpolateGaps() }
+    // 강조 시각 → 그래프 가로 위치(0~1). 앞쪽에서 잘린 빈 묶음 수만큼 보정한다.
+    val highlightPlotFraction = remember(highlightSessionFraction, buckets, dataPoints) {
+        highlightSessionFraction?.let { fraction ->
+            ChartUtil.noisePlotFraction(
+                sessionFraction = fraction,
+                rawSampleCount = values.history.size,
+                leadingTrimmedBuckets = buckets.indexOfFirst { it != null }.coerceAtLeast(0),
+                plottedPointCount = dataPoints.size,
+            )
+        }
+    }
+    val highlightColor = SleepTheme.warning
+    val highlightRingColor = onBackground
 
     val environmentGraphYLabels = remember(category, dataPoints) {
         when (category) {
@@ -166,6 +186,7 @@ fun EnvironmentChart(
                             )
                         }
 
+                        /** 소음 값을 그래프 Y 좌표로 바꾼다. */
                         fun yFor(value: Float): Float {
                             val normalized = (value - axisMin) / range
                             return plotBottom - (normalized * usableHeight)
@@ -207,6 +228,26 @@ fun EnvironmentChart(
                             color = color,
                             style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
                         )
+
+                        // 선택한 깬 순간: 세로 점선 + 곡선 위 점(인접한 두 점 사이를 선형 보간한 높이).
+                        highlightPlotFraction?.let { fraction ->
+                            val x = fraction * size.width
+                            val y = if (points.size < 2) points.firstOrNull()?.y ?: plotBottom else {
+                                val pos = fraction * (points.size - 1)
+                                val i = pos.toInt().coerceIn(0, points.size - 2)
+                                val t = pos - i
+                                points[i].y + (points[i + 1].y - points[i].y) * t
+                            }
+                            drawLine(
+                                color = highlightColor.copy(alpha = 0.6f),
+                                start = Offset(x, CHART_TOP_PADDING.toPx()),
+                                end = Offset(x, plotBottom),
+                                strokeWidth = 1.dp.toPx(),
+                                pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f)),
+                            )
+                            drawCircle(color = highlightRingColor, radius = 6.dp.toPx(), center = Offset(x, y))
+                            drawCircle(color = highlightColor, radius = 4.dp.toPx(), center = Offset(x, y))
+                        }
                     }
                 }
             }

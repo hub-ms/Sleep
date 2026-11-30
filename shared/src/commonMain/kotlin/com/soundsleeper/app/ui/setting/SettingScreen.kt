@@ -1,5 +1,6 @@
 package com.soundsleeper.app.ui.setting
 
+import com.soundsleeper.app.ui.component.EarlyBirdBanner
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -7,6 +8,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -42,11 +44,16 @@ import com.soundsleeper.app.resources.ic_support
 import com.soundsleeper.app.resources.ic_caret_right
 import com.soundsleeper.app.resources.ic_comment
 import com.soundsleeper.app.resources.ic_paper
+import com.soundsleeper.app.resources.ic_info
 import com.soundsleeper.app.resources.ic_premium
 import com.soundsleeper.app.resources.ic_profile
 import com.soundsleeper.app.resources.ic_sleep
 import com.soundsleeper.app.resources.mypage_account_profile
 import com.soundsleeper.app.resources.mypage_app_info
+import com.soundsleeper.app.resources.mypage_version_info
+import com.soundsleeper.app.resources.setting_version_checking
+import com.soundsleeper.app.resources.setting_version_latest
+import com.soundsleeper.app.resources.setting_version_update_available
 import com.soundsleeper.app.resources.mypage_contact_support
 import com.soundsleeper.app.resources.mypage_leave_review
 import com.soundsleeper.app.resources.mypage_premium_cancel
@@ -68,7 +75,9 @@ import com.soundsleeper.app.ui.theme.SleepTheme
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
+import com.soundsleeper.app.ui.theme.bodyHighlight
 
+/** 마이페이지: 프로필·로그인 버튼, 구독, 리뷰, 앱 정보, 문의, 약관 링크. */
 @Composable
 @ExperimentalStdlibApi
 fun SettingContent(
@@ -94,6 +103,15 @@ fun SettingContent(
             settingViewModel.sendIntent(SettingContract.Intent.RefreshSubscriptionStatus)
         }
     }
+    // 로그인/로그아웃으로 게스트 여부가 바뀌면 안내 문구("지금 가입하면" ↔ "확보됨")도 바뀐다.
+    LaunchedEffect(isGuest) {
+        settingViewModel.sendIntent(SettingContract.Intent.LoadEarlyBirdStatus(isGuest))
+    }
+    val settingState by settingViewModel.state.collectAsState()
+    // 마이페이지의 "버전 정보" 행이 최신 여부를 보여주므로 들어올 때마다 서버 최신 버전과 비교한다.
+    LaunchedEffect(Unit) {
+        settingViewModel.sendIntent(SettingContract.Intent.CheckLatestVersion)
+    }
 
     Column(
         modifier = Modifier
@@ -110,9 +128,15 @@ fun SettingContent(
             style = MaterialTheme.typography.sectionTitle,
             color = onBackground,
         )
+        // 게스트에게는 로그인 버튼 바로 위에서 "지금 가입하면 얼리버드 요금"을, 회원에게는
+        // 메뉴 위에서 "얼리버드 요금 확보"를 보여준다(가입일 기준 코호트라 가입 자체가 혜택).
+        settingState.earlyBird?.let {
+            EarlyBirdBanner(status = it, modifier = Modifier.padding(vertical = 8.dp))
+        }
         if(isGuest) {
             Column(
-                modifier = Modifier.fillMaxWidth(),
+                // 아래 메뉴 카드(.padding(8.dp))와 좌우 폭을 맞춘다.
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -131,6 +155,8 @@ fun SettingContent(
                     }
                 )
             }
+            // 로그인 버튼과 아래 설정 메뉴 카드가 붙어 보이지 않게 띄운다.
+            Spacer(Modifier.height(24.dp))
             authState.withdrawnAccountMessage?.let { message ->
                 val restorable = authState.isWithdrawnAccountRestorable
                 CustomDialog(
@@ -158,7 +184,11 @@ fun SettingContent(
                 )
             }
         }
-        SettingCard(modifier = Modifier.fillMaxWidth()) {
+        SettingCard(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(8.dp),
+        ) {
             if (!isGuest) {
                 SettingItem(
                     icon = painterResource(Res.drawable.ic_profile),
@@ -196,13 +226,22 @@ fun SettingContent(
                 title = stringResource(Res.string.mypage_contact_support),
                 onClick = onChatClick
             )
-            // 🎨 UI/UX 개편: "오픈소스 라이선스 + 버전을 앱 정보 화면 하나로" — 두 행을
-            // 하나로 합쳐 AppInfoScreen으로 보낸다. 거기서 버전 상태를 먼저, 라이선스
-            // 목록을 그 아래에 보여준다.
+            // 앱 정보(오픈소스 라이선스) 바로 아래에 버전 정보 행을 둔다.
             SettingItem(
                 icon = painterResource(Res.drawable.ic_paper),
                 title = stringResource(Res.string.mypage_app_info),
                 onClick = onNavigateToAppInfo
+            )
+            SettingItem(
+                icon = painterResource(Res.drawable.ic_info),
+                title = stringResource(Res.string.mypage_version_info),
+                trailingText = when {
+                    settingState.isCheckingVersion -> stringResource(Res.string.setting_version_checking)
+                    settingState.isLatestVersion -> stringResource(Res.string.setting_version_latest)
+                    else -> stringResource(Res.string.setting_version_update_available)
+                },
+                // 업데이트가 있을 때만 스토어로 간다(ViewModel 이 최신이면 무시한다).
+                onClick = { settingViewModel.sendIntent(SettingContract.Intent.OpenStorePage) },
             )
         }
         Column(
@@ -221,19 +260,21 @@ fun SettingContent(
     }
 }
 
+/** 밑줄 친 약관 링크 텍스트. */
 @Composable
 private fun LegalTextLink(text: String, onClick: () -> Unit) {
     Text(
         text = text,
-        style = MaterialTheme.typography.bodyText,
+        style = MaterialTheme.typography.bodyHighlight,
         textDecoration = TextDecoration.Underline,
         color = onBackground,
         modifier = Modifier
             .clickable { onClick() }
-            .padding(vertical = 10.dp, horizontal = 4.dp)
+            .padding(8.dp)
     )
 }
 
+/** 설정 항목들을 묶는 둥근 카드. */
 @ExperimentalStdlibApi
 @Composable
 fun SettingCard(
@@ -247,11 +288,14 @@ fun SettingCard(
             containerColor = surface.copy(alpha = 0.4f)
         ),
     ) {
-        Column {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
             content()
         }
     }
 }
+/** 설정 한 줄(아이콘·제목·부제목, 오른쪽에 꺾쇠 또는 상태 텍스트). */
 @Composable
 fun SettingItem(
     title: String,

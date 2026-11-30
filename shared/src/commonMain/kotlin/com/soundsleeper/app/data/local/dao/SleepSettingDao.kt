@@ -6,6 +6,7 @@ import com.soundsleeper.app.data.local.generated.SleepDatabase
 import com.soundsleeper.app.domain.model.Alarm
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+/** 알람·취침 알림 설정 테이블(alarmId=1 단일 행) DAO. */
 class SleepSettingDao(
     db: SleepDatabase
 ) {
@@ -37,24 +38,31 @@ class SleepSettingDao(
             sound = sound
         )
     }
+    /** 알람 시각을 바꾼다. */
     fun updateAlarmTime(hour: Int, minute: Int) {
         queries.updateAlarmTime(alarmHour = hour, alarmMinute = minute)
     }
+    /** 알람 사용 여부를 바꾼다. */
     fun updateEnabled(isEnabled: Boolean) {
         queries.updateEnabled(isEnabled)
     }
+    /** 스마트 알람 사용 여부를 바꾼다. */
     fun updateSmartAlarmEnabled(isEnabled: Boolean) {
         queries.updateSmartAlarmEnabled(isEnabled)
     }
+    /** 스마트 알람 범위(분)를 바꾼다. */
     fun updateSmartAlarmRange(range: Int) {
         queries.updateSmartAlarmRange(range)
     }
+    /** 알람 소리를 바꾼다. */
     fun updateSound(sound: Alarm.Sound) {
         queries.updateSound(sound)
     }
+    /** 취침 알림 시각을 바꾼다. */
     fun updateReminderTime(hour: Int, minute: Int) {
         queries.updateReminderTime(reminderHour = hour, reminderMinute = minute)
     }
+    /** 취침 알림 사용 여부를 바꾼다. */
     fun updateReminderEnabled(isEnabled: Boolean) {
         queries.updateReminderEnabled(isEnabled)
     }

@@ -1,7 +1,6 @@
 package com.soundsleeper.app.data.local.repository
 
 import com.soundsleeper.app.data.local.dao.SleepMusicDao
-import com.soundsleeper.app.data.local.mapper.toEntity
 import com.soundsleeper.app.data.local.mapper.toSleepMusicDomain
 import com.soundsleeper.app.data.local.mapper.toSleepMusicDomainList
 import com.soundsleeper.app.domain.repository.SleepMusicRepository
@@ -10,6 +9,7 @@ import com.soundsleeper.app.enum_.MusicCategory
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+/** [SleepMusicRepository] 구현(로컬 DB). */
 class SleepMusicRepositoryImpl(
     private val sleepMusicDao: SleepMusicDao,
 ) : SleepMusicRepository {
@@ -28,9 +28,5 @@ class SleepMusicRepositoryImpl(
 
     override suspend fun toggleFavorite(musicName: String) {
         sleepMusicDao.toggleFavorite(musicName)
-    }
-
-    override suspend fun insertAll(musicList: List<SleepMusic>) {
-        sleepMusicDao.insertAll(musicList.map { it.toEntity() })
     }
 }

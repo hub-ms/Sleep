@@ -1,13 +1,13 @@
 package com.soundsleeper.app.platform
 
+import kotlin.math.roundToInt
+import kotlin.math.max
+import com.soundsleeper.app.util.BreathFeatureStream
+import com.soundsleeper.app.util.BreathFeatureExtractor
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
-import android.hardware.Sensor
-import android.hardware.SensorEvent
-import android.hardware.SensorEventListener
-import android.hardware.SensorManager
 import android.media.AudioAttributes
 import android.media.AudioDeviceInfo
 import android.media.AudioFormat
@@ -20,7 +20,6 @@ import android.util.Log
 import androidx.annotation.RequiresPermission
 import androidx.core.content.ContextCompat
 import com.soundsleeper.app.util.CircularFloatBuffer
-import com.soundsleeper.app.util.SleepFeatureBuilder
 import com.soundsleeper.app.util.StatsUtil
 import com.soundsleeper.app.util.UltrasonicDemodulator
 import kotlin.math.sin
@@ -34,8 +33,11 @@ import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.math.*
 import kotlin.time.Duration.Companion.milliseconds
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaLog
 
 
+/** AudioRecord로 소음 dB와 초음파 호흡 신호를 읽는 [SensorBridge] 구현. */
 @OptIn(ExperimentalAtomicApi::class)
 actual class SensorBridge(
     private val context: Context,
@@ -49,71 +51,30 @@ actual class SensorBridge(
     )
 
     private val noiseBuffer = CircularFloatBuffer(bufferSize)
-    private val gyroBuffer = CircularFloatBuffer(bufferSize * 3)
 
     private val _latestNoiseStats = AtomicReference(StatsUtil.RollingStats())
-    private val _latestGyroStats = AtomicReference(StatsUtil.RollingStats())
 
     actual val latestNoiseStats: StatsUtil.RollingStats get() = _latestNoiseStats.load()
-    actual val latestGyroStats: StatsUtil.RollingStats get() = _latestGyroStats.load()
 
     private var noiseMonitorJob: Job? = null
-    private var gyroMonitorJob: Job? = null
     // -------------------------------------------------------------
 
-    // --- 신규(Phase 8): raw 오디오 에포크 보존 ---
-    // 기존 dB 소음 계산(noiseBuffer)과 완전히 별개로 동작하는 병렬 경로입니다. 같은 녹음
-    // 스트림(AudioRecord)의 hop을 함께 읽기만 하고, dB 계산 로직은 전혀 건드리지 않습니다.
-    private val _latestAudioEpoch = AtomicReference<FloatArray?>(null)
+    // --- 초음파 도플러 호흡 감지 ---
+    // ml/script/ultrasonic_breath_sensing.py 로 검증한 UltrasonicDemodulator 를 소음측정용 AudioRecord
+    // 스트림에 "같이 얹어" 돌린다(마이크를 두 번 열지 않는다). 복조한 위상(흉곽 변위)을 8Hz 로 내려
+    // BreathFeatureStream 에 넣고, 30초 에포크마다 호흡 피처 6열을 만든다 — 수면 단계 모델의 breath_input.
+    private val _latestBreathFeatures = AtomicReference<FloatArray?>(null)
 
-    /**
-     * 가장 최근에 완성된 30초 오디오 에포크(16kHz로 리샘플링된 raw 샘플, [-1,1] 정규화)를
-     * 꺼내고 내부 상태를 비웁니다. 아직 완성된 에포크가 없으면 null을 반환합니다.
-     * [SleepAnalyzer]가 한 epoch 분석마다 한 번씩 호출해 멜스펙토그램 계산 입력으로 씁니다.
-     */
-    fun consumeLatestAudioEpoch(): FloatArray? {
-        val value = _latestAudioEpoch.load()
-        if (value != null) _latestAudioEpoch.store(null)
-        return value
-    }
-
-    // --- 실험적(Phase 9): 초음파 도플러 호흡 감지 ---
-    // ml/script/ultrasonic_breath_sensing.py 로 검증하고 UltrasonicDemodulator/
-    // UltrasonicBreathSensor 로 실기기 교차검증까지 마친 프로토타입을, 소음측정용
-    // AudioRecord 스트림(마이크를 두 번 열지 않기 위해)에 "같이 얹어" 돌린다.
-    //
-    // ⚠️ 아직 수면 단계 판정(모델 입력이나 디코더 규칙)에는 전혀 쓰이지 않는다 —
-    // 에포크마다 추정치를 로그로만 남기는 **관찰 단계**다. 실측으로 유용성이 더
-    // 쌓이면 SleepHypnogramDecoder 쪽 규칙(apply_mic_rules 같은)으로 연결한다.
-    private val _latestBreathRateBpm = AtomicReference<Float?>(null)
-
-    /** 가장 최근에 완성된 30초 구간의 추정 호흡수(회/분)를 꺼내고 비운다. 아직 없으면 null. */
-    actual fun consumeLatestBreathRateBpm(): Float? {
-        val value = _latestBreathRateBpm.load()
-        if (value != null) _latestBreathRateBpm.store(null)
+    /** 가장 최근 30초 에포크의 호흡 피처 6열을 꺼내고 비운다. 아직 없으면 null. */
+    actual fun consumeLatestBreathFeatures(): FloatArray? {
+        val value = _latestBreathFeatures.load()
+        if (value != null) _latestBreathFeatures.store(null)
         return value
     }
 
     private var ultrasonicTrack: AudioTrack? = null
     private var ultrasonicPlaybackJob: Job? = null
 
-    /** 선형보간으로 샘플레이트를 바꿉니다(SleepFeatureBuilder.resampleTo와 같은 방식). */
-    private fun resampleAudioLinear(src: FloatArray): FloatArray {
-        val targetLength = SleepFeatureBuilder.AUDIO_SAMPLE_RATE * AccelChannels.EPOCH_SEC
-        if (src.isEmpty()) return FloatArray(targetLength)
-        if (src.size == 1) return FloatArray(targetLength) { src[0] }
-        val ratio = (src.size - 1).toFloat() / (targetLength - 1).toFloat()
-        return FloatArray(targetLength) { i ->
-            val srcIndex = i * ratio
-            val lo = srcIndex.toInt().coerceIn(0, src.size - 1)
-            val hi = (lo + 1).coerceAtMost(src.size - 1)
-            val frac = srcIndex - lo
-            src[lo] + (src[hi] - src[lo]) * frac
-        }
-    }
-
-    private val sensorManager = context.getSystemService(Context.SENSOR_SERVICE) as SensorManager
-    private var gyroscopeListener: SensorEventListener? = null
     private var noiseJob: Job? = null
 
     companion object {
@@ -132,6 +93,18 @@ actual class SensorBridge(
         // ultrasonic_breath_sensing.py 의 CARRIER_HZ 와 같은 값이어야 서로 비교 가능하다.
         private const val ULTRASONIC_CARRIER_HZ = 15000.0
         private const val ULTRASONIC_PLAYBACK_SAMPLE_RATE = 48000
+        // 0.9 → 0.3: 수면 음악과 섞일 때 믹서 리미터가 음악을 누르지 않는 수준.
+        private const val ULTRASONIC_CARRIER_AMPLITUDE = 0.3
+        private val EXTERNAL_OUTPUT_TYPES = setOf(
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+            AudioDeviceInfo.TYPE_WIRED_HEADSET,
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            AudioDeviceInfo.TYPE_USB_HEADSET,
+            AudioDeviceInfo.TYPE_USB_DEVICE,
+            AudioDeviceInfo.TYPE_BLE_HEADSET,
+            AudioDeviceInfo.TYPE_BLE_SPEAKER,
+        )
 
         // 💡 소음측정 정확도 개선: 이름과 달리 기기별 값이 아니라 전 기기에 동일하게 적용되는
         // 일반적인 마이크 주파수 보정 커브였습니다(DEVICE_FREQ_CORRECTION_DB라는 이름이 오해의
@@ -151,55 +124,6 @@ actual class SensorBridge(
     }
     private val hannPowerCorrection: Double = FFT_SIZE.toDouble() / hannWindow.sumOf { it * it }
 
-    // --- 자이로스코프 센서 제어 ---
-    /**
-     * 자이로스코프 센서를 등록해 X/Y/Z 회전 속도를 최대 속도(SENSOR_DELAY_FASTEST)로 수집한다.
-     * 이 값은 BCG(심박 추출) 등 통계용 롤링 버퍼([gyroBuffer])에 쌓이며, [AndroidTrackingManager]가
-     * 직접 쓰는 가속도/자이로 분류 파이프라인과는 별개의 경로다.
-     */
-    actual fun startGyroscopeSensor(scope: CoroutineScope) {
-        startGyroscopeMonitoring(scope)
-
-        val gyroSensor = sensorManager.getDefaultSensor(Sensor.TYPE_GYROSCOPE)
-        if (gyroSensor == null) {
-            Log.w(TAG, "자이로스코프 센서를 지원하지 않는 기기입니다")
-            return
-        }
-
-        gyroscopeListener = object : SensorEventListener {
-            override fun onSensorChanged(event: SensorEvent) {
-                if (event.sensor.type == Sensor.TYPE_GYROSCOPE) {
-                    // ⭕ 해결책: 원시 자료형(Float) 배열을 명시적으로 독립 복제(clone)하여 담거나
-                    // 각각의 값을 primitive 형태로 완벽하게 분리하여 동기화 버퍼에 누적합니다.
-                    val x = event.values[0]
-                    val y = event.values[1]
-                    val z = event.values[2]
-
-                    synchronized(gyroBuffer) {
-                        gyroBuffer.add(x)
-                        gyroBuffer.add(y)
-                        gyroBuffer.add(z)
-                    }
-                }
-            }
-            override fun onAccuracyChanged(sensor: Sensor, accuracy: Int) {
-
-            }
-        }
-
-        sensorManager.registerListener(
-            gyroscopeListener,
-            gyroSensor,
-            SensorManager.SENSOR_DELAY_FASTEST // 💡 심박 추출(BCG)을 위해 최대한 빠른 속도로 수집
-        )
-    }
-
-    /** 자이로스코프 리스너를 해제하고 통계 모니터링 루프도 함께 멈춘다. */
-    actual fun stopGyroscopeSensor() {
-        gyroscopeListener?.let { sensorManager.unregisterListener(it) }
-        gyroscopeListener = null
-        stopGyroscopeMonitoring()
-    }
 
     // --- 초음파 캐리어 재생(실험적, Phase 9) ---
     /**
@@ -212,8 +136,20 @@ actual class SensorBridge(
      * AudioFlinger가 자동으로 섞어 준다. 노트북/폰 양쪽에서 검증한 수치(오차 1회/분 이내)가
      * 음악 없이 잰 것이라, 음악과 함께일 때도 똑같이 잘 분리되는지는 아직 실측 전이다.
      */
+    //
+    // 🐛 버그 수정(수면 음악이 측정 시작과 함께 끊기던 문제):
+    //  - 이 트랙에 preferredDevice = 내장 스피커를 강제했더니, 이어폰/블루투스로 듣던 같은 USAGE_MEDIA
+    //    출력 경로가 스피커로 끌려가 음악이 "재생 중인데 안 들리는" 상태가 됐고, 일시정지→재생으로
+    //    새로 만든 ExoPlayer도 같은 라우팅에 묶여 다시 들리지 않았다.
+    //  - 0.9 FS 사인파를 음악(0.4)과 섞으면 믹서 리미터가 걸려 음악이 크게 눌렸다.
+    //  → 라우팅 강제를 없애고 진폭을 낮추며, 외부 출력(이어폰·블루투스·USB)이 연결돼 있으면
+    //    초음파가 폰 스피커로 나오지도 않으니 캐리어 자체를 켜지 않는다.
     actual fun startUltrasonicCarrier(scope: CoroutineScope) {
         if (ultrasonicPlaybackJob?.isActive == true) return
+        if (hasExternalAudioOutput()) {
+            Log.i(TAG, "초음파 캐리어: 외부 오디오 출력이 연결돼 있어 시작하지 않습니다")
+            return
+        }
 
         val track = AudioTrack.Builder()
             .setAudioAttributes(
@@ -238,10 +174,6 @@ actual class SensorBridge(
             .setTransferMode(AudioTrack.MODE_STREAM)
             .build()
 
-        findBuiltinAudioDevice(AudioManager.GET_DEVICES_OUTPUTS, AudioDeviceInfo.TYPE_BUILTIN_SPEAKER)
-            ?.let { track.preferredDevice = it }
-            ?: Log.w(TAG, "초음파 캐리어: 내장 스피커를 찾지 못함 — 현재 라우팅을 그대로 씁니다")
-
         track.play()
         ultrasonicTrack = track
 
@@ -250,7 +182,7 @@ actual class SensorBridge(
             var n = 0L
             while (isActive) {
                 for (i in chunk.indices) {
-                    chunk[i] = (0.9 * Short.MAX_VALUE *
+                    chunk[i] = (ULTRASONIC_CARRIER_AMPLITUDE * Short.MAX_VALUE *
                         sin(2.0 * PI * ULTRASONIC_CARRIER_HZ * n / ULTRASONIC_PLAYBACK_SAMPLE_RATE))
                         .toInt().toShort()
                     n++
@@ -269,6 +201,11 @@ actual class SensorBridge(
     }
 
     /** 내장 스피커/마이크를 [AudioManager.getDevices]에서 직접 찾는다(블루투스 등 외장 장치 배제용). */
+    private fun hasExternalAudioOutput(): Boolean {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
+        return audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in EXTERNAL_OUTPUT_TYPES }
+    }
+
     private fun findBuiltinAudioDevice(flag: Int, type: Int): AudioDeviceInfo? {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return null
         return audioManager.getDevices(flag).firstOrNull { it.type == type }
@@ -286,6 +223,7 @@ actual class SensorBridge(
     actual fun startNoiseSensor(scope: CoroutineScope) {
         if (!hasRecordAudioPermission()) {
             Log.e(TAG, "RECORD_AUDIO 권한 없음 — 소음 측정을 시작할 수 없습니다")
+            QaLog.log(QaEvent.MIC, "step" to "start_blocked", "reason" to "permission_denied")
             return
         }
         // 🐛 버그 수정: 트래킹 시작 경로가 TrackingViewModel.StartTracking(화면 쪽, 빠른
@@ -313,31 +251,30 @@ actual class SensorBridge(
 
         noiseJob = scope.launch(Dispatchers.IO) {
             val recorder = createAudioRecord(sampleRate, bufferSize)
-            // 신규(Phase 8): 30초치 raw 오디오를 native 샘플레이트로 모았다가 16kHz로
-            // 리샘플링해 한 epoch씩 내보냅니다. dB 계산과 같은 녹음 스트림을 함께 읽기만
-            // 하므로, 아래 dB 관련 코드는 전혀 바뀌지 않습니다.
-            val audioEpochCapacity = sampleRate * AccelChannels.EPOCH_SEC
-            var audioEpochBuf = FloatArray(audioEpochCapacity)
-            var audioEpochIdx = 0
+            // 호흡 추정을 30초 에포크(가속도·소음과 같은 주기) 경계마다 내보내기 위해 샘플 수를 센다.
+            val epochSampleCapacity = sampleRate * AccelChannels.EPOCH_SEC
+            var epochSampleCount = 0
 
-            // 실험적(Phase 9): 같은 스트림에 초음파 복조를 "얹는다" — 마이크를 두 번
-            // 열지 않는다. 실기기 교차검증에선 10초 창(ULTRASONIC_BREATH_WINDOW_SAMPLES)
-            // 이 더 잘 맞았지만, 여기는 기존 파이프라인의 30초 에포크 경계에 맞춰서
-            // 한 에포크(audioEpochBuf와 같은 경계)마다 한 번 추정한다 — 창이 길어진 만큼
-            // 반응은 느리지만 다른 30초 주기 신호(가속도/소음)와 같은 리듬으로 나온다.
-            val breathDecimation = 480
+            // 같은 스트림에 초음파 복조를 "얹는다" — 마이크를 두 번 열지 않는다.
             val demod = UltrasonicDemodulator(
                 sampleRateHz = sampleRate,
                 carrierHz = ULTRASONIC_CARRIER_HZ,
-                breathDecimationFactor = breathDecimation,
             )
-            val breathCapacity = audioEpochCapacity / breathDecimation + 1
-            var breathBuf = DoubleArray(breathCapacity)
-            var breathIdx = 0
-            var sampleCounter = 0
+            // 위상을 8Hz(BreathFeatureExtractor.FS)로 내린다. 블록 평균(박스카)으로 내리는 이유: 8Hz 의
+            // 배수 주파수에 영점이 있어, 호흡 대역(0.1~0.6Hz)으로 접혀 들어오는 성분(8±f, 16±f Hz …)을
+            // 거의 지운다. 48kHz 면 블록 6000 → 정확히 8Hz, 44.1kHz 면 5512 → 8.0007Hz(차이 무시 가능).
+            val breathBlock = max(1, (sampleRate / BreathFeatureExtractor.FS).roundToInt())
+            val breathStream = BreathFeatureStream()
+            var breathBlockSum = 0.0
+            var breathBlockCount = 0
 
             try {
                 recorder.startRecording()
+                // 원본 음성은 메모리 버퍼(FFT·초음파 복조)에서만 쓰고 파일로 쓰지 않는다(DATA01-07, SLEEP03-04).
+                QaLog.log(
+                    QaEvent.MIC, "step" to "recording", "sampleRate" to sampleRate,
+                    "source" to recorder.audioSource, "state" to recorder.recordingState, "fileWrite" to false,
+                )
                 val slidingBuffer = ShortArray(FFT_SIZE)
                 val hopBuffer = ShortArray(HOP_SIZE)
                 val fftReal = DoubleArray(FFT_SIZE)
@@ -357,40 +294,28 @@ actual class SensorBridge(
                         recorder.read(hopBuffer, 0, HOP_SIZE)
                     } catch (e: Exception) {
                         Log.e(TAG, "소음 측정 중 녹음 권한/상태 문제로 중단", e)
+                        QaLog.log(QaEvent.MIC, "step" to "read_failed", "error" to e::class.simpleName)
                         break
                     }
                     if (read < HOP_SIZE) continue
 
-                    // 신규(Phase 8): 이번 hop의 raw 샘플을 현재 오디오 에포크 버퍼에 쌓습니다.
-                    // 버퍼가 30초치(native rate 기준)로 가득 차면 16kHz로 리샘플링해 내보내고
-                    // 새 에포크를 시작합니다 — dB 계산의 워밍업 여부(isBufferReady)와 무관하게
-                    // 항상 쌓습니다(오디오 에포크 경계가 dB 계산 워밍업과 맞을 필요는 없음).
                     for (i in 0 until HOP_SIZE) {
-                        if (audioEpochIdx < audioEpochBuf.size) {
-                            audioEpochBuf[audioEpochIdx++] = hopBuffer[i] / 32768f
-                        }
+                        epochSampleCount++
 
-                        // 실험적(Phase 9): 같은 샘플을 초음파 복조기에도 흘려보낸다.
-                        // processSample은 매 샘플 호출해야 내부 위상/필터 상태가 정확하다 —
-                        // 다운샘플링은 demod 내부(breathDecimationFactor)에서 처리하므로
-                        // 여기서는 그 간격으로만 결과를 받아 적재한다.
-                        val breath = demod.processSample(hopBuffer[i] / 32768.0)
-                        sampleCounter++
-                        if (sampleCounter >= breathDecimation) {
-                            sampleCounter = 0
-                            if (breathIdx < breathBuf.size) breathBuf[breathIdx++] = breath
+                        // 같은 샘플을 초음파 복조기에도 흘려보낸다. processSample 은 매 샘플 호출해야
+                        // 내부 위상/필터 상태가 정확하다. 쓰는 값은 대역통과 전의 위상(lastUnwrappedPhase)이다.
+                        demod.processSample(hopBuffer[i] / 32768.0)
+                        breathBlockSum += demod.lastUnwrappedPhase
+                        breathBlockCount++
+                        if (breathBlockCount >= breathBlock) {
+                            breathStream.push(breathBlockSum / breathBlockCount)
+                            breathBlockSum = 0.0
+                            breathBlockCount = 0
                         }
                     }
-                    if (audioEpochIdx >= audioEpochBuf.size) {
-                        _latestAudioEpoch.store(resampleAudioLinear(audioEpochBuf))
-                        audioEpochBuf = FloatArray(audioEpochCapacity)
-                        audioEpochIdx = 0
-
-                        _latestBreathRateBpm.store(
-                            estimateBreathBpmByZeroCrossing(breathBuf, breathIdx, sampleRate.toDouble() / breathDecimation)
-                        )
-                        breathBuf = DoubleArray(breathCapacity)
-                        breathIdx = 0
+                    if (epochSampleCount >= epochSampleCapacity) {
+                        epochSampleCount = 0
+                        _latestBreathFeatures.store(breathStream.currentFeatures())
                     }
 
                     System.arraycopy(slidingBuffer, HOP_SIZE, slidingBuffer, 0, HOP_SIZE)
@@ -417,6 +342,7 @@ actual class SensorBridge(
             } finally {
                 recorder.stop()
                 recorder.release()
+                QaLog.log(QaEvent.MIC, "step" to "released")
             }
         }
     }
@@ -453,25 +379,6 @@ actual class SensorBridge(
         _latestNoiseStats.store(StatsUtil.RollingStats())
     }
 
-    /** [sampleIntervalMs]마다 자이로 버퍼의 통계를 계산해 [latestGyroStats]에 반영한다. */
-    private fun startGyroscopeMonitoring(scope: CoroutineScope) {
-        if (gyroMonitorJob?.isActive == true) return
-        gyroMonitorJob = scope.launch(Dispatchers.Default) {
-            while (isActive) {
-                val stats = StatsUtil.computeStats(gyroBuffer.toList())
-                _latestGyroStats.store(stats)
-                delay(sampleIntervalMs.milliseconds)
-            }
-        }
-    }
-
-    /** 자이로 통계 루프를 멈추고 버퍼/통계를 초기 상태로 되돌린다. */
-    private fun stopGyroscopeMonitoring() {
-        gyroMonitorJob?.cancel()
-        gyroMonitorJob = null
-        gyroBuffer.clear()
-        _latestGyroStats.store(StatsUtil.RollingStats())
-    }
     // -------------------------------------------------------------
 
     // 💡 소음측정 정확도 개선: 이전에는 44100Hz로 고정되어 있었습니다. 기기의 실제 오디오
@@ -560,34 +467,6 @@ actual class SensorBridge(
             totalEnergy += magSq * perBinGain[i]
         }
         return (totalEnergy / (FFT_SIZE / 2)) * hannPowerCorrection
-    }
-
-    /**
-     * 0을 가로지르는 간격으로 주파수를 추정해 분당 횟수로 돌려준다(FFT 없이 가볍게) —
-     * `UltrasonicBreathSensor`(디버그 프로토타입)의 같은 이름 함수와 동일한 방식이다.
-     * 유효 교차가 2개 미만이면(너무 조용하거나 창이 덜 찼으면) null을 돌려준다.
-     */
-    private fun estimateBreathBpmByZeroCrossing(
-        window: DoubleArray, filledCount: Int, effectiveSampleRateHz: Double
-    ): Float? {
-        if (filledCount < 2) return null
-        var prev = window[0]
-        var count = 0
-        var firstIdx = -1
-        var lastIdx = -1
-        for (i in 1 until filledCount) {
-            val cur = window[i]
-            if (prev < 0.0 && cur >= 0.0) {
-                if (firstIdx < 0) firstIdx = i
-                lastIdx = i
-                count++
-            }
-            prev = cur
-        }
-        if (count < 2 || lastIdx <= firstIdx) return null
-        val seconds = (lastIdx - firstIdx).toDouble() / effectiveSampleRateHz
-        val cycles = (count - 1).toDouble()
-        return ((cycles / seconds) * 60.0).toFloat()
     }
 
     /** 각 FFT 주파수 빈에 대해 A-weighting과 기기별 마이크 보정을 합친 선형 게인 테이블을 만든다. */

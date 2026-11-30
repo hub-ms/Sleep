@@ -1,5 +1,7 @@
 package com.soundsleeper.app.ui.report
 
+import kotlinx.datetime.minus
+import kotlinx.datetime.DateTimeUnit
 import com.soundsleeper.app.domain.model.EnvironmentFeature
 import com.soundsleeper.app.domain.model.SleepStage
 import com.soundsleeper.app.domain.model.User
@@ -14,8 +16,53 @@ import kotlin.random.Random
 import kotlin.time.Duration.Companion.minutes
 import kotlin.time.Duration.Companion.seconds
 
+/**
+ * 온보딩 설문 답변을 데모 리포트에 반영하기 위한 가중치.
+ *
+ * 설문 답은 예전에는 저장만 되고 아무 데도 쓰이지 않았다(`PreferencesKeys.Onboarding`
+ * 주석 참고). [severityBias]가 높을수록 [generateRawSleepMetrics]/[generateNoiseMetrics]의
+ * good/moderate/poor 가중 분기에서 good 쪽 비중이 줄어든다. force* 플래그는 설문에서 해당
+ * 항목을 직접 선택했을 때 그 증상이 데모에도 반드시 드러나도록 강제한다.
+ */
+data class DemoProfileBias(
+    val severityBias: Int = 0,
+    val forceLongLatency: Boolean = false,
+    val forceFrequentWaking: Boolean = false,
+    val forceSnoring: Boolean = false,
+    val targetMinutes: Double = 480.0,
+)
+
 /** 실제 측정 세션이 없는 사용자/기간에 리포트 화면이 보여줄 그럴듯한 데모 데이터를 만드는 팩토리. */
 object DemoReportFactory {
+    /**
+     * 온보딩 설문 답변(질문 key → 선택한 선택지 key 집합)을 [DemoProfileBias]로 변환한다.
+     * `sleep_concern`에 고른 항목이 많을수록(불편함이 많을수록) 데모 리포트가 더 나쁜 쪽으로
+     * 기울고, `sleep_goal`은 데모의 목표 수면시간에 직접 반영된다.
+     */
+    fun resolveProfileBias(answers: Map<String, Set<String>>): DemoProfileBias {
+        val concerns = answers["sleep_concern"].orEmpty()
+        val severityBias = when (concerns.size) {
+            0 -> 0
+            1 -> 10
+            2 -> 20
+            else -> 30
+        }
+        val targetMinutes = when (answers["sleep_goal"]?.firstOrNull()) {
+            "under_6h" -> 360.0
+            "6_7h" -> 390.0
+            "7_8h" -> 450.0
+            "over_8h" -> 510.0
+            else -> 480.0
+        }
+        return DemoProfileBias(
+            severityBias = severityBias,
+            forceLongLatency = "sleep_latency" in concerns,
+            forceFrequentWaking = "frequent_waking" in concerns,
+            forceSnoring = "noise_sensitive" in concerns || "snoring" in concerns,
+            targetMinutes = targetMinutes,
+        )
+    }
+
     /**
      * 하루치 데모 리포트를 만든다. (userId, targetDate)로 시드를 고정해, 같은 날짜를 다시 요청해도
      * 항상 같은 데모 데이터가 나오게 한다(화면을 오갈 때 값이 바뀌어 보이지 않도록).
@@ -23,12 +70,13 @@ object DemoReportFactory {
     fun createPreviewData(
         userId: Long,
         targetDate: LocalDate,
-        targetMinutes: Double = 480.0
+        targetMinutes: Double = 480.0,
+        bias: DemoProfileBias = DemoProfileBias(),
     ): ReportContract.ReportData {
         val seed = userId.hashCode() + targetDate.toEpochDays()
         val random = Random(seed)
 
-        val rawMetrics = generateRawSleepMetrics(random)
+        val rawMetrics = generateRawSleepMetrics(random, bias)
 
         val (bedTime, wakeTime, sleepMinutes) = calculateConstrainedSleepTimes(targetDate, rawMetrics.totalInBed, rawMetrics.latency, rawMetrics.awake, random)
 
@@ -48,7 +96,7 @@ object DemoReportFactory {
             random = random
         )
 
-        val (avgNoise, isNoiseDanger) = generateNoiseMetrics(random)
+        val (avgNoise, isNoiseDanger) = generateNoiseMetrics(random, bias)
 
         val environmentHistory = generateEnvironmentHistory(
             bedTime = bedTime,
@@ -92,6 +140,7 @@ object DemoReportFactory {
             totalWakeCount = rawMetrics.wakeCount,
         )
     }
+    /** 데모 리포트용으로 뽑은 단계별 시간·입면 지연·각성 횟수. */
     private data class RawSleepMetrics(
         val awake: Double,
         val light: Double,
@@ -102,27 +151,50 @@ object DemoReportFactory {
     ) {
         val totalInBed: Double get() = awake + light + deep + rem
     }
-    private fun generateRawSleepMetrics(random: Random): RawSleepMetrics {
+    /** 날짜를 시드로 삼아 그럴듯한 하룻밤 수치를 만든다(같은 날짜는 늘 같은 값). */
+    private fun generateRawSleepMetrics(
+        random: Random,
+        bias: DemoProfileBias = DemoProfileBias(),
+    ): RawSleepMetrics {
         val baseAwake = random.nextInt(18, 25).toDouble()
         val baseLight = random.nextInt(180, 241).toDouble()
         val baseDeep = random.nextInt(72, 97).toDouble()
         val baseRem = random.nextInt(90, 121).toDouble()
         val baseWakeCount = random.nextInt(0, 3)
 
-        val latency = when (random.nextInt(100)) {
-            in 0..74   -> random.nextInt(6, 21).toDouble()
-            in 75..79  -> random.nextInt(21, 41).toDouble()
-            in 80..89  -> random.nextInt(45, 91).toDouble()
-            else -> {
-                if (random.nextBoolean())
-                    random.nextInt(0, 6).toDouble()
-                else
-                    random.nextInt(41, 46).toDouble()
+        // 설문에서 "잠들기까지 오래 걸려요"를 골랐으면 데모에도 긴 잠들기 시간이 반드시 드러나게 한다.
+        val latency = if (bias.forceLongLatency) {
+            random.nextInt(45, 91).toDouble()
+        } else {
+            when (random.nextInt(100)) {
+                in 0..74   -> random.nextInt(6, 21).toDouble()
+                in 75..79  -> random.nextInt(21, 41).toDouble()
+                in 80..89  -> random.nextInt(45, 91).toDouble()
+                else -> {
+                    if (random.nextBoolean())
+                        random.nextInt(0, 6).toDouble()
+                    else
+                        random.nextInt(41, 46).toDouble()
+                }
             }
         }
 
-        return when (random.nextInt(100)) {
-            in 0..69 -> RawSleepMetrics(
+        // severityBias만큼 good(0) 구간을 줄이고 poor(2) 구간을 늘려, 설문에서 고른 불편함이
+        // 많을수록 데모 리포트가 더 나쁜 쪽으로 기울게 한다. "자주 깨요"를 골랐으면 moderate/poor를
+        // 강제해 깨는 횟수가 반드시 늘어나게 한다.
+        val goodCutoff = (69 - bias.severityBias).coerceAtLeast(0)
+        val moderateCutoff = (89 - bias.severityBias).coerceAtLeast(goodCutoff)
+        val profile = when {
+            bias.forceFrequentWaking -> if (bias.severityBias >= 20) 2 else 1
+            else -> when (random.nextInt(100)) {
+                in 0..goodCutoff -> 0
+                in (goodCutoff + 1)..moderateCutoff -> 1
+                else -> 2
+            }
+        }
+
+        return when (profile) {
+            0 -> RawSleepMetrics(
                 awake = baseAwake,
                 light = baseLight,
                 deep = baseDeep,
@@ -130,7 +202,7 @@ object DemoReportFactory {
                 latency = latency,
                 wakeCount = baseWakeCount
             )
-            in 70..89 -> RawSleepMetrics(
+            1 -> RawSleepMetrics(
                 awake = baseAwake * 1.6,
                 light = baseLight * 1.05,
                 deep = baseDeep * 0.75,
@@ -148,6 +220,7 @@ object DemoReportFactory {
             )
         }
     }
+    /** 취침·기상 시각을 현실적인 범위 안으로 맞춘다. */
     private fun calculateConstrainedSleepTimes(
         targetDate: LocalDate,
         totalInBed: Double,
@@ -178,17 +251,31 @@ object DemoReportFactory {
         return Triple(bedTime, wakeTime, sleepMinutes)
     }
 
-    private fun generateNoiseMetrics(random: Random): Pair<Float, Boolean> {
+    /** 데모용 소음 통계를 만든다. */
+    private fun generateNoiseMetrics(
+        random: Random,
+        bias: DemoProfileBias = DemoProfileBias(),
+    ): Pair<Float, Boolean> {
+        // 설문에서 "코를 골아요"를 골랐으면 소음 위험 구간을 강제한다.
+        if (bias.forceSnoring) {
+            return Pair(random.nextInt(46, 66).toFloat(), true)
+        }
+        val goodCutoff = (69 - bias.severityBias).coerceAtLeast(0)
+        val moderateCutoff = (89 - bias.severityBias).coerceAtLeast(goodCutoff)
         return when (random.nextInt(100)) {
-            in 0..69 -> Pair(random.nextInt(20, 36).toFloat(), false)
-            in 70..89 -> Pair(random.nextInt(36, 46).toFloat(), false)
+            in 0..goodCutoff -> Pair(random.nextInt(20, 36).toFloat(), false)
+            in (goodCutoff + 1)..moderateCutoff -> Pair(random.nextInt(36, 46).toFloat(), false)
             else -> Pair(random.nextInt(46, 66).toFloat(), true)
         }
     }
 
 
     /** 여러 날짜에 대해 [createPreviewData]를 각각 생성한 뒤 일별 맵들을 하나로 합친다(주간/월간 데모 데이터용). */
-    fun createRangePreviewData(userId: Long, dates: List<LocalDate>): ReportContract.ReportData {
+    fun createRangePreviewData(
+        userId: Long,
+        dates: List<LocalDate>,
+        bias: DemoProfileBias = DemoProfileBias(),
+    ): ReportContract.ReportData {
         require(dates.isNotEmpty()) { "dates는 비어있을 수 없습니다." }
 
         val combinedDailyScores = mutableMapOf<LocalDate, Int>()
@@ -200,7 +287,7 @@ object DemoReportFactory {
         val combinedDailyNoises = mutableMapOf<LocalDate, Float>()
 
         for (date in dates) {
-            val singleDayData = createPreviewData(userId = userId, targetDate = date)
+            val singleDayData = createPreviewData(userId = userId, targetDate = date, targetMinutes = bias.targetMinutes, bias = bias)
             combinedDailyScores[date] = singleDayData.sleepScore
             combinedDailyBedTimes[date] = singleDayData.bedTime
             combinedDailyWakeTimes[date] = singleDayData.wakeTime
@@ -210,7 +297,7 @@ object DemoReportFactory {
             combinedDailyNoises[date] = singleDayData.avgNoise
         }
 
-        val baseReport = createPreviewData(userId = userId, targetDate = dates.last())
+        val baseReport = createPreviewData(userId = userId, targetDate = dates.last(), targetMinutes = bias.targetMinutes, bias = bias)
 
         return baseReport.copy(
             dailyBedTimes = combinedDailyBedTimes,
@@ -222,6 +309,7 @@ object DemoReportFactory {
             dailyAvgNoises = combinedDailyNoises,
         )
     }
+    /** 단계별 시간 합계와 맞는 수면 단계 타임라인을 만든다. */
     private fun generateTimelineMatchedWithDurations(
         baseStart: LocalDateTime,
         latencyMinutes: Double,
@@ -310,6 +398,7 @@ object DemoReportFactory {
         }
         return timeline
     }
+    /** 데모용 밤사이 소음 기록을 만든다. */
     private fun generateEnvironmentHistory(
         bedTime: LocalDateTime,
         wakeTime: LocalDateTime,
@@ -335,5 +424,21 @@ object DemoReportFactory {
             currentInstant = currentInstant.plus(30.seconds)
         }
         return history
+    }
+
+    /**
+     * 예시 리포트의 장기 추세. [date]가 속한 달까지 [months]개월을 거슬러, 점수와 깊은잠 비율이
+     * 조금씩 나아지는 흐름으로 만든다(앱을 쓰면서 좋아지는 모습을 보여 주는 용도).
+     */
+    fun createPreviewLongTermTrend(date: LocalDate, months: Int): List<ReportContract.MonthlyTrendPoint> {
+        val thisMonth = LocalDate(date.year, date.month, 1)
+        return (months - 1 downTo 0).mapIndexed { index, monthsAgo ->
+            ReportContract.MonthlyTrendPoint(
+                month = thisMonth.minus(monthsAgo, DateTimeUnit.MONTH),
+                averageScore = (64 + index * 3).coerceAtMost(95),
+                averageDeepRatioPercent = 17.0 + index * 1.5,
+                sessionCount = 10 + index * 2,
+            )
+        }
     }
 }

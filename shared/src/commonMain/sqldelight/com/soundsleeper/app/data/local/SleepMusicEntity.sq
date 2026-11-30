@@ -42,3 +42,6 @@ UPDATE SleepMusicEntity SET isPremium = 1 WHERE musicName IN ?;
 
 markFreeMusic:
 UPDATE SleepMusicEntity SET isPremium = 0 WHERE musicName NOT IN ?;
+
+updateMusicCategory:
+UPDATE SleepMusicEntity SET category = ? WHERE musicName = ?;

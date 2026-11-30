@@ -1,5 +1,6 @@
 package com.soundsleeper.app.domain.model
 
+/** 스토어 구매 상태. */
 enum class BillingPurchaseState {
     PURCHASED, PENDING, UNSPECIFIED
 }
@@ -46,12 +47,9 @@ data class BillingProductDetails(
 ) {
     /** 기본 요금제 ID. 오퍼가 붙어 있어도 같은 요금제면 같은 값이다. */
     val basePlanId: String get() = planId.substringBefore(':')
-
-    /** 무료 체험이든 할인이든, 첫 결제가 정가가 아닌 경우. */
-    val hasIntroOffer: Boolean
-        get() = freeTrialPeriodIso8601 != null || introPriceFormatted != null
 }
 
+/** 스토어에서 받은 구매 하나(서버 검증에 보낸다). */
 data class BillingPurchaseResult(
     val productId: String,
     val purchaseToken: String,
@@ -60,6 +58,7 @@ data class BillingPurchaseResult(
     val isAcknowledged: Boolean,
 )
 
+/** 서버가 확인한 구독 상태. */
 data class SubscriptionStatus(
     val isPremium: Boolean,
     val productId: String? = null,
@@ -68,11 +67,20 @@ data class SubscriptionStatus(
     val willRenew: Boolean = false,
 )
 
-/** 서버가 가입일 기준으로 판정해 내려주는 요금제 코호트. true 면 구가 유지 대상. */
+/**
+ * 서버가 가입일 기준으로 판정해 내려주는 요금제 코호트.
+ *
+ * @property legacyEligible true 면 구가(얼리버드) 유지 대상.
+ * @property earlyBirdOpen 지금 가입해도 아직 얼리버드 대상이 되는지(전환 시각 전인지).
+ * @property legacyCutoffAt 전환 시각(ISO-8601). 아직 정해지지 않았으면 null.
+ */
 data class PricingTier(
     val legacyEligible: Boolean,
+    val earlyBirdOpen: Boolean = true,
+    val legacyCutoffAt: String? = null,
 )
 
+/** Play Console·RevenueCat에 등록된 구독 상품과 요금제 ID. */
 object BillingProducts {
     /**
      * Play Console 의 구독 상품 ID.

@@ -6,14 +6,11 @@ import android.content.ContextWrapper
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.media3.common.util.UnstableApi
 import cafe.adriel.voyager.core.annotation.InternalVoyagerApi
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
-import com.google.firebase.auth.AuthResult
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.OAuthCredential
-import com.google.firebase.auth.OAuthProvider
 import com.kakao.sdk.auth.AuthApiClient
 import com.kakao.sdk.user.UserApiClient
 import com.russhwolf.settings.ExperimentalSettingsApi
@@ -26,6 +23,7 @@ import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlin.time.ExperimentalTime
 
+/** 구글(Credential Manager)·카카오 SDK 로그인 창구. */
 @UnstableApi
 @ExperimentalMaterial3Api
 @ExperimentalTime
@@ -36,6 +34,11 @@ actual class SocialAuthManager(
     private val context: Context,
     private val googleOAuthClientId: String,
 ) {
+    // 🐛 버그 수정: 실패를 전부 runCatching{}.getOrNull()로 삼켜서, 구글 로그인을 눌러도
+    // 로그 한 줄 없이 "아무 반응 없음"으로 보였다(카카오 경로는 Napier 로깅 + 예외 전파를
+    // 한다). 사용자가 취소한 경우만 조용히 null을 반환하고, 그 외 실패는 로그를 남기고
+    // 그대로 던져 AuthRepositoryImpl.loginWithGoogle이 실제 실패 사유를 사용자에게 보여줄
+    // 수 있게 한다.
     actual suspend fun getGoogleToken(silent: Boolean): String? = runCatching {
         val activity = context.findActivity()
             ?: throw IllegalArgumentException("Activity context is required")
@@ -53,7 +56,19 @@ actual class SocialAuthManager(
 
         val result = credentialManager.getCredential(activity, request)
         GoogleIdTokenCredential.createFrom(result.credential.data).idToken
-    }.getOrNull()
+    }.fold(
+        onSuccess = { it },
+        onFailure = { error ->
+            if (error is GetCredentialCancellationException) {
+                Napier.d("구글 로그인 취소")
+                null
+            } else {
+                Napier.e("구글 로그인 실패: ${error.message}", error)
+                throw error
+            }
+        }
+    )
+    /** 카카오톡 로그인을 먼저 시도하고, 안 되면 카카오 계정 로그인으로 넘어간다. 이메일 동의가 없으면 추가 동의를 한 번 요청한다. */
     actual suspend fun getKakaoToken(): String? = suspendCancellableCoroutine { cont ->
         Napier.d("getKakaoToken")
 
@@ -77,6 +92,7 @@ actual class SocialAuthManager(
         }
     }
 
+    /** 카카오톡 설치 여부에 따라 앱 로그인 또는 계정 로그인을 실행해 [cont]를 재개한다. */
     private fun performKakaoLogin(cont: CancellableContinuation<String?>) {
         val activity = context.findActivity() ?: return cont.resume(null)
 
@@ -151,30 +167,7 @@ actual class SocialAuthManager(
         }
     }
 
-    actual suspend fun getAppleToken(): String? = suspendCancellableCoroutine { cont ->
-        val activity =
-            context.findActivity() ?: return@suspendCancellableCoroutine cont.resume(null)
-
-        val provider = OAuthProvider.newBuilder("apple.com")
-        val auth = FirebaseAuth.getInstance()
-        val pending = auth.pendingAuthResult
-
-        val handleResult: (AuthResult) -> Unit = { result ->
-            val credential = result.credential as? OAuthCredential
-            cont.resume(credential?.accessToken)
-        }
-
-        if (pending != null) {
-            pending
-                .addOnSuccessListener { handleResult(it) }
-                .addOnFailureListener { cont.resume(null) }
-        } else {
-            auth.startActivityForSignInWithProvider(activity, provider.build())
-                .addOnSuccessListener { handleResult(it) }
-                .addOnFailureListener { cont.resume(null) }
-        }
-    }
-
+    /** 카카오 SDK 로그아웃. 실패해도 로그만 남기고 끝낸다. */
     actual suspend fun logout() = suspendCancellableCoroutine { cont ->
         UserApiClient.instance.logout { error ->
             if (error != null) {
@@ -183,6 +176,7 @@ actual class SocialAuthManager(
             cont.resume(Unit)
         }
     }
+    /** ContextWrapper를 풀어 Activity를 찾는다(로그인 화면을 띄우려면 Activity가 필요하다). */
     private fun Context.findActivity(): Activity? {
         var context = this
         while (context is ContextWrapper) {

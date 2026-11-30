@@ -34,6 +34,7 @@ private val WakeNight = Color(0xFF0B1033)
 private val WakeDawn = Color(0xFF2B3A8F)
 private val WakeMorning = Color(0xFF8B6FD4)
 
+/** 기상 화면: 현재 시각과 알람 끄기 버튼. */
 @Composable
 fun WakeUpContent(
     onStopAlarm: () -> Unit,

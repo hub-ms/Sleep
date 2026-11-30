@@ -36,6 +36,7 @@ import kotlin.math.roundToLong
 import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 
 private const val DONUT_GAP_DEGREES = 2f
+/** 리포트 데이터로 단계별 비율 도넛 조각을 계산한다. */
 @Composable
 fun rememberStageBreakdown(
     stageTypes: List<SleepStageType>,
@@ -67,7 +68,6 @@ fun rememberStageBreakdown(
                 color = stageColors.getColorForStage(stageTypes[index]),
                 duration = millisByStage[index],
                 percent = percents[index],
-                stageType = type,
             )
         }
     }

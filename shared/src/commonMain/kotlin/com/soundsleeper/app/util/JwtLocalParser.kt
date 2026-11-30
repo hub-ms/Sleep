@@ -7,10 +7,12 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.longOrNull
 import kotlin.io.encoding.Base64
 
+/** 서명 검증 없이 JWT payload만 읽는 파서. 만료 시각을 보고 재발급이 필요한지 미리 판단하는 데만 쓴다. */
 class JwtLocalParser {
 
     private val json = Json { ignoreUnknownKeys = true }
 
+    /** base64url payload를 JSON 문자열로 되돌린다. 세 부분이 아니면 IllegalArgumentException. */
     fun decodePayload(token: String): String {
         val parts = token.split(".")
         if (parts.size != 3) throw IllegalArgumentException("Invalid JWT")
@@ -28,6 +30,7 @@ class JwtLocalParser {
         return Base64.decode(normalized).decodeToString()
     }
 
+    /** `exp`가 지금 + [skewSeconds] 이전이면 만료로 본다. 읽을 수 없는 토큰도 만료로 본다. */
     fun isExpired(token: String, skewSeconds: Long = 30): Boolean {
         return try {
             val payload = decodePayload(token)

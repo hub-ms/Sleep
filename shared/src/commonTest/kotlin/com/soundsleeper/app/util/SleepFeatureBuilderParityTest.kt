@@ -59,10 +59,9 @@ class SleepFeatureBuilderParityTest {
             // 스칼라는 전체 에포크로 계산된 값이므로, 여기서는 **스칼라 계산식 자체**가 같은지를
             // 검증합니다 — activityMean 과 timeFeature 는 fixture 가 준 값을 그대로 씁니다.
             val expected = ParityFixture.SCALARS[epochIndex]
-            val actMean = expected[AccelChannels.SC_ACT_MEAN_LOG].let { logged ->
-                // act_mean_log = ln(1 + act_mean) 이므로 역산해 원래 평균을 복원합니다.
-                kotlin.math.exp(logged.toDouble()).toFloat() - 1f
-            }
+            // 반송파는 fixture 가 명시적으로 싣습니다. 예전에는 act_mean_log 를
+            // exp(x)-1 로 역산했는데, 그 열이 p95(tilt) 가 되면서 역산이 성립하지 않습니다.
+            val actMean = ParityFixture.ACT_MEANS[epochIndex]
             val timeFeature = expected[AccelChannels.SC_TIME_FEATURE]
 
             val (trend3, var3) = SleepFeatureBuilder.computeCausalTrendVariability(

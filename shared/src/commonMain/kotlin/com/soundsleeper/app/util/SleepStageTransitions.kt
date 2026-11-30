@@ -31,13 +31,14 @@ object SleepStageTransitions {
      * `ml/script/convert.py`가 `sleep_model.meta.json`에 기록한 `transition_matrix`를
      * 그대로 붙여 넣는다(교체용 Kotlin 리터럴도 같이 출력된다).
      */
-    // 2026-11-12 갱신: 20261112_052210_hr15_fold2of5 체크포인트 변환 출력(convert.py).
-    // 예전 값은 scalar 15열짜리 구 아키텍처 체크포인트(deploy_fold0of1) 것이었다.
+    // 2026-11-26 갱신: 밤 단위 피처 모델(sleep_model.tflite, contract 6) 배포와 함께
+    // Kaggle v9 `20261126_034533_deploy_fold0of1` run 의 transition_matrix.npy 로 교체.
+    // 이 값 + 바이어스 0 + 시간 prior 0.5 + Viterbi 로 bid 홀드아웃 macro F1 0.676 을 쟀다.
     val DEFAULT_MATRIX: Array<FloatArray> = arrayOf(
-        floatArrayOf(0.829244f, 0.162843f, 0.001859f, 0.006054f), // Wake ->
-        floatArrayOf(0.120141f, 0.736129f, 0.087055f, 0.056675f), // Light ->
-        floatArrayOf(0.069481f, 0.157484f, 0.764651f, 0.008385f), // Deep ->
-        floatArrayOf(0.054725f, 0.057247f, 0.000739f, 0.887289f), // REM ->
+        floatArrayOf(0.886397f, 0.097435f, 0.002569f, 0.013600f), // Wake ->
+        floatArrayOf(0.104355f, 0.774185f, 0.073570f, 0.047890f), // Light ->
+        floatArrayOf(0.053625f, 0.065121f, 0.870553f, 0.010701f), // Deep ->
+        floatArrayOf(0.047111f, 0.033595f, 0.000995f, 0.918298f), // REM ->
     )
 
     /**
@@ -125,16 +126,16 @@ object SleepStageTransitions {
      * 배포 모델을 새로 학습하면 그 run 의 값으로 다시 교체할 것 — 학습 분할이 달라지면
      * 표도 달라진다.
      */
-    // 2026-11-12 갱신: fold2(20261112_052210_hr15_fold2of5) 체크포인트 변환 출력.
+    // 2026-11-26 갱신: v9 `20261126_034533_deploy_fold0of1` run 의 time_prior.npy([DEFAULT_MATRIX] 와 같은 run).
     val DEFAULT_TIME_PRIOR: Array<FloatArray> = arrayOf(
-        floatArrayOf(3.657163f, 0.748421f, 2.209599f, 0.004306f), // 0~1h
-        floatArrayOf(0.594945f, 0.962402f, 1.858481f, 0.734163f), // 1~2h
-        floatArrayOf(0.318384f, 0.971606f, 1.654291f, 0.924091f), // 2~3h
-        floatArrayOf(0.344706f, 1.092046f, 0.447466f, 1.319530f), // 3~4h
-        floatArrayOf(0.810507f, 1.192351f, 0.360852f, 0.967472f), // 4~5h
-        floatArrayOf(1.039376f, 1.082545f, 0.672786f, 0.975361f), // 5~6h
-        floatArrayOf(0.240577f, 1.016311f, 0.101063f, 1.738365f), // 6~7h
-        floatArrayOf(0.934691f, 0.962380f, 0.212459f, 1.567727f), // 7~8h
+        floatArrayOf(2.947174f, 0.521312f, 2.011902f, 0.021430f), // 0~1h
+        floatArrayOf(0.822161f, 0.847483f, 1.900956f, 0.740675f), // 1~2h
+        floatArrayOf(0.526565f, 0.912216f, 1.663587f, 0.966095f), // 2~3h
+        floatArrayOf(0.497214f, 1.165355f, 0.806065f, 1.122290f), // 3~4h
+        floatArrayOf(0.462626f, 1.276998f, 0.432058f, 1.201038f), // 4~5h
+        floatArrayOf(0.572930f, 1.198598f, 0.310110f, 1.376629f), // 5~6h
+        floatArrayOf(0.610999f, 1.156294f, 0.257486f, 1.474524f), // 6~7h
+        floatArrayOf(1.523662f, 0.980629f, 0.178326f, 1.327685f), // 7~8h
     )
 
     /**
@@ -172,7 +173,12 @@ object SleepStageTransitions {
     //   구 바이어스(그대로 재사용 시) — 풀링 집계 오차 12.98%p (REM을 28%→54%로 거의 2배 과다예측)
     //   바이어스 0     — 풀링 집계 오차 13.25%p
     // 집계 오차를 줄이려 했는데 macro F1도 **같이** 올랐다(0.40→0.4273) — 트레이드오프가 아니었다.
-    val DEFAULT_CLASS_BIAS = floatArrayOf(1.250000f, 0.000000f, 0.500000f, 0.250000f)
+    //
+    // ⚠️ 2026-11-26: 위 값들은 **딥모델 체크포인트 전용**이었다. 배포 모델이 밤 단위 피처 GBDT
+    // (class_weight balanced 로 학습해 확률이 이미 균형)로 바뀌면서 바이어스를 0 으로 둔다 —
+    // bid val 게이트(6명)에서 바이어스 0 + 시간 prior 0.5 + Viterbi 가 0.646 으로 최선이었고,
+    // 그 설정으로 bid 홀드아웃 macro F1 0.676 을 쟀다(ml/script/feature_model.py).
+    val DEFAULT_CLASS_BIAS = floatArrayOf(0f, 0f, 0f, 0f)
 
     /**
      * 전이행렬 평탄화 온도 `A^(1/T)`. T 가 클수록 단계 전환이 싸진다.

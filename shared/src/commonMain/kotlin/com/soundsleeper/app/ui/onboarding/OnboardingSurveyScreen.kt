@@ -1,13 +1,12 @@
 package com.soundsleeper.app.ui.onboarding
 
-import androidx.compose.animation.core.animateFloatAsState
+import com.soundsleeper.app.ui.component.SurveyProgress
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -16,23 +15,20 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.platform.PlatformBackHandler
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.common_next
-import com.soundsleeper.app.resources.common_done
+import com.soundsleeper.app.resources.survey_finish_cta
 import com.soundsleeper.app.resources.onboarding_skip
 import com.soundsleeper.app.ui.theme.bodyText
 import com.soundsleeper.app.resources.survey_opt_6_7h
@@ -41,10 +37,10 @@ import com.soundsleeper.app.resources.survey_opt_deeper_sleep
 import com.soundsleeper.app.resources.survey_opt_faster_sleep_onset
 import com.soundsleeper.app.resources.survey_opt_frequent_waking
 import com.soundsleeper.app.resources.survey_opt_over_8h
-import com.soundsleeper.app.resources.survey_opt_reduce_snoring_goal
+import com.soundsleeper.app.resources.survey_opt_regular_rhythm
 import com.soundsleeper.app.resources.survey_opt_refreshed_waking
 import com.soundsleeper.app.resources.survey_opt_sleep_latency
-import com.soundsleeper.app.resources.survey_opt_snoring
+import com.soundsleeper.app.resources.survey_opt_noise_sensitive
 import com.soundsleeper.app.resources.survey_opt_tired_on_waking
 import com.soundsleeper.app.resources.survey_opt_under_6h
 import com.soundsleeper.app.resources.survey_q1_description
@@ -53,9 +49,9 @@ import com.soundsleeper.app.resources.survey_q2_description
 import com.soundsleeper.app.resources.survey_q2_title
 import com.soundsleeper.app.resources.survey_q3_description
 import com.soundsleeper.app.resources.survey_q3_title
+import com.soundsleeper.app.ui.component.LargeSelectableCardHeight
 import com.soundsleeper.app.ui.component.SelectableCard
 import com.soundsleeper.app.ui.theme.SleepTheme
-import com.soundsleeper.app.ui.theme.SleepTheme.primary
 import com.soundsleeper.app.ui.theme.caption
 import com.soundsleeper.app.ui.theme.sectionTitle
 import org.jetbrains.compose.resources.StringResource
@@ -79,6 +75,7 @@ data class SurveyOption(
     val labelRes: StringResource,
 )
 
+/** 온보딩 설문 문항 하나(저장 키, 질문, 보기). */
 data class SurveyQuestion(
     val key: String,
     val titleRes: StringResource,
@@ -100,7 +97,8 @@ val onboardingSurveyQuestions = listOf(
             SurveyOption("sleep_latency", Res.string.survey_opt_sleep_latency),
             SurveyOption("frequent_waking", Res.string.survey_opt_frequent_waking),
             SurveyOption("tired_on_waking", Res.string.survey_opt_tired_on_waking),
-            SurveyOption("snoring", Res.string.survey_opt_snoring),
+            // 예전 key "snoring"(뜻은 "뒤척여요"였다)을 실제 고민인 소음 민감으로 바꿨다.
+            SurveyOption("noise_sensitive", Res.string.survey_opt_noise_sensitive),
         ),
         allowMultiple = true,
     ),
@@ -122,10 +120,10 @@ val onboardingSurveyQuestions = listOf(
         titleRes = Res.string.survey_q3_title,
         descriptionRes = Res.string.survey_q3_description,
         options = listOf(
+            SurveyOption("faster_sleep_onset", Res.string.survey_opt_faster_sleep_onset),
             SurveyOption("deeper_sleep", Res.string.survey_opt_deeper_sleep),
             SurveyOption("refreshed_waking", Res.string.survey_opt_refreshed_waking),
-            SurveyOption("faster_sleep_onset", Res.string.survey_opt_faster_sleep_onset),
-            SurveyOption("reduce_snoring", Res.string.survey_opt_reduce_snoring_goal),
+            SurveyOption("regular_rhythm", Res.string.survey_opt_regular_rhythm),
         ),
     ),
 )
@@ -222,7 +220,7 @@ fun OnboardingSurveyContent(
             // 예전에는 답을 고르는 순간 다음 장으로 넘어갔다. 그래서 여러 개를 고를 수 없었고,
             // 잘못 눌러도 되돌릴 수 없었다. 넘기는 일은 이 버튼 하나가 맡는다.
             OnboardingButton(
-                text = if (pagerState.currentPage == onboardingSurveyQuestions.lastIndex) stringResource(Res.string.common_done)
+                text = if (pagerState.currentPage == onboardingSurveyQuestions.lastIndex) stringResource(Res.string.survey_finish_cta)
                 else stringResource(Res.string.common_next),
                 enabled = canProceed,
                 onClick = {
@@ -237,27 +235,7 @@ fun OnboardingSurveyContent(
     }
 }
 
-/** 트랙을 따라 진행률만큼 색이 채워지는 바. 문항이 몇 개 남았는지보다 "얼마나 왔는지"가
- * 더 잘 읽히도록 점/필 방식에서 바꿨다. */
-@Composable
-private fun SurveyProgress(currentPage: Int, pageCount: Int, modifier: Modifier = Modifier) {
-    val fraction by animateFloatAsState(targetValue = (currentPage + 1) / pageCount.toFloat())
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(6.dp)
-            .clip(RoundedCornerShape(3.dp))
-            .background(onBackground.copy(alpha = 0.2f))
-    ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(fraction)
-                .fillMaxHeight()
-                .background(primary, RoundedCornerShape(3.dp))
-        )
-    }
-}
-
+/** 설문 문항 한 페이지(보기 선택 시 다음으로 넘어간다). */
 @Composable
 private fun SurveyQuestionPage(
     question: SurveyQuestion,
@@ -285,6 +263,7 @@ private fun SurveyQuestionPage(
                 text = stringResource(option.labelRes),
                 isSelected = option.key in selected,
                 onClick = { onSelect(option.key) },
+                minHeight = LargeSelectableCardHeight,
             )
         }
     }

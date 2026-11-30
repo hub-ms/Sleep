@@ -3,8 +3,8 @@ import java.util.Properties
 
 plugins {
     alias(libs.plugins.androidApplication)
-    alias(libs.plugins.googleGmsServices)
     alias(libs.plugins.firebaseCrashlytics)
+    alias(libs.plugins.googleServices)
     alias(libs.plugins.aboutLibraries)
 }
 
@@ -15,9 +15,13 @@ val localProperties = Properties().apply {
     }
 }
 
-// 서버 주소는 git 에 올라가지 않는 local.properties(또는 CI 의 환경변수)에서 읽는다.
-// debug/release 를 나눠 두지 않으면 개발 중에 뽑은 release APK 가 개발 서버(ngrok 터널 등)를
-// 가리킨 채로 스토어에 올라간다. 해석 순서: 환경변수 → variant 별 키 → 공용 키.
+fun resolveKey(keyName: String, envName: String, defaultValue: String = ""): String {
+    return System.getenv(envName)
+        ?: System.getenv(envName.uppercase())
+        ?: localProperties.getProperty(keyName)
+        ?: defaultValue
+}
+
 fun resolveBaseUrl(variant: String): String {
     val raw = System.getenv("SERVER_BASE_URL_${variant.uppercase()}")
         ?: System.getenv("SERVER_BASE_URL")
@@ -25,27 +29,57 @@ fun resolveBaseUrl(variant: String): String {
         ?: localProperties.getProperty("server.base.url")
         ?: ""
     val trimmed = raw.trim()
-    // Ktor 가 defaultRequest { url(baseUrl) } 과 baseUrl + "auth/refresh" 형태로 이어 붙이기 때문에
-    // 끝 슬래시가 빠지면 마지막 경로 한 단계가 잘려서 토큰 재발급부터 깨진다.
     return if (trimmed.isEmpty() || trimmed.endsWith("/")) trimmed else "$trimmed/"
 }
 
-// 에뮬레이터에서 호스트 PC 의 8080 을 가리키는 주소가 개발 기본값이다.
 val debugBaseUrl = resolveBaseUrl("debug").ifEmpty { "http://10.0.2.2:8080/" }
-// 운영 주소는 기본값을 두지 않는다. 비어 있으면 아래 preReleaseBuild 가드가 빌드를 멈춘다.
 val releaseBaseUrl = resolveBaseUrl("release")
-val googleClientId = localProperties.getProperty("google.oauth.client.id") ?: ""
-val kakaoKey = localProperties.getProperty("kakao.native.app.key") ?: ""
-val kakaoChannelPublicId = localProperties.getProperty("kakao.channel.public.id") ?: ""
-val revenueCatApiKey = localProperties.getProperty("revenuecat.api.key") ?: ""
-// 내부테스트 전용 안전장치: release 빌드에서도 모델이 없거나 안 맞으면 mock 수면단계로
-// 측정을 진행할지. 기본값 false(기존 동작) — 정식 출시 빌드에는 반드시 false여야 한다.
-val allowMockModelRelease = localProperties.getProperty("allow.mock.model.release") ?: "false"
+
+val googleClientId = resolveKey("google.oauth.client.id", "GOOGLE_OAUTH_CLIENT_ID")
+val kakaoKey = resolveKey("kakao.native.app.key", "KAKAO_NATIVE_APP_KEY")
+val kakaoChannelPublicId = resolveKey("kakao.channel.public.id", "KAKAO_CHANNEL_PUBLIC_ID")
+val revenueCatApiKey = resolveKey("revenuecat.api.key", "REVENUECAT_API_KEY")
+
+val allowMockModelRelease = resolveKey("allow.mock.model.release", "ALLOW_MOCK_MODEL_RELEASE", "false")
+    .trim()
+    .equals("true", ignoreCase = true)
+
+// 12/10 출시 범위에서 숨긴 기능. 기본은 꺼짐(debug/release 동일)이고, local.properties 의
+// feature.ai.advice=true 처럼 켜야만 노출된다. 코드는 남겨 두고 진입점만 막는다.
+fun featureFlag(key: String, env: String): Boolean =
+    resolveKey(key, env, "false").trim().equals("true", ignoreCase = true)
+val featureAiAdvice = featureFlag("feature.ai.advice", "FEATURE_AI_ADVICE")
+val featureAdaptiveWave = featureFlag("feature.adaptive.wave", "FEATURE_ADAPTIVE_WAVE")
+val featureSmartAlarm = featureFlag("feature.smart.alarm", "FEATURE_SMART_ALARM")
+val featureTrialReminder = featureFlag("feature.trial.reminder", "FEATURE_TRIAL_REMINDER")
+
+// 스토어 심사용 리뷰어 계정. 로그인 화면 빈 곳을 3번 탭하면 이 계정으로 바로 로그인한다.
+// 둘 중 하나라도 비어 있으면 제스처 자체가 꺼진다. 서버는 REVIEWER_EMAIL / REVIEWER_PASSWORD_BCRYPT 로 켜고 끈다.
+val reviewerEmail = resolveKey("reviewer.email", "REVIEWER_EMAIL").trim()
+val reviewerPassword = resolveKey("reviewer.password", "REVIEWER_PASSWORD")
+
+/** BuildConfig 의 Java 문자열 리터럴 안에 그대로 넣을 수 있게 역슬래시와 따옴표를 이스케이프한다. */
+fun String.asJavaStringBody(): String = replace("\\", "\\\\").replace("\"", "\\\"")
+
+// QA 시나리오 로그(logcat 태그 SomniQA). debug 는 항상 켜고, release 는 내부 테스트 트랙용 빌드에서만
+// `-Pqa.log=true`(또는 local.properties qa.log=true / 환경변수 QA_LOG=true)로 켠다.
+val qaLogRelease = ((findProperty("qa.log") as String?) ?: resolveKey("qa.log", "QA_LOG", "false"))
+    .trim()
+    .equals("true", ignoreCase = true)
+
+// Play Console 은 같은 versionCode 를 두 번 받지 않는다. 업로드할 때마다 소스를 고치지 않도록
+// local.properties(app.version.code / app.version.name) 또는 환경변수(APP_VERSION_CODE / APP_VERSION_NAME)
+// 로 올린다. 값이 없으면 마지막으로 올린 번들 기준값(23 / 1.0.0)을 쓴다.
+val appVersionCode = resolveKey("app.version.code", "APP_VERSION_CODE", "23").trim().toIntOrNull()
+    ?: error("app.version.code 는 정수여야 합니다.")
+val appVersionName = resolveKey("app.version.name", "APP_VERSION_NAME", "1.0.0").trim()
+
+val releaseStoreFile = file(resolveKey("signing.store.file", "SIGNING_STORE_FILE", "somniwave_release.jks"))
+val releaseStorePassword = resolveKey("signing.store.password", "SIGNING_STORE_PASSWORD")
+val releaseKeyPassword = resolveKey("signing.key.password", "SIGNING_KEY_PASSWORD")
+val releaseKeyAlias = resolveKey("signing.key.alias", "SIGNING_KEY_ALIAS", "somniwave_release")
 
 extensions.configure<ApplicationExtension> {
-    // AGP는 모듈/라이브러리마다 고유한 namespace를 요구한다. 앱의 코드와 리소스는 전부
-    // :shared(namespace = com.soundsleeper.app)에 있고 이 모듈은 얇은 래퍼라서,
-    // 충돌을 피하는 쪽을 여기로 잡았다. 설치되는 패키지명은 아래 applicationId 그대로다.
     namespace = "com.soundsleeper.app.android"
     compileSdk = 37
 
@@ -53,16 +87,30 @@ extensions.configure<ApplicationExtension> {
         applicationId = "com.soundsleeper.app"
         minSdk = 31
         targetSdk = 37
-        versionCode = 19
-        versionName = "1.0.0"
+        versionCode = appVersionCode
+        versionName = appVersionName
+
         buildConfigField("String", "GOOGLE_OAUTH_CLIENT_ID", "\"$googleClientId\"")
         buildConfigField("String", "KAKAO_NATIVE_APP_KEY", "\"$kakaoKey\"")
         buildConfigField("String", "KAKAO_CHANNEL_PUBLIC_ID", "\"$kakaoChannelPublicId\"")
         buildConfigField("String", "REVENUECAT_API_KEY", "\"$revenueCatApiKey\"")
-        buildConfigField("boolean", "ALLOW_MOCK_MODEL_RELEASE", allowMockModelRelease)
+        // debug에서는 항상 false 또는 필요에 따라 분리, release만 설정값 반영
+        buildConfigField("boolean", "ALLOW_MOCK_MODEL_RELEASE", "false")
+        buildConfigField("String", "REVIEWER_EMAIL", "\"${reviewerEmail.asJavaStringBody()}\"")
+        buildConfigField("String", "REVIEWER_PASSWORD", "\"${reviewerPassword.asJavaStringBody()}\"")
+        buildConfigField("boolean", "FEATURE_AI_ADVICE", featureAiAdvice.toString())
+        buildConfigField("boolean", "FEATURE_ADAPTIVE_WAVE", featureAdaptiveWave.toString())
+        buildConfigField("boolean", "FEATURE_SMART_ALARM", featureSmartAlarm.toString())
+        buildConfigField("boolean", "FEATURE_TRIAL_REMINDER", featureTrialReminder.toString())
 
         manifestPlaceholders["KAKAO_NATIVE_APP_KEY"] = kakaoKey
+
+        ndk {
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+            debugSymbolLevel = "SYMBOL_TABLE"
+        }
     }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -71,40 +119,30 @@ extensions.configure<ApplicationExtension> {
     buildFeatures {
         buildConfig = true
     }
-
-    packaging {
-        resources {
-            excludes += "/META-INF/{AL2.0,LGPL2.1}"
-        }
-    }
-
     androidResources {
-        // ⚠️ .tflite 는 **압축하지 않고** 패키징해야 한다.
-        // SleepStageClassifier 가 AssetManager.openFd() + FileChannel.map() 으로 모델을
-        // **메모리 매핑**해 TFLite 에 넘기는데, aapt 가 압축해 버리면 openFd() 가
-        // "This file can not be opened as a file descriptor; it is probably compressed"
-        // 로 실패한다. aapt 기본 미압축 목록에 tflite 가 없으므로 명시해야 한다.
+        // TFLite 메모리 매핑(AssetManager.openFd)을 위해 비압축 유지
         noCompress += "tflite"
     }
-    val storePasswordKey = localProperties.getProperty("signing.store.password") ?: ""
-    val keyPasswordKey = localProperties.getProperty("signing.key.password") ?: ""
+
     signingConfigs {
         create("release") {
-            storeFile = file("somniwave_release.jks") // 내 키 파일 이름 입력
-            storePassword = storePasswordKey
-            keyPassword = keyPasswordKey
-            keyAlias = "somniwave_release"
+            storeFile = releaseStoreFile
+            storePassword = releaseStorePassword
+            keyPassword = releaseKeyPassword
+            keyAlias = releaseKeyAlias
         }
     }
 
     buildTypes {
-        // BASE_URL 만 variant 별로 주입한다(나머지 키는 debug/release 공용).
         getByName("debug") {
             buildConfigField("String", "BASE_URL", "\"$debugBaseUrl\"")
+            buildConfigField("boolean", "QA_LOG", "true")
         }
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")
             buildConfigField("String", "BASE_URL", "\"$releaseBaseUrl\"")
+            buildConfigField("boolean", "ALLOW_MOCK_MODEL_RELEASE", allowMockModelRelease.toString())
+            buildConfigField("boolean", "QA_LOG", qaLogRelease.toString())
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -113,23 +151,83 @@ extensions.configure<ApplicationExtension> {
             )
         }
     }
+    packaging {
+        jniLibs {
+            useLegacyPackaging = false
+        }
+        resources {
+            excludes += listOf(
+                "/META-INF/{AL2.0,LGPL2.1}",
+                "/META-INF/*.kotlin_module",
+                "/META-INF/versions/**"
+            )
+        }
+    }
 }
 
-// 운영 주소가 비어 있거나 평문이면 조용히 잘못된 APK 가 나오는 대신 빌드를 멈춘다.
-// 구성 단계에서 던지면 assembleDebug 까지 막히므로 release 태스크 체인 앞에만 붙인다.
-tasks.matching { it.name == "preReleaseBuild" }.configureEach {
-    // 지역 변수로 복사해서 넘긴다. doFirst 람다가 스크립트 최상위 val 을 직접 참조하면
-    // 그 람다가 빌드 스크립트 객체를 붙들어 configuration cache 직렬화가 실패한다.
-    val baseUrl = releaseBaseUrl
-    doFirst {
-        require(baseUrl.isNotBlank()) {
-            "release 빌드에는 운영 서버 주소가 필요합니다. local.properties 에 " +
-                "server.base.url.release=https://<운영 도메인>/ 을 추가하거나 " +
-                "SERVER_BASE_URL_RELEASE 환경변수를 설정하세요."
+// Release 빌드 시작 전 운영 환경 필수 값 및 보안 설정 검증 (Configuration Cache 호환)
+val isReleaseBuild = gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }
+if (isReleaseBuild) {
+    require(releaseBaseUrl.isNotBlank()) {
+        "release 빌드에는 운영 서버 주소(server.base.url.release 또는 SERVER_BASE_URL_RELEASE)가 필요합니다."
+    }
+    require(releaseBaseUrl.startsWith("https://")) {
+        "운영 서버 주소는 반드시 https:// 로 시작해야 합니다. (현재: $releaseBaseUrl)"
+    }
+    require(!releaseBaseUrl.contains("localhost") && !releaseBaseUrl.contains("10.0.2.2") && !releaseBaseUrl.contains("ngrok")) {
+        "운영 서버 주소에 로컬 또는 터널링(ngrok) 주소가 포함되어 있습니다. (현재: $releaseBaseUrl)"
+    }
+    require(googleClientId.isNotBlank()) {
+        "release 빌드에는 Google OAuth Client ID(google.oauth.client.id)가 필요합니다."
+    }
+    require(kakaoKey.isNotBlank()) {
+        "release 빌드에는 Kakao Native App Key(kakao.native.app.key)가 필요합니다."
+    }
+    require(kakaoChannelPublicId.isNotBlank()) {
+        "release 빌드에는 카카오톡 채널 public ID(kakao.channel.public.id)가 필요합니다 — 없으면 1:1 문의가 열리지 않습니다."
+    }
+    require(revenueCatApiKey.isNotBlank()) {
+        "release 빌드에는 RevenueCat API Key(revenuecat.api.key)가 필요합니다."
+    }
+    require(releaseStoreFile.exists()) {
+        "Release 서명 키스토어 파일을 찾을 수 없습니다: ${releaseStoreFile.absolutePath}"
+    }
+    require(releaseStorePassword.isNotBlank() && releaseKeyPassword.isNotBlank()) {
+        "Release 서명 비밀번호(signing.store.password, signing.key.password)가 설정되지 않았습니다."
+    }
+    println("[release] versionCode=$appVersionCode, versionName=$appVersionName — Play Console 에 마지막으로 올린 값보다 커야 합니다.")
+    if (qaLogRelease) {
+        println(
+            """
+
+            ⚠⚠⚠ [주의] qa.log=true — QA 시나리오 로그(SomniQA)가 켜진 release 빌드입니다 ⚠⚠⚠
+            내부 테스트 트랙 전용입니다. 프로덕션 트랙에는 qa.log 없이 다시 빌드해서 올리세요.
+
+            """.trimIndent()
+        )
+    }
+    if (reviewerEmail.isNotBlank() && reviewerPassword.isNotBlank()) {
+        println(
+            """
+
+            ⚠ [주의] reviewer.email/reviewer.password 가 들어간 release 빌드입니다 — 로그인 화면 3탭으로 심사 계정 로그인이 켜집니다.
+            비밀번호는 APK 안에 평문으로 남습니다. 심사 기간이 아닐 때는 서버의 REVIEWER_* 를 비워 막으세요.
+
+            """.trimIndent()
+        )
+    }
+    if (allowMockModelRelease) {
+        require(System.getenv("CI").isNullOrBlank()) {
+            "CI 환경에서는 allow.mock.model.release=true 로 release 빌드를 생성할 수 없습니다."
         }
-        require(baseUrl.startsWith("https://")) {
-            "운영 서버 주소는 https 여야 합니다(현재: $baseUrl)."
-        }
+        println(
+            """
+            
+            ⚠⚠⚠ [주의] allow.mock.model.release=true 상태로 release 빌드가 진행됩니다 ⚠⚠⚠
+            내부 테스트용 빌드가 아니라면 local.properties 에서 해당 옵션을 제거하세요.
+            
+            """.trimIndent()
+        )
     }
 }
 
@@ -139,16 +237,11 @@ dependencies {
     implementation(libs.kakao.v2.user)
     implementation(libs.firebase.crashlytics)
     implementation(libs.revenuecat.purchases.kmp.core)
+    // 홈 화면 위젯(SleepWidgetProvider)이 저장소를 코루틴으로 조회하고 오늘 날짜를 계산한다.
+    implementation(libs.kotlinx.coroutines.android)
+    implementation(libs.kotlinx.datetime)
 }
-// 오픈소스 라이선스 목록은 이 모듈에서 생성한다.
-//
-// 예전에는 :shared 에 플러그인을 걸었는데, 그 모듈은 androidTarget() 없이
-// com.android.kotlin.multiplatform.library 를 쓴다. AboutLibraries 수집기는 Android variant 의
-// 런타임 클래스패스를 훑으므로 그 variant 모델이 없으면 의존성을 하나도 해석하지 못하고,
-// res/raw/aboutlibraries.json 이 {"libraries":[],"licenses":{}} 30바이트로 생성됐다
-// (빌드는 성공하고 화면만 비어 있어서 원인을 찾기 어려웠다).
-// 평범한 com.android.application 모듈인 여기서는 debug/release variant 가 정상이라
-// 실제 의존성 목록이 담긴다.
+
 aboutLibraries {
     collect {
         includePlatform.set(true)

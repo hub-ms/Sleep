@@ -13,10 +13,13 @@ import com.soundsleeper.app.android.R
 import com.soundsleeper.app.platform.AndroidContextProvider
 import com.soundsleeper.app.ui.setting.AboutLibrariesRes
 import com.soundsleeper.app.util.AppLogger
+import com.soundsleeper.app.util.qa.QaLog
+import com.soundsleeper.app.platform.QaSystemObserver
 import io.github.aakira.napier.Napier
 import org.koin.android.ext.koin.androidContext
 import org.koin.core.context.GlobalContext.startKoin
 
+/** 앱 시작 시 로거·Crashlytics·카카오 SDK·RevenueCat·Koin을 초기화하는 Application. */
 class SleepApp : Application() {
     override fun onCreate() {
         super.onCreate()
@@ -28,9 +31,23 @@ class SleepApp : Application() {
             isDebug = BuildConfig.DEBUG,
             versionName = BuildConfig.VERSION_NAME,
             allowMockModelInRelease = BuildConfig.ALLOW_MOCK_MODEL_RELEASE,
+            reviewerEmail = BuildConfig.REVIEWER_EMAIL,
+            reviewerPassword = BuildConfig.REVIEWER_PASSWORD,
+            features = LaunchFeatures(
+                aiAdvice = BuildConfig.FEATURE_AI_ADVICE,
+                adaptiveBrainwave = BuildConfig.FEATURE_ADAPTIVE_WAVE,
+                smartAlarm = BuildConfig.FEATURE_SMART_ALARM,
+                trialReminder = BuildConfig.FEATURE_TRIAL_REMINDER,
+            ),
         )
         // plant 가 appConfig 보다 먼저 호출되면 isDebug 를 알 수 없어 가드가 불가능하다.
         AppLogger.plant(isDebug = appConfig.isDebug)
+        // QA 시나리오 로그(SomniQA): debug 와 -Pqa.log=true 로 만든 내부 테스트 release 에서만 켠다.
+        // Log.i 는 proguard 의 -assumenosideeffects(v/d 만 제거) 대상이 아니라 release 에서도 남는다.
+        if (BuildConfig.QA_LOG) {
+            QaLog.sink = { line -> android.util.Log.i(QaLog.TAG, line) }
+            QaSystemObserver.install(this, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE.toLong())
+        }
         // 디버그 빌드에서 개발자가 테스트하며 던지는 크래시가 콘솔에 섞이지 않도록
         // 릴리즈에서만 수집을 켠다(기본값은 true라 명시적으로 꺼줘야 한다).
         FirebaseCrashlytics.getInstance().isCrashlyticsCollectionEnabled = !appConfig.isDebug

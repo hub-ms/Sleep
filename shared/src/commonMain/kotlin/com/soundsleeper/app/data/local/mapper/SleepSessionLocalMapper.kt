@@ -2,8 +2,8 @@ package com.soundsleeper.app.data.local.mapper
 
 import com.soundsleeper.app.data.local.SleepSessionEntity
 import com.soundsleeper.app.domain.model.SleepSession
-import kotlinx.datetime.LocalDateTime
 
+/** DB 행을 수면 세션으로 바꾼다. */
 fun SleepSessionEntity.toDomain() = SleepSession(
     sessionId = sessionId,
     date = date,
@@ -30,6 +30,7 @@ fun SleepSessionEntity.toDomain() = SleepSession(
     playedMusicName = playedMusicName,
 )
 
+/** 수면 세션을 DB 행으로 바꾼다. */
 fun SleepSession.toEntity() = SleepSessionEntity(
     sessionId = sessionId,
     date = date,

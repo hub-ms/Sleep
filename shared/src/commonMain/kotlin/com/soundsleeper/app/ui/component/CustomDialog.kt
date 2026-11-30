@@ -53,6 +53,7 @@ enum class DialogEmphasis { Filled, Text }
  */
 enum class DialogButtonLayout { Auto, Row, Stacked }
 
+/** 대화상자 버튼 하나(문구, 동작, 강조, 위험 동작 여부). */
 data class DialogAction(
     val text: String,
     val onClick: () -> Unit,
@@ -170,6 +171,7 @@ fun CustomDialog(
     }
 }
 
+/** 확인·취소 버튼을 배치 규칙(가로·세로)에 맞게 놓는다. */
 @Composable
 private fun DialogButtons(
     confirm: DialogAction?,
@@ -211,6 +213,7 @@ private fun DialogButtons(
     }
 }
 
+/** 버튼 하나를 강조 수준에 맞는 모양으로 그린다. */
 @Composable
 private fun DialogButton(action: DialogAction) {
     when (action.emphasis) {

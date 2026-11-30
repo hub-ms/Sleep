@@ -4,7 +4,9 @@ import com.soundsleeper.app.domain.model.Alarm
 import com.soundsleeper.app.util.ResourceMapper
 import kotlinx.datetime.LocalTime
 
+/** 기상 알람·취침 알림 설정과 알람 울림 화면의 MVI 계약. */
 object AlarmContract {
+    /** 알람 시각·소리·음량, 스마트 알람, 취침 알림 설정과 재생 상태. */
     data class State(
         val isAlarmEnabled: Boolean = true,
         val isAlarmPlaying: Boolean = false,
@@ -26,6 +28,8 @@ object AlarmContract {
         val isMute: Boolean = false,
 
         val isSmartAlarmEnabled: Boolean = false,
+        /** 출시 범위 스위치. false면 스마트 알람 토글·범위 UI를 숨긴다. */
+        val isSmartAlarmAvailable: Boolean = true,
         val smartAlarmRangeList: List<Int> = listOf(15, 30, 60),
         val selectedSmartAlarmRange: Int = smartAlarmRangeList.first(),
 
@@ -35,25 +39,43 @@ object AlarmContract {
         val reminderHour: Int = 23,
         val reminderMinute: Int = 0,
     )
+    /** 알람 설정 화면과 기상 화면의 사용자 동작. */
     sealed class Intent {
+        /** 기상 알람을 켜고 끈다. */
         object ToggleAlarm : Intent()
+        /** 알람 시(0~23)를 바꾼다. */
         data class ChangeAlarmHour(val hour: Int) : Intent()
+        /** 알람 분을 바꾼다. [globalIndex]는 무한 스크롤 피커의 위치로, 분이 한 바퀴 돌면 시를 넘기는 데 쓴다. */
         data class ChangeAlarmMinute(val minute: Int, val globalIndex: Int) : Intent()
+        /** 취침 알림 시를 바꾼다. */
         data class ChangeReminderHour(val hour: Int) : Intent()
+        /** 취침 알림 분을 바꾼다([globalIndex]는 알람 분과 같은 의미). */
         data class ChangeReminderMinute(val minute: Int, val globalIndex: Int) : Intent()
+        /** 알람 소리 미리듣기를 멈춘다. */
         object StopAlarmPreview : Intent()
+        /** 울리는 알람을 끄고 측정을 마친다(기상 화면). */
         object StopAlarm: Intent()
 
 
+        /** 알람 소리를 고르고 미리 들려준다. */
         data class SelectAlarmSound(val sound: Alarm.Sound) : Intent()
+        /** 알람 음량 슬라이더 값(0~1)을 바꾼다. */
         data class ChangeVolume(val volume: Float) : Intent()
 
+        /** 스마트 알람을 켜고 끈다. */
         object ToggleSmartAlarm : Intent()
+        /** 스마트 알람 범위(분)를 고른다. */
         data class SelectSmartAlarmRange(val range: Int): Intent()
+        /** 취침 알림을 켜고 끈다(예약도 함께 걸거나 취소한다). */
         data class ToggleSleepReminder(val enabled: Boolean) : Intent()
+        /** 취침 알림을 [hour]:[minute]에 맞추고 켠다(홈의 수면 빚 카드 "이 시각에 알림 받기"). */
+        data class SetBedtimeReminder(val hour: Int, val minute: Int) : Intent()
     }
+    /** 알람을 끈 뒤의 화면 이동. */
     sealed class Effect {
+        /** 측정 기록이 저장되지 않았으면 홈으로. */
         object NavigateToHome: Effect()
+        /** 저장된 세션 리포트로. */
         data class NavigateToReport(val sessionId: String?) : Effect()
     }
 }

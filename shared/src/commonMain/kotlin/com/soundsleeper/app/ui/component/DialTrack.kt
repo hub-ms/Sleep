@@ -28,6 +28,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 
+/** 가로로 돌리는 다이얼 모양의 값 선택기. */
 @Composable
 fun <T> DialTrack(
     fraction: Float,                        // 애니메이션 타겟이 될 현재 비율 (0f..1f)

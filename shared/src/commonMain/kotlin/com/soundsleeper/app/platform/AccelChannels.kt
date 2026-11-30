@@ -63,28 +63,15 @@ object AccelChannels {
     /** 에포크 평균 tilt = 자세와 무관한 움직임 양. */
     const val SC_TILT_MEAN = 11
 
-    // ── 심박 파생 자율신경계 특징 (스마트워치 / Health Connect) ──────────────
-    // 폰 자체에는 심박 센서가 없다. 워치가 연결돼 있으면 [HeartRateSource] 가 채우고,
-    // 없으면 **다섯 값 모두 0 + 플래그 0** 으로 보낸다. 학습에서 --hr-dropout 이
-    // 창 단위로 심박을 꺼 가며 똑같은 상태를 보여 주므로 train/serve 괴리가 없다.
-    //
-    // 실측(인과적 창, 피험자 단위 분할) — 이 다섯이 왜 다 있는지:
-    //
-    //                bidsleep 40명 162,546 에포크    sleep_accel 31명 24,899
-    //                Wake  Light  Deep   REM         Wake  Light  Deep   REM
-    //   hr_var5     0.718  0.554 0.730  0.657       0.640 0.559 0.772  0.681
-    //   hr_var15    0.765  0.509 0.792  0.630       0.641 0.538 0.829  0.685
-    //   hr_rmssd    0.732  0.508 0.784  0.637       0.625 0.530 0.832  0.683
-    //   hr_rel      0.641  0.593 0.504  0.551       0.518 0.651 0.571  0.660
-    //
-    // 다섯을 합치면 GBDT macro F1 이 0.2963 → 0.4533(bidsleep) / 0.2703 → 0.4112
-    // (sleep_accel). hr_rel 은 두 데이타셋 모두 **Light 최고 특징**이고, Light 는
-    // 가속도만으로는 AUC 0.625 로 가장 정보가 없던 클래스다.
+    // ── 심박 파생 특징 6열 (모델 입력 계약상 자리만 남김) ──────────────────
+    // 앱에는 심박 수집 경로가 없다(Health Connect 연동·BCG 추출 모두 제거). 이 열들은
+    // .tflite 입력 계약의 일부라 인덱스만 유지하고, 서빙에서는 **항상 0 + 플래그 0** 이다.
+    // 학습의 --hr-dropout 1.0 이 똑같은 상태를 보여 주므로 train/serve 괴리가 없다.
 
-    /** 직전 에포크 대비 BPM 절대 변화. 심박 소스가 없으면 0. */
+    /** 직전 에포크 대비 BPM 절대 변화. 항상 0. */
     const val SC_HR_DBPM = 12
 
-    /** 최근 5 에포크 BPM 중앙값의 표준편차(2.5분). 심박 소스가 없으면 0. */
+    /** 최근 5 에포크 BPM 중앙값의 표준편차(2.5분). 항상 0. */
     const val SC_HR_VAR5 = 13
 
     /**
@@ -95,13 +82,13 @@ object AccelChannels {
      */
     const val SC_HR_REL = 14
 
-    /** 최근 15 에포크(7.5분) bpm 표준편차 — var5 보다 느린 변동. 없으면 0. */
+    /** 최근 15 에포크(7.5분) bpm 표준편차 — var5 보다 느린 변동. 항상 0. */
     const val SC_HR_VAR15 = 15
 
-    /** 최근 11 에포크 bpm 차분의 RMS — RR 간격 RMSSD 의 에포크 해상도 대리. 없으면 0. */
+    /** 최근 11 에포크 bpm 차분의 RMS — RR 간격 RMSSD 의 에포크 해상도 대리. 항상 0. */
     const val SC_HR_RMSSD = 16
 
-    /** 위 다섯이 실제 측정이면 1.0, 없으면 0.0. */
+    /** 심박 가용 플래그. 수집 경로가 없어 항상 0.0. */
     const val SC_HR_AVAILABLE = 17
 
     // ── 호흡 주기성 (초음파/마이크에서 추출) ──────────────────────────────
@@ -137,26 +124,8 @@ object AccelChannels {
     /** 5분 창 — 논문 3의 3·5분 이중 창 근거. */
     const val LOOKBACK_5MIN = 10
 
-    // ── 심박 창 길이. `preprocess.py` 의 같은 이름 상수와 반드시 일치해야 한다 ──────
-    // 어긋나면 모델이 학습 때와 다른 창의 변동성을 받는데, 값이 그럴듯해서 조용히 틀린다.
-
-    /** hr_var5 창(에포크). 5 × 30초 = 2.5분. */
-    const val HR_VAR_LOOKBACK = 5
-
-    /** hr_var15 창(에포크). 15 × 30초 = 7.5분. */
-    const val HR_VAR15_LOOKBACK = 15
-
-    /** hr_rmssd 창(에포크). 11 × 30초 = 5.5분. */
-    const val HR_RMSSD_LOOKBACK = 11
-
     /**
-     * 심박 블록의 폭(값 5 + 플래그 1). `preprocess.py` 의 N_HR_COLUMNS 와 같다.
-     * scalar_input 의 **마지막** 이만큼이 심박이고 [SC_HR_AVAILABLE] 가 맨 끝이다.
-     */
-    const val NUM_HR_COLUMNS = 6
-
-    /**
-     * 호흡 피처 열 수 — 모델의 **세 번째 입력**(`breath_input (1, CONTEXT_LEN, 6)`)이다.
+     * 호흡 피처 열 수 — 가속도 호흡 6열([com.soundsleeper.app.util.AccelBreathExtractor]). 모델 피처([com.soundsleeper.app.util.SleepFeatureModel])의 일부다.
      *
      * 왜 스칼라 19열에 섞지 않았는가: 호흡은 가속도 분기와 PSG 분기가 **같은 투영
      * 레이어(td_breath)를 공유**해야 전이된다. 공개 PSG 의 흉·복부 호흡벨트(RIP)와

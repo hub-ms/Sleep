@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <network-security-config>
+    <!-- 기본은 평문 차단. 아래 domain-config 에 적힌 호스트만 예외다. -->
+    <base-config cleartextTrafficPermitted="false" />
     <!-- 평문 HTTP 는 개발용 호스트(루프백/에뮬레이터)에만 허용한다.
          운영 서버는 HTTPS 이므로 여기에 등록할 필요가 없고, 실수로 평문 호출이 생기면
          logcat 에 "CLEARTEXT communication to ... not permitted" 로 드러난다. -->
     <domain-config cleartextTrafficPermitted="true">
+        <!-- 에뮬레이터에서 PC 의 localhost -->
         <domain includeSubdomains="true">10.0.2.2</domain>
+        <!-- 실기기 + adb reverse tcp:8080 tcp:8080 (local.properties 의 server.base.url.debug=http://localhost:8080/) -->
+        <domain includeSubdomains="false">localhost</domain>
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <!-- 카카오 프로필 이미지 CDN 이 http 주소를 돌려줄 때가 있다 -->
         <domain includeSubdomains="true">kakaocdn.net</domain>
         <domain includeSubdomains="true">kakao.co.kr</domain>
     </domain-config>

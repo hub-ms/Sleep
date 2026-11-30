@@ -1,17 +1,17 @@
 package com.soundsleeper.app.util
 
+/**
+ * 앱 설정 저장소(multiplatform-settings) 키 모음. 같은 키를 여러 곳에서 문자열로 직접 쓰다
+ * 오타로 값이 갈라지는 일을 막기 위해 모든 키를 여기서만 정의한다.
+ */
 object PreferencesKeys {
+    /** 로그인 토큰과 로그인 수단. */
     object Auth {
         const val ACCESS_TOKEN = "auth_access_token"
         const val REFRESH_TOKEN = "auth_refresh_token"
         const val SOCIAL_PROVIDER = "auth_social_provider"
-
-        // 저장된 세션을 복구하기 전에 생체 인증을 요구할지. 토큰 자체는 예전부터
-        // SecureStorage(AES-GCM, Keystore)로 암호화돼 있고, 이 플래그는 "꺼내 쓰기 전에
-        // 사람을 한 번 확인한다"만 켠다.
-        // 묻지 않는다(설정 화면에서 직접 켤 수 있어야 하는 것은 별도 과제).
-        const val BIOMETRIC_PROMPT_SHOWN = "auth_biometric_prompt_shown"
     }
+    /** 수면 음악 재생 상태와 프리미엄 재생 설정. */
     object SleepMusic {
         const val LAST_PLAYED_MUSIC_NAME = "last_played_sleep_music_name"
         const val LAST_PLAYED_POSITION_SECONDS = "last_played_sleep_music_position"
@@ -21,30 +21,15 @@ object PreferencesKeys {
         // 매번 꺼진 상태로 돌아갔다. 기본값은 켬이다.
         const val AUTO_STOP_ENABLED = "sleep_music_auto_stop_enabled"
 
-        // 프리미엄 전용: 재생 종료 타이머 길이(분). 기본 30분.
-        const val SLEEP_TIMER_MINUTES = "sleep_music_timer_minutes"
         // 프리미엄 전용: 페이드아웃 길이(초). 기본 0(페이드 없음).
         const val FADE_OUT_SECONDS = "sleep_music_fade_out_seconds"
-        // 프리미엄 전용: AI 추천 음원 자동 적용 여부.
-        const val AUTO_RECOMMEND_ENABLED = "sleep_music_auto_recommend_enabled"
-        // 사용자가 직접 음원을 선택했는지 여부. 자동 적용이 덮어쓰지 않도록 한다.
-        const val MANUAL_MUSIC_SELECTED = "sleep_music_manual_selected"
+        // 맞춤 뇌파음(측정 중 단계별 바이노럴) 켜짐 여부. 기본 켬.
+        const val ADAPTIVE_BRAINWAVE_ENABLED = "sleep_music_adaptive_brainwave_enabled"
+        // 뇌파(WAVE) 트랙을 처음 재생할 때 "헤드폰이 있어야 효과가 있다" 안내를 한 번 보여줬는지.
+        // 바이노럴 비트는 좌우 채널에 다른 주파수를 내보내는 방식이라 스피커로는 효과가 없다.
+        const val WAVE_HEADPHONE_NOTICE_SHOWN = "sleep_music_wave_headphone_notice_shown"
     }
-    object Alarm {
-        const val ALARM_HOUR = "alarm_hour"
-        const val ALARM_MINUTE = "alarm_minute"
-        const val REMINDER_HOUR = "reminder_hour"
-        const val REMINDER_MINUTE = "reminder_minute"
-        const val ENABLED = "alarm_enabled"
-        const val ALARM_NAME = "alarm_music_name"
-        const val IS_TIMER = "alarm_is_timer"
-        const val TIMER_MINUTES = "alarm_timer_minutes"
-        const val SMART_ALARM_ENABLED = "alarm_smart_alarm_enabled"
-        const val SMART_ALARM_RANGE = "alarm_smart_alarm_range"
-        const val REMINDER_ENABLED = "reminder_enabled"
-        const val VOLUME = "alarm_volume"
-    }
-
+    /** 진행 중인 측정 세션(프로세스가 죽었다 살아날 때 복원용). */
     object Session {
         const val KEY_SESSION_ID = "session_id"
         const val KEY_START_TIME = "start_time"
@@ -67,25 +52,24 @@ object PreferencesKeys {
         const val FALLBACK_HANDLING_SESSION_ID = "wake_alarm_fallback_handling_session_id"
     }
 
+    /** 앱 전역 상태 표시(첫 실행, 가입 직후 페이월, 측정 가이드 노출 여부). */
     object App {
         const val FIRST_LAUNCH = "app_first_launch"
-        const val PERMISSION_ONBOARDING_DONE = "app_permission_onboarding_done"
         const val PENDING_SIGNUP_PAYWALL = "app_pending_signup_paywall"
+        /** 첫 수면 측정 때 수면 측정 가이드 안내 화면을 이미 보여줬는지. 한 번 보면 다시 끼어들지 않는다. */
+        const val MEASUREMENT_GUIDE_SEEN = "app_measurement_guide_seen"
     }
 
-    /** 온보딩 설문 답. 지금은 저장만 하고, 읽어서 쓰는 곳은 없다(추천·기본값 설정에 나중에 쓸 수 있다). */
+    /** 온보딩 설문 답. [ReportViewModel]이 읽어 데모 리포트의 수면 프로필 가중치(DemoProfileBias)로 쓴다. */
     object Onboarding {
+        /** 온보딩 설문 문항별 답의 저장 키. */
         fun surveyAnswerKey(question: String) = "onboarding_survey_$question"
     }
 
+    /** 취침 알림 설정. */
     object Settings {
         const val KEY_REMINDER_ENABLED = "is_sleep_reminder_enabled"
         const val KEY_REMINDER_HOUR = "reminder_hour"
         const val KEY_REMINDER_MINUTE = "reminder_minute"
-    }
-
-    /** 언어처럼 기기 전체에 적용되는 겉모습 설정. 테마는 항상 다크로 고정이라 저장하지 않는다. */
-    object Appearance {
-        const val LANGUAGE = "appearance_language"
     }
 }

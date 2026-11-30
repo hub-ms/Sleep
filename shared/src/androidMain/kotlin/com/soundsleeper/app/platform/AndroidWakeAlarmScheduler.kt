@@ -12,6 +12,8 @@ import cafe.adriel.voyager.core.annotation.InternalVoyagerApi
 import com.russhwolf.settings.ExperimentalSettingsApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlin.time.ExperimentalTime
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaLog
 
 /**
  * 기상 알람 백업 예약. 측정 서비스 프로세스가 죽어도 OS가 [WakeAlarmFallbackReceiver]를
@@ -52,12 +54,19 @@ class AndroidWakeAlarmScheduler(private val context: Context) : WakeAlarmSchedul
             Log.w("AndroidWakeAlarmScheduler", "SCHEDULE_EXACT_ALARM 권한 없음 — 부정확 알람으로 대체")
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pending)
         }
+        QaLog.log(
+            QaEvent.ALARM_SCHEDULE, "kind" to "wake_backup", "sessionId" to sessionId,
+            "wakeAt" to triggerAtMillis, "triggerAt" to triggerAt, "exact" to canExact,
+            "inMin" to (triggerAtMillis - System.currentTimeMillis()) / 60_000,
+        )
     }
 
     override fun cancel() {
         alarmManager.cancel(pendingIntent(sessionId = ""))
+        QaLog.log(QaEvent.ALARM_CANCEL, "kind" to "wake_backup")
     }
 
+    /** 백업 알람 리시버를 깨우는 PendingIntent. 세션 ID를 extra로 싣는다. */
     private fun pendingIntent(sessionId: String): PendingIntent {
         val intent = Intent(context, WakeAlarmFallbackReceiver::class.java).apply {
             action = WakeAlarmFallbackReceiver.ACTION_FALLBACK_WAKE

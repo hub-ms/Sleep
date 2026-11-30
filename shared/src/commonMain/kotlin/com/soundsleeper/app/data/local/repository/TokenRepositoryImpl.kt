@@ -13,6 +13,7 @@ import com.soundsleeper.app.util.PreferencesKeys.Auth.REFRESH_TOKEN
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+/** [TokenRepository] 구현. 토큰을 [SecureStorage]로 암호화해 설정 저장소에 두고, 만료는 [JwtLocalParser]로 판단한다. */
 class TokenRepositoryImpl(
     private val settings: ObservableSettings,
     private val secureStorage: SecureStorage,
@@ -60,12 +61,14 @@ class TokenRepositoryImpl(
 
     override suspend fun isSessionAlive(): Boolean = isAccessTokenValid() || isRefreshTokenAvailable()
 
+    /** 저장된 암호문을 꺼내 복호화한다. */
     private fun decryptValue(
         key: String
     ): String? {
         val encrypted = settings.getStringOrNull(key) ?: return null
         return secureStorage.decrypt(encrypted)
     }
+    /** 값을 암호화해 저장한다. */
     private fun saveEncrypted(
         key: String,
         value: String

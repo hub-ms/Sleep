@@ -10,6 +10,7 @@ import com.soundsleeper.app.domain.repository.SleepSettingRepository
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
+/** [SleepSettingRepository] 구현(로컬 DB). */
 @ExperimentalSettingsApi
 class SleepSettingRepositoryImpl(
     private val sleepSettingDao: SleepSettingDao,

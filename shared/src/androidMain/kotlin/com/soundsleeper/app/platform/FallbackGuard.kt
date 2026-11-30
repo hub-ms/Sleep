@@ -17,6 +17,7 @@ import com.soundsleeper.app.util.PreferencesKeys
 object FallbackGuard {
     private const val PREFS_NAME = "sleepytime_prefs"
 
+    /** 앱 설정과 같은 SharedPreferences 파일. */
     private fun prefs(context: Context) =
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
@@ -30,6 +31,7 @@ object FallbackGuard {
         prefs(context).edit().putBoolean(PreferencesKeys.WakeAlarm.PRIMARY_FIRED, false).commit()
     }
 
+    /** 이번 밤 정상 경로가 이미 알람을 울렸는지(그렇다면 백업 알람은 무시한다). */
     fun wasPrimaryAlarmFired(context: Context): Boolean =
         prefs(context).getBoolean(PreferencesKeys.WakeAlarm.PRIMARY_FIRED, false)
 
@@ -40,6 +42,7 @@ object FallbackGuard {
             .commit()
     }
 
+    /** [sessionId] 세션을 백업 알람이 지금 복구하는 중인지. */
     fun isFallbackHandling(context: Context, sessionId: String): Boolean =
         prefs(context).getString(PreferencesKeys.WakeAlarm.FALLBACK_HANDLING_SESSION_ID, null) == sessionId
 

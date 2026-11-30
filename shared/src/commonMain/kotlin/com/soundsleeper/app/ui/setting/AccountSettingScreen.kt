@@ -2,7 +2,64 @@
 
 package com.soundsleeper.app.ui.setting
 
-import androidx.compose.animation.AnimatedVisibility
+import kotlin.time.Clock
+import kotlinx.datetime.todayIn
+import kotlinx.datetime.plus
+import kotlinx.datetime.minus
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.DateTimeUnit
+import kotlinx.datetime.LocalDate
+import com.soundsleeper.app.util.DateTimeUtil
+import com.soundsleeper.app.resources.ic_caret_right
+import com.soundsleeper.app.resources.ic_caret_left
+import com.soundsleeper.app.ui.component.MonthCalendarGrid
+import com.soundsleeper.app.ui.theme.IconSize
+import com.soundsleeper.app.resources.auth_reset_data_failed_title
+import com.soundsleeper.app.resources.account_nickname_update_failed_title
+import com.soundsleeper.app.resources.common_retry
+import com.soundsleeper.app.resources.account_withdraw_loss_info_notice
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.ui.semantics.Role
+import androidx.compose.runtime.mutableStateListOf
+import com.soundsleeper.app.resources.account_withdraw_other_hint
+import com.soundsleeper.app.resources.account_withdraw_loss_info_item_report
+import com.soundsleeper.app.resources.account_withdraw_loss_info_item_music
+import com.soundsleeper.app.resources.account_withdraw_loss_info_item_alarm
+import com.soundsleeper.app.resources.account_withdraw_loss_info_item_account
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
+import com.soundsleeper.app.resources.account_nickname_edit
+import com.soundsleeper.app.resources.account_nickname_save
+import com.soundsleeper.app.resources.account_streak_format
+import com.soundsleeper.app.resources.account_streak_none
+import com.soundsleeper.app.resources.ic_check
+import com.soundsleeper.app.resources.ic_edit
+import com.soundsleeper.app.resources.ic_flame
+import com.soundsleeper.app.resources.account_nickname_length_error
+import com.soundsleeper.app.resources.account_nickname_rule_guide
+import com.soundsleeper.app.resources.account_default_nickname
+
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -42,6 +99,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.text.font.FontWeight
@@ -50,6 +108,8 @@ import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.domain.model.User
 import com.soundsleeper.app.enum_.AuthProvider
 import com.soundsleeper.app.resources.Res
+import com.soundsleeper.app.resources.report_calendar_next_month
+import com.soundsleeper.app.resources.report_calendar_prev_month
 import com.soundsleeper.app.resources.auth_restore_account
 import com.soundsleeper.app.resources.auth_unusable_account_title
 import com.soundsleeper.app.resources.auth_withdrawn_title
@@ -63,7 +123,6 @@ import com.soundsleeper.app.resources.account_connect_other_method
 import com.soundsleeper.app.resources.account_disconnect
 import com.soundsleeper.app.resources.account_disconnect_blocked_message
 import com.soundsleeper.app.resources.account_disconnect_blocked_title
-import com.soundsleeper.app.resources.account_email_connected_title
 import com.soundsleeper.app.resources.account_logout
 import com.soundsleeper.app.resources.account_reset_data
 import com.soundsleeper.app.resources.account_reset_data_action
@@ -77,33 +136,29 @@ import com.soundsleeper.app.resources.account_withdraw_content_action
 import com.soundsleeper.app.resources.account_withdraw_continue
 import com.soundsleeper.app.resources.account_withdraw_final
 import com.soundsleeper.app.resources.account_withdraw_immediate_warning
-import com.soundsleeper.app.resources.account_withdraw_loss_info
 import com.soundsleeper.app.resources.account_withdraw_other_action
 import com.soundsleeper.app.resources.account_withdraw_privacy_action
 import com.soundsleeper.app.resources.account_withdraw_reason_accuracy
+import com.soundsleeper.app.resources.account_withdraw_reason_battery
 import com.soundsleeper.app.resources.account_withdraw_reason_content
 import com.soundsleeper.app.resources.account_withdraw_reason_other
 import com.soundsleeper.app.resources.account_withdraw_reason_privacy
 import com.soundsleeper.app.resources.account_withdraw_reason_title
-import com.soundsleeper.app.resources.account_withdraw_reason_usability
 import com.soundsleeper.app.resources.account_withdraw_solution_accuracy
+import com.soundsleeper.app.resources.account_withdraw_solution_battery
 import com.soundsleeper.app.resources.account_withdraw_solution_content
 import com.soundsleeper.app.resources.account_withdraw_solution_other
 import com.soundsleeper.app.resources.account_withdraw_solution_privacy
-import com.soundsleeper.app.resources.account_withdraw_solution_usability
-import com.soundsleeper.app.resources.account_withdraw_usability_action
 import com.soundsleeper.app.resources.auth_provider_google
 import com.soundsleeper.app.resources.auth_provider_kakao
 import com.soundsleeper.app.resources.common_close
-import com.soundsleeper.app.resources.common_confirm_short
 import com.soundsleeper.app.resources.ic_google
 import com.soundsleeper.app.resources.ic_kakao
 import com.soundsleeper.app.resources.ic_paper
 import com.soundsleeper.app.ui.auth.AuthContract
 import com.soundsleeper.app.ui.component.ScreenTopBar
+import com.soundsleeper.app.ui.component.LargeSelectableCardHeight
 import com.soundsleeper.app.ui.component.SelectableCard
-import com.soundsleeper.app.ui.report.Calendar
-import com.soundsleeper.app.ui.report.ReportContract
 import com.soundsleeper.app.ui.theme.SleepTheme.background
 import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 import com.soundsleeper.app.ui.theme.SleepTheme.onPrimary
@@ -113,8 +168,6 @@ import com.soundsleeper.app.ui.theme.SleepTheme.warning
 import com.soundsleeper.app.ui.theme.bodyText
 import com.soundsleeper.app.ui.theme.caption
 import com.soundsleeper.app.ui.theme.sectionTitle
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.LocalDate
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
@@ -131,12 +184,11 @@ fun AccountSettingContent(
     onResetDataClick: () -> Unit = {},
     onResetDataConfirmed: () -> Unit = {},
     onResetDataCancelled: () -> Unit = {},
+    onResetDataErrorDismissed: () -> Unit = {},
     onWithdrawnAccountRestore: () -> Unit = {},
     onWithdrawnAccountDismiss: () -> Unit = {},
-    reportState: ReportContract.State = ReportContract.State(),
-    onReportDateSelected: (LocalDate) -> Unit = {},
-    onReportPrevClicked: (DateTimeUnit.DateBased) -> Unit = {},
-    onReportNextClicked: (DateTimeUnit.DateBased) -> Unit = {},
+    onNicknameSave: (String) -> Unit = {},
+    onNicknameErrorCleared: () -> Unit = {},
 ) {
     val isGuest = !authState.isAuthenticated || authState.userType is User.AuthInfo.Guest
 
@@ -162,26 +214,27 @@ fun AccountSettingContent(
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.systemBars)
-                .background(background)
-                .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            if (!isGuest) {
-                Calendar(
-                    reportState = reportState,
-                    selectedDate = reportState.date,
-                    onDateSelected = onReportDateSelected,
-                    onPrevClicked = onReportPrevClicked,
-                    onNextClicked = onReportNextClicked,
-                    isExpanded = true,
-                    onToggleExpanded = null,
-                )
-            }
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .windowInsetsPadding(WindowInsets.systemBars)
+                    .background(background)
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                if (!isGuest) {
+                    NicknameCard(
+                        nickname = authState.user?.nickname
+                            ?: stringResource(Res.string.account_default_nickname),
+                        streakDays = authState.sleepStreakDays,
+                        calendarScores = authState.sleepCalendarScores,
+                        isSaving = authState.isUpdatingNickname,
+                        serverError = authState.nicknameError,
+                        onSave = onNicknameSave,
+                        onErrorCleared = onNicknameErrorCleared,
+                    )
+                }
 
             SettingCard {
                 // 이메일은 위 카드로 옮겼다. isSocial 은 AuthProvider 에 이미 있는 헬퍼.
@@ -309,6 +362,23 @@ fun AccountSettingContent(
             )
         }
 
+        // 초기화 실패 안내. 예전엔 "실패했어요" 스낵바 한 줄이라 왜 실패했는지 알 수 없었다.
+        authState.resetDataError?.let { reason ->
+            CustomDialog(
+                onDismissRequest = onResetDataErrorDismissed,
+                title = stringResource(Res.string.auth_reset_data_failed_title),
+                message = reason,
+                confirm = DialogAction(
+                    text = stringResource(Res.string.common_retry),
+                    onClick = onResetDataConfirmed,
+                ),
+                dismiss = DialogAction(
+                    text = stringResource(Res.string.common_close),
+                    onClick = onResetDataErrorDismissed,
+                ),
+            )
+        }
+
         authState.withdrawnAccountMessage?.let { message ->
             val restorable = authState.isWithdrawnAccountRestorable
             CustomDialog(
@@ -361,7 +431,7 @@ fun AccountConnectItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 4.dp),
+            .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -374,7 +444,7 @@ fun AccountConnectItem(
             // (background 를 먼저 걸어야 padding 이 배경 안쪽에 생긴다.)
             Image(
                 modifier = Modifier
-                    .size(36.dp)
+                    .size(72.dp)
                     .background(authMethodBackgroundColor, RoundedCornerShape(12.dp))
                     .padding(8.dp),
                 painter = painterResource(getAuthProviderIconRes(provider)),
@@ -436,12 +506,12 @@ enum class WithdrawAlternative(
     val titleRes: StringResource,
     val actionLabelRes: StringResource,
 ) {
-    TIP(
-        titleRes = Res.string.account_withdraw_solution_usability,
-        actionLabelRes = Res.string.account_withdraw_usability_action
-    ),
     GUIDE(
         titleRes = Res.string.account_withdraw_solution_accuracy,
+        actionLabelRes = Res.string.account_withdraw_accuracy_action
+    ),
+    BATTERY(
+        titleRes = Res.string.account_withdraw_solution_battery,
         actionLabelRes = Res.string.account_withdraw_accuracy_action
     ),
     SUPPORT(
@@ -466,7 +536,8 @@ enum class WithdrawAlternative(
  * 선택 비교가 깨진다.
  *
  * "더 이상 앱이 필요하지 않아요"는 "사용하기 불편해요"와 똑같이 PAUSE 로 이어져 제안할
- * 내용이 겹쳐서 목록에서 뺐다.
+ * 내용이 겹쳐서 목록에서 뺐다. "원하는 수면 개선 효과를 보지 못했어요"도 뺐다 — 연결된 대안
+ * ("수면 루틴 가이드")이 실제로는 없어서 측정 가이드로 잘못 보내고 있었다.
  */
 data class WithdrawReasonOption(
     val key: String,
@@ -476,14 +547,14 @@ data class WithdrawReasonOption(
 
 private val withdrawReasons: List<WithdrawReasonOption> = listOf(
     WithdrawReasonOption(
-        "usability",
-        Res.string.account_withdraw_reason_usability,
-        WithdrawAlternative.TIP
-    ),
-    WithdrawReasonOption(
         "accuracy",
         Res.string.account_withdraw_reason_accuracy,
         WithdrawAlternative.GUIDE
+    ),
+    WithdrawReasonOption(
+        "battery",
+        Res.string.account_withdraw_reason_battery,
+        WithdrawAlternative.BATTERY
     ),
     WithdrawReasonOption(
         "content",
@@ -502,12 +573,28 @@ private val withdrawReasons: List<WithdrawReasonOption> = listOf(
     ),
 )
 
+/** "기타" 이유의 key. 이 이유만 자유 입력 칸을 보여준다. */
+const val WITHDRAW_REASON_OTHER_KEY = "other"
+
+/** "기타" 자유 입력의 최대 길이. 서버로는 쿼리 파라미터로 가므로 길게 받지 않는다. */
+const val WITHDRAW_OTHER_TEXT_MAX = 200
+
 /**
- * 회원탈퇴 1단계. 이유를 고르면 그 자리에서 맞춤 대안이 아코디언으로 펼쳐진다.
+ * 서버로 보낼 탈퇴 이유 문자열을 만든다. 보통은 이유 key 그대로다.
+ * "기타"에 입력한 내용이 있으면 `other: <입력>`으로 붙인다(앞뒤 공백 제거, 최대 [WITHDRAW_OTHER_TEXT_MAX]자).
+ */
+fun withdrawReasonPayload(reasonKey: String, otherText: String): String {
+    if (reasonKey != WITHDRAW_REASON_OTHER_KEY) return reasonKey
+    val text = otherText.trim().take(WITHDRAW_OTHER_TEXT_MAX)
+    return if (text.isEmpty()) reasonKey else "$reasonKey: $text"
+}
+
+/**
+ * 회원탈퇴 1단계. 이유 카드 4개 아래에 **고정된 영역 하나**를 두고, 고른 이유에 따라
+ * 그 안의 내용만 바뀐다(맞춤 대안 카드, 또는 "기타"의 자유 입력 칸).
  *
- * 예전에는 이유를 누르는 즉시 다음 단계로 넘어가서, 붙잡을 기회 없이 이탈이 그대로 진행됐다.
- * 그 다음엔 선택한 대안을 목록 맨 아래 따로 띄웠는데, 긴 목록에서는 방금 고른 항목과
- * 멀어져 둘이 관련 있다는 게 한눈에 안 보였다. 선택한 항목 바로 아래에서 펼쳐지게 한다.
+ * 예전에는 고른 카드 바로 아래에서 대안이 아코디언으로 펼쳐졌다. 그래서 이유를 바꿀 때마다
+ * 카드들이 위아래로 밀려, 다른 이유를 누르려던 손가락 아래의 카드가 바뀌었다.
  */
 @Composable
 fun WithdrawalReasonContent(
@@ -517,16 +604,20 @@ fun WithdrawalReasonContent(
     onBackClick: () -> Unit
 ) {
     var selectedReasonKey by remember { mutableStateOf<String?>(null) }
+    var otherText by remember { mutableStateOf("") }
     // 닉네임이 없다고 화면 전체(뒤로가기 버튼 포함)를 안 그리면 탈출구 없는 막다른 화면이
     // 된다. 호칭만 일반화해서 화면은 항상 그린다.
     val nickname = authState.user?.nickname ?: "회원"
+    val selectedOption = withdrawReasons.firstOrNull { it.key == selectedReasonKey }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(background)
-            .navigationBarsPadding()
+            // systemBars 가 상태바와 내비게이션바를 둘 다 덮는다. 예전엔 navigationBarsPadding 을
+            // 한 번 더 걸어 하단 여백이 두 번 들어갔다. 기타 입력 중 키보드가 버튼을 가리지 않게 imePadding.
             .windowInsetsPadding(WindowInsets.systemBars)
+            .imePadding()
     ) {
         ScreenTopBar(
             title = stringResource(Res.string.account_withdraw),
@@ -546,49 +637,84 @@ fun WithdrawalReasonContent(
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 withdrawReasons.forEach { option ->
-                    WithdrawReasonAccordionItem(
-                        option = option,
+                    SelectableCard(
+                        text = stringResource(option.labelRes),
                         isSelected = selectedReasonKey == option.key,
-                        onSelect = {
+                        onClick = {
                             selectedReasonKey =
                                 if (selectedReasonKey == option.key) null else option.key
                         },
-                        onAlternativeSelected = onAlternativeSelected,
+                        minHeight = LargeSelectableCardHeight,
                     )
+                }
+                // 고정 영역: 위치는 그대로이고 내용만 바뀐다.
+                AnimatedContent(
+                    modifier = Modifier.weight(1f),
+                    targetState = selectedOption,
+                    transitionSpec = { fadeIn() togetherWith fadeOut() },
+                    label = "withdrawSolution",
+                ) { option ->
+                    when {
+                        option == null -> Spacer(Modifier.fillMaxWidth())
+                        option.key == WITHDRAW_REASON_OTHER_KEY -> WithdrawOtherInput(
+                            text = otherText,
+                            onTextChange = { otherText = it.take(WITHDRAW_OTHER_TEXT_MAX) },
+                        )
+                        else -> WithdrawAlternativeCard(
+                            alternative = option.alternative,
+                            onClick = { onAlternativeSelected(option.alternative) },
+                        )
+                    }
                 }
             }
             WithdrawActionRow(
                 confirmLabel = stringResource(Res.string.account_withdraw_continue),
                 confirmEnabled = selectedReasonKey != null,
-                onConfirm = { selectedReasonKey?.let(onReasonSelected) }
+                onConfirm = {
+                    selectedReasonKey?.let { onReasonSelected(withdrawReasonPayload(it, otherText)) }
+                }
             )
         }
     }
 }
 
-/**
- * 이유 하나 + 선택했을 때 그 자리에서 펼쳐지는 대안 카드. [AnimatedVisibility] 로 펼침/접힘을
- * 애니메이션한다 — 다른 항목을 고르면 이전 항목은 그 자리에서 접힌다.
- */
+/** "기타" 이유의 자유 입력 칸. 입력은 선택 사항이다. */
 @Composable
-private fun WithdrawReasonAccordionItem(
-    option: WithdrawReasonOption,
-    isSelected: Boolean,
-    onSelect: () -> Unit,
-    onAlternativeSelected: (WithdrawAlternative) -> Unit,
+private fun WithdrawOtherInput(
+    text: String,
+    onTextChange: (String) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        SelectableCard(
-            text = stringResource(option.labelRes),
-            isSelected = isSelected,
-            onClick = onSelect
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        OutlinedTextField(
+            value = text,
+            onValueChange = onTextChange,
+            modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp),
+            placeholder = {
+                Text(
+                    text = stringResource(Res.string.account_withdraw_other_hint),
+                    style = MaterialTheme.typography.bodyText,
+                    color = onBackground.copy(alpha = 0.5f),
+                )
+            },
+            textStyle = MaterialTheme.typography.bodyText.copy(color = onBackground),
+            shape = RoundedCornerShape(16.dp),
+            colors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = primary,
+                unfocusedBorderColor = onBackground.copy(alpha = 0.25f),
+                cursorColor = primary,
+                focusedContainerColor = surface,
+                unfocusedContainerColor = surface,
+            ),
         )
-        AnimatedVisibility(visible = isSelected) {
-            WithdrawAlternativeCard(
-                alternative = option.alternative,
-                onClick = { onAlternativeSelected(option.alternative) }
-            )
-        }
+        Text(
+            text = "${text.length}/$WITHDRAW_OTHER_TEXT_MAX",
+            style = MaterialTheme.typography.caption,
+            color = onBackground.copy(alpha = 0.6f),
+            modifier = Modifier.align(Alignment.End),
+        )
     }
 }
 
@@ -609,7 +735,8 @@ private fun WithdrawAlternativeCard(
         color = Color.Transparent
     ) {
         Column(
-            modifier = Modifier.padding(8.dp),
+            modifier = Modifier
+                .padding(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
@@ -711,11 +838,17 @@ fun WithdrawalConfirmDetailContent(
         }
     }
 
+    // 삭제되는 항목을 하나씩 눌러 확인해야 탈퇴 버튼이 켜진다.
+    val checkedLossItems = remember { mutableStateListOf<StringResource>() }
+    val allLossItemsChecked = withdrawLossItems.all { it in checkedLossItems }
+
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .background(background)
+                // 상단 제목이 상태바 밑으로 들어가 가려지지 않게 한다.
+                .statusBarsPadding()
                 .navigationBarsPadding(),
         ) {
             ScreenTopBar(
@@ -742,13 +875,28 @@ fun WithdrawalConfirmDetailContent(
                     )
 
                     SettingCard {
-                        Text(
-                            modifier = Modifier.padding(8.dp),
-                            text = stringResource(Res.string.account_withdraw_loss_info),
-                            style = MaterialTheme.typography.bodyText,
-                            color = onBackground
-                        )
+                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                            withdrawLossItems.forEach { item ->
+                                val checked = item in checkedLossItems
+                                WithdrawLossItemRow(
+                                    text = stringResource(item),
+                                    checked = checked,
+                                    onToggle = {
+                                        if (checked) checkedLossItems.remove(item)
+                                        else checkedLossItems.add(item)
+                                    },
+                                )
+                            }
+                        }
                     }
+                    // 재가입해도 복구 안 됨 + 구독은 스토어에서 직접 해지해야 한다는 안내. 체크 항목은
+                    // 아니지만 놓치면 결제가 계속되는 중요한 정보라 리스트 아래에 남긴다.
+                    Text(
+                        modifier = Modifier.padding(top = 12.dp, start = 4.dp, end = 4.dp),
+                        text = stringResource(Res.string.account_withdraw_loss_info_notice),
+                        style = MaterialTheme.typography.caption,
+                        color = onBackground.copy(alpha = 0.7f),
+                    )
                 }
                 Column {
                     WarningBubble(
@@ -757,7 +905,7 @@ fun WithdrawalConfirmDetailContent(
                     )
                     WithdrawActionRow(
                         confirmLabel = stringResource(Res.string.account_withdraw_final),
-                        confirmEnabled = !authState.isLoading,
+                        confirmEnabled = allLossItemsChecked && !authState.isLoading,
                         onConfirm = onWithdrawClick,
                         isLoading = authState.isLoading,
                     )
@@ -788,6 +936,46 @@ fun WithdrawalConfirmDetailContent(
     }
 }
 
+/** 탈퇴하면 지워지는 항목. 확인 화면에서 하나씩 체크해야 탈퇴 버튼이 켜진다. */
+private val withdrawLossItems: List<StringResource> = listOf(
+    Res.string.account_withdraw_loss_info_item_report,
+    Res.string.account_withdraw_loss_info_item_music,
+    Res.string.account_withdraw_loss_info_item_alarm,
+    Res.string.account_withdraw_loss_info_item_account,
+)
+
+/** 삭제 항목 한 줄: 불릿 + 문구 + 오른쪽 체크 아이콘. 줄 전체를 누르면 체크가 토글된다. */
+@Composable
+private fun WithdrawLossItemRow(
+    text: String,
+    checked: Boolean,
+    onToggle: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(text = "\u2022", style = MaterialTheme.typography.bodyText, color = onBackground)
+        Text(
+            text = text,
+            style = MaterialTheme.typography.bodyText,
+            color = onBackground,
+            modifier = Modifier.weight(1f),
+        )
+        Icon(
+            painter = painterResource(Res.drawable.ic_check),
+            contentDescription = null,
+            tint = if (checked) primary else onBackground.copy(alpha = 0.25f),
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
 fun getAuthProviderIconRes(provider: AuthProvider) = when (provider) {
     AuthProvider.KAKAO -> Res.drawable.ic_kakao
     AuthProvider.GOOGLE -> Res.drawable.ic_google
@@ -798,5 +986,258 @@ fun getAuthProviderDisplayName(provider: AuthProvider): String {
     return when (provider) {
         AuthProvider.KAKAO -> stringResource(Res.string.auth_provider_kakao)
         AuthProvider.GOOGLE -> stringResource(Res.string.auth_provider_google)
+    }
+}
+
+@Composable
+private fun NicknameCard(
+    nickname: String,
+    streakDays: Int,
+    calendarScores: Map<LocalDate, Int>,
+    isSaving: Boolean,
+    serverError: String?,
+    onSave: (String) -> Unit,
+    onErrorCleared: () -> Unit,
+) {
+    var isEditing by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf(TextFieldValue(nickname)) }
+    var saveRequested by remember { mutableStateOf(false) }
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    val trimmed = draft.text.trim()
+    val isLengthValid = trimmed.length in NICKNAME_MIN_LENGTH..NICKNAME_MAX_LENGTH
+    val lengthError = if (isEditing && draft.text.isNotEmpty() && !isLengthValid) {
+        stringResource(Res.string.account_nickname_length_error, NICKNAME_MIN_LENGTH, NICKNAME_MAX_LENGTH)
+    } else {
+        null
+    }
+    // 입력 중 실시간 경고는 길이만 밑줄로 보여준다. 저장 실패 이유는 아래 팝업이 맡는다.
+    val errorText = lengthError
+    // 체크 버튼을 눌렀는데 저장할 수 없을 때 띄울 이유(로컬 길이 검증). 서버 실패는 serverError 로 온다.
+    var localSubmitError by remember { mutableStateOf<String?>(null) }
+    val lengthRuleMessage =
+        stringResource(Res.string.account_nickname_length_error, NICKNAME_MIN_LENGTH, NICKNAME_MAX_LENGTH)
+
+    LaunchedEffect(isSaving, serverError) {
+        if (saveRequested && !isSaving) {
+            saveRequested = false
+            if (serverError == null) isEditing = false
+        }
+    }
+    LaunchedEffect(isEditing) {
+        if (isEditing) focusRequester.requestFocus()
+    }
+
+    fun startEditing() {
+        onErrorCleared()
+        draft = TextFieldValue(nickname, selection = TextRange(nickname.length))
+        isEditing = true
+    }
+
+    fun submit() {
+        if (isSaving) return
+        if (trimmed == nickname) {
+            isEditing = false
+            keyboardController?.hide()
+            return
+        }
+        if (!isLengthValid) {
+            localSubmitError = lengthRuleMessage
+            return
+        }
+        saveRequested = true
+        keyboardController?.hide()
+        onSave(trimmed)
+    }
+
+    // 저장 실패 팝업: 서버 거절(중복·30일 제한·길이) 또는 연결·로그인 만료·서버 오류의 이유를 보여준다.
+    // 닫아도 편집 모드와 입력값은 그대로라 바로 고쳐서 다시 저장할 수 있다.
+    val submitError = localSubmitError ?: serverError?.takeIf { isEditing }
+    if (submitError != null) {
+        val dismissError = {
+            localSubmitError = null
+            onErrorCleared()
+        }
+        CustomDialog(
+            onDismissRequest = dismissError,
+            title = stringResource(Res.string.account_nickname_update_failed_title),
+            message = submitError,
+            confirm = DialogAction(
+                text = stringResource(Res.string.common_confirm_short),
+                onClick = dismissError,
+            ),
+        )
+    }
+
+    SettingCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(modifier = Modifier.weight(1f)) {
+                    if (isEditing) {
+                        BasicTextField(
+                            value = draft,
+                            onValueChange = {
+                                draft = it.copy(text = it.text.take(NICKNAME_MAX_LENGTH + 4))
+                                if (serverError != null) onErrorCleared()
+                            },
+                            enabled = !isSaving,
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.sectionTitle.copy(color = onBackground),
+                            cursorBrush = SolidColor(primary),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                            keyboardActions = KeyboardActions(onDone = { submit() }),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .focusRequester(focusRequester),
+                        )
+                        Box(
+                            modifier = Modifier
+                                .padding(top = 4.dp)
+                                .fillMaxWidth()
+                                .height(1.dp)
+                                .background(if (errorText != null) warning else primary)
+                        )
+                    } else {
+                        Text(
+                            text = nickname,
+                            style = MaterialTheme.typography.sectionTitle,
+                            color = onBackground,
+                        )
+                    }
+                }
+                IconButton(
+                    onClick = { if (isEditing) submit() else startEditing() },
+                    enabled = !isSaving,
+                ) {
+                    if (isSaving) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp,
+                            color = primary,
+                        )
+                    } else {
+                        Icon(
+                            painter = painterResource(if (isEditing) Res.drawable.ic_check else Res.drawable.ic_edit),
+                            contentDescription = stringResource(
+                                if (isEditing) Res.string.account_nickname_save else Res.string.account_nickname_edit
+                            ),
+                            tint = if (isEditing) primary else onBackground.copy(alpha = 0.7f),
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                }
+            }
+            if (isEditing) {
+                Text(
+                    text = errorText ?: stringResource(
+                        Res.string.account_nickname_rule_guide,
+                        NICKNAME_MIN_LENGTH,
+                        NICKNAME_MAX_LENGTH,
+                        NICKNAME_CHANGE_COOLDOWN_DAYS,
+                    ),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (errorText != null) warning else onBackground.copy(alpha = 0.6f),
+                )
+            }
+            StreakBadge(streakDays = streakDays)
+            // 연속 측정 배지 아래: 리포트 화면과 같은 달력 격자로 측정한 날과 점수를 보여 준다.
+            SleepRecordCalendar(scores = calendarScores)
+        }
+    }
+}
+
+/**
+ * 측정 기록 달력. 리포트 화면 달력과 같은 [MonthCalendarGrid] 를 쓰고, 달 이동은 최근 1년
+ * (연속 측정 계산에 읽어 둔 범위) 안에서만 된다. 날짜를 눌러도 이동하지 않는 표시 전용이다.
+ */
+@OptIn(kotlin.time.ExperimentalTime::class)
+@Composable
+private fun SleepRecordCalendar(scores: Map<LocalDate, Int>) {
+    val today = remember { Clock.System.todayIn(TimeZone.currentSystemDefault()) }
+    val thisMonth = remember(today) { LocalDate(today.year, today.month, 1) }
+    val oldestMonth = remember(thisMonth) { thisMonth.minus(CALENDAR_MONTHS_BACK, DateTimeUnit.MONTH) }
+    var displayMonth by remember { mutableStateOf(thisMonth) }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            IconButton(
+                onClick = { displayMonth = displayMonth.minus(1, DateTimeUnit.MONTH) },
+                enabled = displayMonth > oldestMonth,
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_caret_left),
+                    contentDescription = stringResource(Res.string.report_calendar_prev_month),
+                    tint = onBackground.copy(alpha = if (displayMonth > oldestMonth) 1f else 0.3f),
+                    modifier = Modifier.size(IconSize.Default),
+                )
+            }
+            Text(
+                text = DateTimeUtil.formatCalendarMonth(displayMonth),
+                style = MaterialTheme.typography.bodyText,
+                fontWeight = FontWeight.Bold,
+                color = onBackground,
+            )
+            IconButton(
+                onClick = { displayMonth = displayMonth.plus(1, DateTimeUnit.MONTH) },
+                enabled = displayMonth < thisMonth,
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_caret_right),
+                    contentDescription = stringResource(Res.string.report_calendar_next_month),
+                    tint = onBackground.copy(alpha = if (displayMonth < thisMonth) 1f else 0.3f),
+                    modifier = Modifier.size(IconSize.Default),
+                )
+            }
+        }
+        MonthCalendarGrid(
+            displayMonth = displayMonth,
+            selectedDate = today,
+            markedDates = scores.keys,
+            dailyScores = scores,
+            onDateSelected = {},
+        )
+    }
+}
+
+/** 계정 달력에서 거슬러 볼 수 있는 달 수(연속 측정 계산에 읽는 1년과 맞춘다). */
+private const val CALENDAR_MONTHS_BACK = 11
+
+private const val NICKNAME_MIN_LENGTH = 2
+private const val NICKNAME_MAX_LENGTH = 12
+private const val NICKNAME_CHANGE_COOLDOWN_DAYS = 30
+
+@Composable
+/** 연속 수면 기록 배지. 표시 전용이다(예전 "레벨" 상세 화면은 미완성이라 제거했다). */
+private fun StreakBadge(streakDays: Int) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(primary.copy(alpha = if (streakDays > 0) 0.16f else 0.08f))
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Icon(
+            painter = painterResource(Res.drawable.ic_flame),
+            contentDescription = null,
+            tint = if (streakDays > 0) primary else onBackground.copy(alpha = 0.5f),
+            modifier = Modifier.size(16.dp),
+        )
+        Text(
+            text = if (streakDays > 0) {
+                stringResource(Res.string.account_streak_format, streakDays)
+            } else {
+                stringResource(Res.string.account_streak_none)
+            },
+            style = MaterialTheme.typography.caption,
+            color = if (streakDays > 0) onBackground else onBackground.copy(alpha = 0.6f),
+        )
     }
 }

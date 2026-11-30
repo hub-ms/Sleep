@@ -69,6 +69,7 @@ import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 
 
 
+/** 온보딩 화면: 소개 문구와 소셜 로그인·게스트 시작 버튼. */
 @Composable
 fun OnboardingContent(
     onStartSurvey: () -> Unit,
@@ -116,6 +117,7 @@ fun OnboardingContent(
 
 private val BOTTOM_CONTROLS_RESERVE = 190.dp
 
+/** 로고와 소개 문구 영역. */
 @Composable
 private fun OnboardingPageContent() {
     Column(
@@ -216,15 +218,17 @@ fun AuthActions(
         if (isLoading) {
             LoadingIndicator(modifier = Modifier.padding(top = 4.dp), size = 24.dp)
         } else {
-            Text(
-                text = stringResource(Res.string.auth_guest_browse),
-                style = MaterialTheme.typography.labelLarge,
-                color = onBackground.copy(alpha = 0.7f),
-                textDecoration = TextDecoration.Underline,
-                modifier = Modifier
-                    .padding(top = 4.dp)
-                    .clickable { onGuestLogin() }
-            )
+            Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(Res.string.auth_guest_browse),
+                    style = MaterialTheme.typography.labelLarge,
+                    color = onBackground.copy(alpha = 0.7f),
+                    textDecoration = TextDecoration.Underline,
+                    modifier = Modifier
+                        .padding(top = 4.dp)
+                        .clickable { onGuestLogin() }
+                )
+            }
         }
 
         TermsNotice(
@@ -279,6 +283,7 @@ fun TermsNotice(
     )
 }
 
+/** 온보딩·설문에서 쓰는 큰 둥근 버튼. */
 @Composable
 fun OnboardingButton(
     text: String,

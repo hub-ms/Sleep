@@ -10,9 +10,11 @@ import io.ktor.http.ContentType
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 
+/** 수면 기록 백업·삭제 API 클라이언트. */
 class SleepSessionApi(
     private val client: HttpClient,
 ) {
+    /** `POST /sleep/session` — 완성된 리포트를 서버에 백업한다(같은 세션은 더 최신일 때만 덮어쓴다). */
     suspend fun saveSession(
         request: SleepSessionRequest
     ): Result<Unit> = runCatching {
@@ -29,14 +31,28 @@ class SleepSessionApi(
         }
     }
 
+    /**
+     * 서버에 백업된 세션 하나를 지운다(`DELETE /api/sleep-session/{id}`).
+     * 서버는 본인 세션만 지우며, 서버에 없는 세션이어도 204로 응답한다.
+     */
+    suspend fun deleteSession(sessionId: String): Result<Unit> = runCatching {
+        val response = client.delete("api/sleep-session/$sessionId")
+        if (!response.status.isSuccess()) {
+            throw IllegalStateException(
+                "세션 삭제 실패 (${response.status.value}) : ${
+                    response.bodyAsText()
+                }"
+            )
+        }
+    }
+
     /** "데이터 초기화" — 로그인은 유지한 채 서버에 저장된 이 계정의 수면 기록을 전부 지운다. */
     suspend fun deleteAllSessions(): Result<Unit> = runCatching {
         val response = client.delete("api/sleep-session/reset")
         if (!response.status.isSuccess()) {
-            throw IllegalStateException(
-                "데이터 초기화 실패 (${response.status.value}) : ${
-                    response.bodyAsText()
-                }"
+            throw ApiHttpException(
+                response.status.value,
+                "데이터 초기화 실패 (${response.status.value}) : ${response.bodyAsText()}",
             )
         }
     }

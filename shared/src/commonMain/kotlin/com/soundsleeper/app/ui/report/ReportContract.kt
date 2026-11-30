@@ -1,5 +1,9 @@
 package com.soundsleeper.app.ui.report
 
+import com.soundsleeper.app.util.SleepAdviceAnalyzer
+import com.soundsleeper.app.domain.insight.MusicEffectAnalyzer
+import com.soundsleeper.app.domain.insight.SleepDebtCalculator
+import com.soundsleeper.app.domain.insight.WakeCauseAnalyzer
 import com.soundsleeper.app.domain.model.EnvironmentFeature
 import com.soundsleeper.app.domain.model.SleepStage
 import kotlin.time.Clock
@@ -10,11 +14,13 @@ import kotlinx.datetime.TimeZone
 import kotlinx.datetime.todayIn
 import kotlin.math.roundToInt
 
+/** 리포트 화면의 MVI 계약. */
 object ReportContract {
     /** 취침시각 median-split 비교([ReportData.lateBedtimeDeepSleepRatioDeltaPp])에 필요한 최소 표본(쪽당). */
     private const val MIN_CORRELATION_SAMPLES = 3
 
 
+    /** 고른 날짜, 그날·이전 기간 리포트, 달력 표시, 미리보기 여부, AI 조언 상태. */
     data class State(
         val date: LocalDate = Clock.System.todayIn(TimeZone.currentSystemDefault()),
         val isCalendarExpanded: Boolean = false,
@@ -63,6 +69,35 @@ object ReportContract {
          */
         val longTermTrend: List<MonthlyTrendPoint> = emptyList(),
         val sleepAdvice: SleepAdviceUiState = SleepAdviceUiState.Idle,
+        /** 고른 날 밤의 "깨운 원인 타임라인"(+ 소음 방어 실드가 막아 낸 횟수). 실측 기록일 때만. */
+        val wakeTimeline: WakeCauseAnalyzer.Timeline? = null,
+        /** 최근 기록으로 묶은 음원별 효과. 홈 화면 음악 추천에서 효과가 확인된 곡을 앞에 두는 데 쓴다. */
+        val musicEffects: MusicEffectAnalyzer.Result? = null,
+        /** 오늘 기준 최근 7일 수면 빚. 측정 기록이 없으면 null. */
+        val sleepDebt: SleepDebtCalculator.Debt? = null,
+        /**
+         * 측정 기록이 없을 때(예시 리포트) 프리미엄 섹션에 채울 데모 결과. 실측일 때는 null.
+         *
+         * 실측용 필드(wakeTimeline, longTermTrend 등)에 넣지 않고 따로 두는 이유: 그 필드들을
+         * 채우는 로더(loadInsights, loadLongTermTrend)가 예시 로딩과 동시에 돌기 때문에,
+         * 늦게 끝난 쪽이 데모 값을 빈 값으로 덮어쓴다.
+         */
+        val previewDemo: PreviewDemo? = null,
+    )
+
+    /** 예시 리포트의 프리미엄 섹션용 데모 데이터. 전부 기기 안에서 데모 수면 데이터로 계산한다(LLM 호출 없음). */
+    data class PreviewDemo(
+        val wakeTimeline: WakeCauseAnalyzer.Timeline,
+        /**
+         * 규칙 엔진([com.soundsleeper.app.util.SleepAdviceAnalyzer])이 데모 밤에서 뽑은 판정.
+         * 문구로 바꾸는 일(리소스 조회, suspend)은 화면이 한다 — ViewModel 에서 하면 그 사이
+         * 사용자가 고른 다른 날짜를 늦게 끝난 예시 로딩이 덮어쓴다.
+         */
+        val adviceFindings: List<SleepAdviceAnalyzer.Finding>,
+        val prevWeekData: ReportData,
+        val monthData: ReportData,
+        val prevMonthData: ReportData,
+        val longTermTrend: List<MonthlyTrendPoint>,
     )
 
     /**
@@ -73,12 +108,18 @@ object ReportContract {
      * 사라지거나 무한 로딩에 머무는 상태는 만들지 않는다.
      */
     sealed interface SleepAdviceUiState {
+        /** 아직 조언을 요청하지 않았다. */
         object Idle : SleepAdviceUiState
+        /** 조언을 받는 중. */
         object Loading : SleepAdviceUiState
+        /** 서버(LLM) 조언을 받았다. */
         data class Loaded(val text: String) : SleepAdviceUiState
-        data class Fallback(val text: String) : SleepAdviceUiState
+        /** 서버를 못 써서 기기 규칙 문구를 보여준다. */
+        /** [canRetry]가 false면(AI 조언 꺼짐) "기본 안내 · 다시 시도" 줄을 그리지 않는다. */
+        data class Fallback(val text: String, val canRetry: Boolean = true) : SleepAdviceUiState
     }
 
+    /** 리포트 화면이 그리는 하룻밤(또는 기간 평균) 데이터. */
     data class ReportData(
         val sessionId: String,
         val environmentHistory: List<EnvironmentFeature.Snapshot>,
@@ -166,6 +207,7 @@ object ReportContract {
             val earlyDates = dates.filter { bedMinutesIntoNight(it) <= median }
             if (lateDates.size < MIN_CORRELATION_SAMPLES || earlyDates.size < MIN_CORRELATION_SAMPLES) return null
 
+            /** 주어진 날짜들의 평균 깊은 잠 비율(%). */
             fun avgDeepRatioPercent(ds: List<LocalDate>) = ds.map { date ->
                 (dailyDeepMinutes[date] ?: 0.0) / (dailySleepMinutes[date] ?: 1.0) * 100
             }.average()
@@ -182,13 +224,21 @@ object ReportContract {
         val sessionCount: Int,
     )
 
+    /** 리포트 화면의 사용자 동작. */
     sealed class Intent {
+        /** 달력에서 날짜를 골랐다. */
         data class SelectDate(val date: LocalDate) : Intent()
+        /** 이전 날·주·달로 이동한다([unit] 단위). */
         data class PrevClicked(/*val date: LocalDate, */val unit: DateTimeUnit.DateBased) : Intent()
+        /** 다음 날·주·달로 이동한다([unit] 단위). */
         data class NextClicked(/*val date: LocalDate, */val unit: DateTimeUnit.DateBased) : Intent()
+        /** 삭제 버튼을 눌렀다(확인 대화상자를 띄운다). */
         data class DeleteReport(val sessionId: String) : Intent()
+        /** 삭제를 확인했다(로컬·서버에서 지운다). */
         data class ConfirmDelete(val sessionId: String) : Intent()
+        /** 삭제 확인 대화상자를 닫았다. */
         object DismissDeleteDialog : Intent()
+        /** 달력을 월간으로 펼치거나 주간으로 접는다. */
         data class ToggleCalendar(val isExpanded: Boolean) : Intent()
     }
 }

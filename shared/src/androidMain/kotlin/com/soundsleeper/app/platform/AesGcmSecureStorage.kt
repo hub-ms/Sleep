@@ -9,6 +9,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
+/** Android Keystore에 보관한 AES 키로 AES-GCM 암호화하는 [SecureStorage]. 결과는 "IV+암호문"의 Base64다. */
 class AesGcmSecureStorage : SecureStorage {
 
     companion object {
@@ -39,6 +40,7 @@ class AesGcmSecureStorage : SecureStorage {
         String(cipher.doFinal(data), Charsets.UTF_8)
     }.getOrNull()
 
+    /** Keystore의 앱 전용 AES 키를 꺼내고, 없으면 새로 만든다. */
     private fun getOrCreateSecretKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEYSTORE).apply { load(null) }
 

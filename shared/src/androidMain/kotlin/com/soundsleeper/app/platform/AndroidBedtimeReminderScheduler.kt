@@ -6,7 +6,10 @@ import android.content.Context
 import android.content.Intent
 import androidx.media3.common.util.UnstableApi
 import java.util.Calendar
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaLog
 
+/** AlarmManager로 매일 취침 알림([BedtimeReminderReceiver])을 예약한다. */
 @UnstableApi
 class AndroidBedtimeReminderScheduler(private val context: Context) : BedtimeReminderScheduler {
 
@@ -20,13 +23,19 @@ class AndroidBedtimeReminderScheduler(private val context: Context) : BedtimeRem
             AlarmManager.INTERVAL_DAY,
             pendingIntent()
         )
+        QaLog.log(
+            QaEvent.NOTI_SCHEDULE, "kind" to "bedtime", "action" to "schedule", "hour" to hour, "minute" to minute,
+            "nextAt" to triggerAtMillis, "repeat" to "daily_inexact",
+        )
     }
 
     override fun cancel() {
         alarmManager.cancel(pendingIntent())
+        QaLog.log(QaEvent.NOTI_SCHEDULE, "kind" to "bedtime", "action" to "cancel")
     }
 
 
+    /** 취침 알림 리시버를 깨우는 PendingIntent(예약·취소에 같은 것을 써야 취소된다). */
     private fun pendingIntent(): PendingIntent {
         val intent = Intent(context, BedtimeReminderReceiver::class.java)
         return PendingIntent.getBroadcast(
@@ -37,6 +46,7 @@ class AndroidBedtimeReminderScheduler(private val context: Context) : BedtimeRem
         )
     }
 
+    /** 다음 [hour]:[minute] 시각(이미 지났으면 내일)의 epoch ms. */
     private fun nextTriggerMillis(hour: Int, minute: Int): Long {
         val calendar = Calendar.getInstance().apply {
             set(Calendar.HOUR_OF_DAY, hour)

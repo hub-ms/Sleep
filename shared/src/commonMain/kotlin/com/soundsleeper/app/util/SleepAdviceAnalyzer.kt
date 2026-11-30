@@ -29,7 +29,12 @@ import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.isoDayNumber
 import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.getString
+/**
+ * 하룻밤 리포트를 규칙(전역 임계값·개인 기준선)으로 판정해 조언할 거리(Finding)를 뽑는 엔진.
+ * 판정은 기기에서 끝나고, 서버 LLM은 그 결과를 문장으로 다듬기만 한다.
+ */
 object SleepAdviceAnalyzer {
+    /** 판정 종류. */
     enum class FindingCode {
         LOW_SLEEP_EFFICIENCY,
         LONG_SLEEP_LATENCY,
@@ -55,8 +60,10 @@ object SleepAdviceAnalyzer {
         INSUFFICIENT_DATA,
     }
 
+    /** 판정의 심각도. 화면 정렬과 LLM 프롬프트 강조에 쓴다. */
     enum class Severity { INFO, WARNING, CRITICAL }
 
+    /** 판정 하나(측정값, 기준값, 오프라인용 문구 포함). */
     data class Finding(
         val code: FindingCode,
         val severity: Severity,
@@ -206,6 +213,7 @@ object SleepAdviceAnalyzer {
         else -> null
     }
 
+    /** 리포트를 판정한다. 최근 평균·한 달 집계·전날 판정을 주면 개인 기준선·요일 패턴·전날 대비 판정도 함께 한다. */
     fun analyze(
         data: ReportContract.ReportData,
         recentAverage: ReportContract.ReportData? = null,
@@ -266,7 +274,7 @@ object SleepAdviceAnalyzer {
                 measured = data.avgNoise.toDouble(),
                 threshold = MAX_NIGHT_NOISE_DB,
                 fallbackText = "밤사이 평균 소음이 ${data.avgNoise.toInt()}dB로 권장치(45dB)보다 높았어요. " +
-                    "창문을 닫거나 백색소음으로 소리를 덮으면 깨는 횟수를 줄일 수 있습니다."
+                    "창문을 닫거나, 음악 탭에서 백색소음·수면음악을 틀어두면 깨는 횟수를 줄일 수 있어요."
             )
         }
 
@@ -280,8 +288,8 @@ object SleepAdviceAnalyzer {
                 measured = loudestNoiseAwakening.noiseDb.toDouble(),
                 threshold = NoiseAwakeningCorrelator.SPIKE_THRESHOLD_DB.toDouble(),
                 fallbackText = "자는 중 ${loudestNoiseAwakening.noiseDb.toInt()}dB의 소음이 있었고, 그 직후 깬 것으로 " +
-                    "보여요. 소음이 각성의 원인이었을 수 있어요 — 백색소음으로 덮거나 소리의 원인을 " +
-                    "찾아보는 것도 도움이 됩니다.",
+                    "보여요. 소음이 각성의 원인이었을 수 있어요 — 음악 탭에서 백색소음을 틀어두면 " +
+                    "다음엔 덜 깰 수 있어요.",
             )
         }
 
@@ -292,7 +300,8 @@ object SleepAdviceAnalyzer {
                 measured = data.sleepMinutes,
                 threshold = MIN_TOTAL_SLEEP_MINUTES,
                 fallbackText = "총 수면 시간은 대략 ${(data.sleepMinutes / 60).toInt()}시간 " +
-                    "${(data.sleepMinutes % 60).toInt()}분 정도로 보여요. 성인 권장 수면은 7시간 이상입니다."
+                    "${(data.sleepMinutes % 60).toInt()}분 정도로 보여요. 성인 권장 수면은 7시간 이상입니다. " +
+                    "알람 탭에서 기상 시각을 조금 늦춰보는 것도 방법이에요."
             )
         }
 
@@ -304,7 +313,8 @@ object SleepAdviceAnalyzer {
                 measured = deepRatio * 100,
                 threshold = MIN_DEEP_SLEEP_RATIO * 100,
                 fallbackText = "깊은 잠 비율은 대략 ${(deepRatio * 100).toInt()}% 정도로 낮은 편으로 보여요. " +
-                    "규칙적인 취침 시각과 낮 시간의 가벼운 운동이 깊은 잠을 늘리는 데 도움이 됩니다."
+                    "알람 탭에서 기상 시각을 규칙적으로 맞춰두고, 낮 시간엔 가벼운 운동을 하면 " +
+                    "깊은 잠을 늘리는 데 도움이 됩니다."
             )
         }
 

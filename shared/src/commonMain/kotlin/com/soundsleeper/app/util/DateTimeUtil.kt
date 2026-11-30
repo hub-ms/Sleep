@@ -20,7 +20,9 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.ExperimentalTime
 
+/** 날짜·시간 표시 문자열과 타이머 흐름 도우미. */
 object DateTimeUtil {
+    /** [period]마다 신호를 내는 무한 흐름(경과 시간 표시 갱신용). 구독을 끊으면 멈춘다. */
     @ExperimentalTime
     fun tickerFlow(period: Duration): Flow<Unit> = flow {
         while (true) {
@@ -28,6 +30,7 @@ object DateTimeUtil {
             delay(period.inWholeMilliseconds.milliseconds)
         }
     }
+    /** 경과 시간을 한 시간 이상이면 "N시간 M분", 아니면 "M분 S초"로 만든다. */
     fun formatElapsedTimeFromMillis(milliSeconds: Long): String {
         val seconds = (milliSeconds / 1000) % 60
         val minutes = (milliSeconds / (1000 * 60)) % 60
@@ -38,6 +41,7 @@ object DateTimeUtil {
             "${minutes}분 ${seconds}초"
         }
     }
+    /** 리포트 머리글용 날짜("2026.11.21(토)"). */
     fun formatDate(date: LocalDate): String {
         val year = date.year
         val month = date.month
@@ -56,12 +60,14 @@ object DateTimeUtil {
 
         return "${year}.${month.number.pad()}.${day.pad()}(${weekDay})"
     }
+    /** 달력 월 머리글("2026.11"). */
     fun formatCalendarMonth(date: LocalDate): String {
         val year = date.year
         val month = date.month
 
         return "${year}.${month.number.pad()}"
     }
+    /** 달력 주 머리글(그 주 월요일~일요일, "2026.11.16~2026.11.22"). */
     fun formatCalendarWeek(date: LocalDate): String {
         val monday = date.minus(date.dayOfWeek.isoDayNumber - 1, DateTimeUnit.DAY)
         val sunday = monday.plus(6, DateTimeUnit.DAY)
@@ -74,6 +80,7 @@ object DateTimeUtil {
     fun formatDateLabel(date: LocalDate): String {
         return "${date.day}"
     }
+    /** "오전 7:30" 형식. */
     fun LocalDateTime.toAmPmTimeString(): String {
         val amPm = if (this.hour < 12) "오전" else "오후"
         val displayHour = when {
@@ -83,7 +90,9 @@ object DateTimeUtil {
         }
         return "$amPm ${displayHour.pad()}:${this.minute.pad()}"
     }
+    /** "07:30" 형식. */
     fun LocalDateTime.to24TimeString(): String = "${this.hour.pad()}:${this.minute.pad()}"
+    /** 하루 중 분(음수·24시간 초과 허용)을 오늘 날짜의 그 시각으로 바꾼다. */
     fun Int.toLocalDateTime(): LocalDateTime {
         val h = ((this / 60) + 24) % 24
         val m = (this % 60 + 60) % 60
@@ -125,5 +134,6 @@ object DateTimeUtil {
         return if (hours > 0) "$hours:${minutes.pad()}:${secs.pad()}"
         else "${minutes.pad()}:${secs.pad()}"
     }
+    /** 두 자리로 0을 채운다. */
     private fun Int.pad() = toString().padStart(2, '0')
 }

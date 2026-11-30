@@ -4,10 +4,12 @@ import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.title_alarm_bird
 import kotlinx.serialization.Serializable
 
+/** 알람과 취침 알림 설정 묶음. */
 data class SleepSetting(
     val alarm: Alarm,
     val reminder: Reminder
 )
+/** 기상 알람 설정(시각, 사용 여부, 스마트 알람, 소리). */
 data class Alarm(
     val hour: Int,
     val minute: Int,
@@ -18,6 +20,7 @@ data class Alarm(
 
     val sound: Sound,
 ) {
+    /** 알람 소리(애셋 id, 제목 리소스 키, 파일 경로, 음량). */
     @Serializable
     data class Sound(
         val id: String = "",
@@ -40,6 +43,7 @@ data class Alarm(
         }
     }
 }
+/** 취침 알림 설정(시각, 사용 여부). */
 data class Reminder(
     val hour: Int,
     val minute: Int,

@@ -1,6 +1,12 @@
 
 package com.soundsleeper.app.ui.report
 
+import com.soundsleeper.app.domain.model.SleepAdviceContext
+import kotlinx.datetime.daysUntil
+import com.soundsleeper.app.domain.insight.MusicEffectAnalyzer
+import com.soundsleeper.app.domain.insight.NoiseShieldStore
+import com.soundsleeper.app.domain.insight.SleepDebtCalculator
+import com.soundsleeper.app.domain.insight.WakeCauseAnalyzer
 import com.soundsleeper.app.ui.common.AppScopedScreenModel
 import com.soundsleeper.app.domain.model.SleepSession
 import com.soundsleeper.app.domain.model.User
@@ -12,7 +18,9 @@ import com.soundsleeper.app.domain.repository.SleepSessionRepository
 import com.soundsleeper.app.domain.premium.PremiumGate
 import com.soundsleeper.app.ui.auth.AuthContract
 import com.soundsleeper.app.util.IdGenerator.generateSessionId
+import com.soundsleeper.app.util.PreferencesKeys
 import com.soundsleeper.app.util.SleepSessionUtil.toReportData
+import com.russhwolf.settings.ObservableSettings
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -36,6 +44,8 @@ import kotlinx.datetime.toInstant
 import kotlinx.datetime.todayIn
 import kotlin.collections.emptyList
 import kotlin.time.Duration.Companion.milliseconds
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaLog
 
 /**
  * 리포트 화면(수면 사이클의 마지막 화면)의 ViewModel. 측정이 끝나면 [loadSession]으로
@@ -49,7 +59,22 @@ class ReportViewModel(
     private val sleepAdviceRepository: SleepAdviceRepository,
     private val billingRepository: BillingRepository,
     private val premiumGate: PremiumGate,
+    private val settings: ObservableSettings,
 )  : AppScopedScreenModel() {
+    /**
+     * 온보딩 설문 답변(저장만 되고 읽히지 않던 값, [PreferencesKeys.Onboarding])을 데모 리포트
+     * 수면 프로필 가중치로 변환한다. 설문을 건너뛴 사용자는 답이 없어 neutral(기본값)이 된다.
+     */
+    private val demoProfileBias: DemoProfileBias by lazy {
+        val answers = listOf("sleep_concern", "sleep_goal", "desired_change").associateWith { key ->
+            settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey(key))
+                ?.split(",")
+                ?.filter { it.isNotBlank() }
+                ?.toSet()
+                .orEmpty()
+        }
+        DemoReportFactory.resolveProfileBias(answers)
+    }
     private val initialDate = Clock.System.todayIn(TimeZone.currentSystemDefault())
     private val _state = MutableStateFlow(
         ReportContract.State(
@@ -68,18 +93,25 @@ class ReportViewModel(
 
     /** Intent 처리 루프를 걸고, 현재 사용자 정보를 읽은 뒤 최신 세션으로 초기 데이터를 불러온다. */
     init {
+        // 🐛 버그 수정: 인텐트 수집 루프가 바깥 코루틴의 자식으로 떠 있어서, 바깥쪽의
+        // authRepository.getUser()/refreshToLatestSession()이 예외를 던지면(런타임 핸들러가
+        // 없는 SupervisorJob이라) 이미 떠 있던 인텐트 수집 자식까지 함께 취소됐다. 인텐트
+        // 수집은 독립된 최상위 코루틴으로 분리해 항상 동작하게 하고, 초기 로드 실패는
+        // 로그만 남기고 넘어간다.
         modelScope.launch {
-            launch {
-                _intentChannel.receiveAsFlow().collect { processIntent(it) }
-            }
-
-            val user = authRepository.getUser()
-            user?.let { actualUser ->
-                _authState.update { it.copy(user = actualUser) }
-            }
+            _intentChannel.receiveAsFlow().collect { processIntent(it) }
+        }
+        modelScope.launch {
+            runCatching {
+                val user = authRepository.getUser()
+                user?.let { actualUser ->
+                    _authState.update { it.copy(user = actualUser) }
+                }
+            }.onFailure { Napier.e("리포트 화면 사용자 정보 로드 실패", it) }
 
             // 최초 진입 시 가장 최신 세션의 날짜로 이동해서 데이터를 불러옵니다.
-            refreshToLatestSession()
+            runCatching { refreshToLatestSession() }
+                .onFailure { Napier.e("리포트 화면 최신 세션 로드 실패", it) }
         }
     }
 
@@ -148,6 +180,10 @@ class ReportViewModel(
                 attempt++
             }
 
+            QaLog.log(
+                QaEvent.REPORT_LOAD, "step" to "open_session", "sessionId" to sessionId,
+                "found" to (session != null), "retries" to attempt,
+            )
             if (session == null) {
                 Napier.w("세션($sessionId)을 찾지 못해 최신 세션으로 대체합니다.")
                 _state.update { it.copy(isAwaitingSession = false, sessionUnavailable = true) }
@@ -211,14 +247,19 @@ class ReportViewModel(
         }
     }
 
+    /** 이전·다음 버튼으로 날짜를 [unit]만큼 옮기고 그 날짜의 리포트를 불러온다. */
     private fun handleNavigation(isNext: Boolean, unit: DateTimeUnit.DateBased) {
         // 월 단위 이동은 화면에 보이는 달력 격자와 1:1로 맞춰 날짜 연산으로 처리한다.
         // 공용 상태(isCalendarExpanded) 대신 전달받은 unit 을 보는 이유는, 홈 화면 달력이
         // 공용 플래그를 켜지 않은 채 항상 월간으로 표시되기 때문이다. 플래그를 기준으로 삼으면
         // 홈에서 "1달 전"을 눌렀는데 실제로는 기록이 있는 가장 가까운 날로 점프해 버린다.
         if (_state.value.isPreview || unit is DateTimeUnit.MonthBased) {
-            val newDate = if (isNext) _state.value.date.plus(1, unit)
-            else _state.value.date.minus(1, unit)
+            val current = _state.value.date
+            val moved = if (isNext) current.plus(1, unit) else current.minus(1, unit)
+            // 미래(내일 이후)로는 가지 않는다. 다음 달로 넘어가도 오늘을 넘지 않게 자른다.
+            val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+            val newDate = if (moved > today) today else moved
+            if (newDate == current) return
             loadData(newDate)
         } else {
             modelScope.launch {
@@ -248,6 +289,7 @@ class ReportViewModel(
      * 데모 데이터를 보여준다.
      */
     private fun loadData(date: LocalDate) {
+        loadInsights(date)
         loadRecentAverage(date)
         loadMonthlyPatternContext(date)
         loadLongTermTrend(date)
@@ -257,6 +299,7 @@ class ReportViewModel(
             val (monthSessionsMap, sessionDates) = getMonthSessionsAndDates(date)
 
             if (monthSessionsMap.isEmpty()) {
+                QaLog.log(QaEvent.REPORT_LOAD, "step" to "load", "date" to date, "monthSessions" to 0, "state" to "preview_demo")
                 loadPreviewReport(date)
                 return@launch
             }
@@ -291,6 +334,16 @@ class ReportViewModel(
             val session = monthSessionsMap[date]
             val dayData = session?.toReportData()
             val monthScores = monthSessionsMap.mapValues { (_, s) -> s.sleepEfficiency }
+            QaLog.log(
+                QaEvent.REPORT_LOAD, "step" to "load", "date" to date,
+                "state" to if (session == null) "no_session_for_day" else "day_report",
+                "sessionId" to session?.sessionId,
+                "sleepMin" to session?.let { (it.duration.lightMinutes + it.duration.deepMinutes + it.duration.remMinutes).toInt() },
+                "efficiency" to session?.sleepEfficiency,
+                "weekStart" to monday, "weekSessions" to curSessions.size, "prevWeekSessions" to prevSessions.size,
+                "month" to "${date.year}-${date.month.ordinal + 1}", "monthSessions" to curMonthSessions.size,
+                "prevMonthSessions" to prevMonthSessions.size, "markedDates" to sessionDates.size,
+            )
 
             if (session == null) {
                 _state.update {
@@ -303,6 +356,7 @@ class ReportViewModel(
                         monthlyChartData = finalCurrentMonthData,
                         prevMonthlyChartData = finalPrevMonthData,
                         isPreview = false,
+                        previewDemo = null,
                         sessionDates = sessionDates
                     )
                 }
@@ -337,6 +391,7 @@ class ReportViewModel(
                         monthlyChartData = finalCurrentMonthData,
                         prevMonthlyChartData = finalPrevMonthData,
                         isPreview = false,
+                        previewDemo = null,
                         sessionDates = sessionDates
                     )
                 }
@@ -355,10 +410,16 @@ class ReportViewModel(
 
         val rangePreviewReport = DemoReportFactory.createRangePreviewData(
             userId = userId,
-            dates = targetMonthDates
+            dates = targetMonthDates,
+            bias = demoProfileBias,
         )
 
-        val selectedDayReport = DemoReportFactory.createPreviewData(userId, date)
+        val selectedDayReport = DemoReportFactory.createPreviewData(
+            userId,
+            date,
+            targetMinutes = demoProfileBias.targetMinutes,
+            bias = demoProfileBias,
+        )
         val finalPreviewReport = selectedDayReport.copy(
             dailyBedTimes = rangePreviewReport.dailyBedTimes,
             dailyWakeTimes = rangePreviewReport.dailyWakeTimes,
@@ -370,7 +431,9 @@ class ReportViewModel(
 
         val monday = date.minus((date.dayOfWeek.isoDayNumber - 1).toLong(), DateTimeUnit.DAY)
         val targetWeekDates = (0 until 7).map { monday.plus(it, DateTimeUnit.DAY) }
-        val previewWeekData = DemoReportFactory.createRangePreviewData(userId, targetWeekDates)
+        val previewWeekData = DemoReportFactory.createRangePreviewData(userId, targetWeekDates, bias = demoProfileBias)
+
+        val previewDemo = buildPreviewDemo(userId, date, monday, finalPreviewReport)
 
         _state.update {
             it.copy(
@@ -378,10 +441,42 @@ class ReportViewModel(
                 reportData = finalPreviewReport,
                 weeklyChartData = previewWeekData,
                 isPreview = true,
-                sessionDates = targetMonthDates.toSet()
+                sessionDates = targetMonthDates.toSet(),
+                previewDemo = previewDemo,
             )
         }
     }
+    /**
+     * 예시 리포트의 프리미엄 섹션(깬 원인, AI 조언, 비교 분석, 장기 추세)에 채울 데모 결과를 만든다.
+     *
+     * 프리미엄 사용자는 측정 전에도 이 섹션들이 어떻게 생겼는지 볼 수 있고, 무료 사용자는 같은 내용을
+     * 블러 잠금 카드 너머로 본다. 실제 분석기(WakeCauseAnalyzer, SleepAdviceAnalyzer)를 데모 밤에
+     * 그대로 돌리므로 실측과 같은 모양이 나온다. 조언은 기기 규칙 판정만 쓰고 서버(LLM)는 부르지 않는다.
+     * 전부 동기 계산이라 예시 로딩의 상태 반영 순서가 예전과 같다(늦게 끝나 새 선택을 덮어쓰는 일이 없다).
+     */
+    private fun buildPreviewDemo(
+        userId: Long,
+        date: LocalDate,
+        monday: LocalDate,
+        night: ReportContract.ReportData,
+    ): ReportContract.PreviewDemo {
+        fun range(start: LocalDate, days: Int) = (0 until days).map { start.plus(it, DateTimeUnit.DAY) }
+
+        val prevMonday = monday.minus(7, DateTimeUnit.DAY)
+        val monthStart = LocalDate(date.year, date.month, 1)
+        val prevMonthStart = monthStart.minus(1, DateTimeUnit.MONTH)
+        fun daysIn(start: LocalDate) = start.daysUntil(start.plus(1, DateTimeUnit.MONTH))
+
+        return ReportContract.PreviewDemo(
+            wakeTimeline = WakeCauseAnalyzer.analyze(night),
+            adviceFindings = SleepAdviceAnalyzer.analyze(data = night),
+            prevWeekData = DemoReportFactory.createRangePreviewData(userId, range(prevMonday, 7), bias = demoProfileBias),
+            monthData = DemoReportFactory.createRangePreviewData(userId, range(monthStart, daysIn(monthStart)), bias = demoProfileBias),
+            prevMonthData = DemoReportFactory.createRangePreviewData(userId, range(prevMonthStart, daysIn(prevMonthStart)), bias = demoProfileBias),
+            longTermTrend = DemoReportFactory.createPreviewLongTermTrend(date, LONG_TERM_TREND_MONTHS),
+        )
+    }
+
     /** 캘린더 표시 범위(해당 월 전후 포함)의 세션들을 날짜별 맵과 "세션이 있는 날짜" 집합으로 가져온다. */
     private suspend fun getMonthSessionsAndDates(date: LocalDate): Pair<Map<LocalDate, SleepSession>, Set<LocalDate>> {
         val firstDay = LocalDate(date.year, date.month, 1).minus(15, DateTimeUnit.DAY)
@@ -459,6 +554,53 @@ class ReportViewModel(
     }
 
     /**
+     * 리포트·홈에 쓰는 인사이트 세 가지를 한 번의 조회로 만든다.
+     * - 깨운 원인 타임라인: 고른 날 세션 + 그 세션의 소음 방어 실드 발동 기록.
+     * - 내 음원 효과: 최근 [MUSIC_EFFECT_DAYS]일 세션을 들은 음원별로 묶는다.
+     * - 수면 빚: 오늘 기준 최근 [SleepDebtCalculator.WINDOW_DAYS]일, 목표는 온보딩 설문의 목표 수면 시간.
+     * 실패해도 리포트 본문에는 영향을 주지 않는다(각 카드만 비어 보인다).
+     */
+    private fun loadInsights(date: LocalDate) {
+        modelScope.launch {
+            runCatching {
+                val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
+                val shieldStore = NoiseShieldStore(settings)
+
+                val timeline = sleepSessionRepository.getSessionByDate(date)?.let { session ->
+                    WakeCauseAnalyzer.analyze(session.toReportData(), shieldStore.events(session.sessionId))
+                }
+
+                val recent = sleepSessionRepository.getSessionByDateRange(today.minus(MUSIC_EFFECT_DAYS, DateTimeUnit.DAY), today)
+                val effects = MusicEffectAnalyzer.analyze(
+                    recent.map { s ->
+                        MusicEffectAnalyzer.Night(
+                            musicName = s.playedMusicName,
+                            score = s.sleepEfficiency,
+                            latencyMinutes = s.duration.sleepLatencyMinutes,
+                            deepMinutes = s.duration.deepMinutes,
+                        )
+                    }
+                )
+
+                val debtWindowStart = today.minus(SleepDebtCalculator.WINDOW_DAYS - 1, DateTimeUnit.DAY)
+                val debtNights = recent.filter { it.date >= debtWindowStart }.map { s ->
+                    SleepDebtCalculator.Night(
+                        sleepMinutes = s.duration.lightMinutes + s.duration.deepMinutes + s.duration.remMinutes,
+                        latencyMinutes = s.duration.sleepLatencyMinutes,
+                    )
+                }
+                val target = SleepDebtCalculator.targetMinutesFromSurvey(
+                    settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey("sleep_goal"))
+                        ?.split(",")?.firstOrNull { it.isNotBlank() }
+                )
+                val debt = SleepDebtCalculator.calculate(debtNights, target).takeIf { it.trackedNights > 0 }
+
+                _state.update { it.copy(wakeTimeline = timeline, musicEffects = effects, sleepDebt = debt) }
+            }.onFailure { Napier.w("인사이트 계산 실패: ${it.message}") }
+        }
+    }
+
+    /**
      * AI 수면 개선 조언을 불러온다.
      *
      * 판정(규칙 엔진)은 기기에서 즉시 끝나므로 먼저 그 문구로 채워 두고, 서버가 다듬은
@@ -488,21 +630,55 @@ class ReportViewModel(
             )
             val localText = findings.map { it.localizedFallbackText() }.joinToString(separator = "\n\n")
             _state.update {
-                it.copy(sleepAdvice = ReportContract.SleepAdviceUiState.Fallback(localText))
+                it.copy(sleepAdvice = ReportContract.SleepAdviceUiState.Fallback(localText, sleepAdviceRepository.isAiAdviceEnabled))
             }
 
             val dayOfWeek = Clock.System.todayIn(TimeZone.currentSystemDefault()).dayOfWeek.name
-            val advice = sleepAdviceRepository.getAdvice(data.sessionId, findings, dayOfWeek)
+            val advice = sleepAdviceRepository.getAdvice(
+                sessionId = data.sessionId,
+                findings = findings,
+                dayOfWeek = dayOfWeek,
+                context = buildAdviceContext(data, currentState.wakeTimeline),
+            )
             _state.update {
                 it.copy(
                     sleepAdvice = if (advice.isFromServer) {
                         ReportContract.SleepAdviceUiState.Loaded(advice.text)
                     } else {
-                        ReportContract.SleepAdviceUiState.Fallback(advice.text)
+                        ReportContract.SleepAdviceUiState.Fallback(advice.text, sleepAdviceRepository.isAiAdviceEnabled)
                     }
                 )
             }
         }
+    }
+
+    /**
+     * AI 조언용 사용자 맥락: 이번 밤 점수·실제 잔 시간·깬 시각과 원인 + 온보딩 고민·목표.
+     * 깬 순간은 인사이트 계산이 아직 안 끝났으면 여기서 바로 분석한다(조언 요청이 더 빨리 나갈 수 있다).
+     */
+    private fun buildAdviceContext(
+        data: ReportContract.ReportData,
+        timeline: WakeCauseAnalyzer.Timeline?,
+    ): SleepAdviceContext {
+        fun answer(key: String): List<String> =
+            settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey(key))
+                ?.split(",")?.filter { it.isNotBlank() }.orEmpty()
+        val events = (timeline ?: WakeCauseAnalyzer.analyze(data)).events
+        return SleepAdviceContext(
+            sleepScore = data.sleepScore,
+            totalSleepMinutes = data.sleepMinutes.toInt(),
+            sleepGoalKey = answer("sleep_goal").firstOrNull(),
+            concerns = answer("sleep_concern"),
+            desiredChange = answer("desired_change").firstOrNull(),
+            wakeEvents = events.take(MAX_ADVICE_WAKE_EVENTS).map { e ->
+                SleepAdviceContext.WakeEvent(
+                    time = "${e.start.hour.toString().padStart(2, '0')}:${e.start.minute.toString().padStart(2, '0')}",
+                    durationMinutes = e.durationMinutes,
+                    noiseCaused = e.cause == WakeCauseAnalyzer.Cause.NOISE,
+                    noiseDb = e.noiseDb,
+                )
+            },
+        )
     }
 
     /**
@@ -660,6 +836,9 @@ class ReportViewModel(
         /** 요일 패턴(평일/주말, 특정 요일) 판정 구간(일). 요일마다 4회 이상 들어가야 표본이 된다. */
         const val MONTHLY_PATTERN_DAYS = 28
 
+        /** "내 음원 효과"가 돌아보는 일수. */
+        const val MUSIC_EFFECT_DAYS = 90
+
         /** 장기 트렌드([loadLongTermTrend])가 돌아보는 개월 수. */
         const val LONG_TERM_TREND_MONTHS = 6
 
@@ -674,3 +853,6 @@ class ReportViewModel(
         const val SESSION_LOOKUP_RETRY_DELAY_MS = 500L
     }
 }
+
+/** AI 조언 맥락에 담는 깬 순간 최대 개수(프롬프트가 길어지지 않게). */
+private const val MAX_ADVICE_WAKE_EVENTS = 5

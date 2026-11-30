@@ -2,6 +2,7 @@ package com.soundsleeper.app.data.remote.dto.response
 
 import kotlinx.serialization.Serializable
 
+/** LLM 조언 응답. */
 @Serializable
 data class SleepAdviceResponse(
     val sessionId: String,

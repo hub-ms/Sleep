@@ -10,6 +10,7 @@ import kotlin.math.roundToInt
  */
 object BillingPeriod {
 
+    /** ISO-8601 기간("P1Y2M10D")을 연·월·주·일로 나눈 값. */
     data class Parsed(
         val years: Int,
         val months: Int,
@@ -17,6 +18,7 @@ object BillingPeriod {
         val days: Int
     )
 
+    /** "P"로 시작하는 ISO-8601 기간을 해석한다. 형식이 아니면 null. */
     fun parse(iso: String?): Parsed? {
         if (iso.isNullOrBlank() || !iso.startsWith("P")) return null
 

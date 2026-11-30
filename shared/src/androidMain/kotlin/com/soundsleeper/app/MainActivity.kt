@@ -6,7 +6,6 @@ import android.os.Bundle
 import android.util.Log
 import androidx.activity.compose.setContent
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -16,10 +15,9 @@ import cafe.adriel.voyager.navigator.CurrentScreen
 import cafe.adriel.voyager.navigator.Navigator
 import cafe.adriel.voyager.navigator.NavigatorDisposeBehavior
 import com.russhwolf.settings.ExperimentalSettingsApi
-import com.soundsleeper.app.util.InAppReviewLauncher
 import com.soundsleeper.app.platform.TrackingManager
-import com.soundsleeper.app.ui.auth.AuthContract
-import com.soundsleeper.app.ui.auth.AuthViewModel
+import com.soundsleeper.app.platform.HomeWidgetRefresher
+import com.soundsleeper.app.ui.navigation.QuickStartRequest
 import com.soundsleeper.app.ui.navigation.SplashScreen
 import com.soundsleeper.app.ui.navigation.TrackingScreen
 import com.soundsleeper.app.ui.navigation.WakeUpScreen
@@ -31,6 +29,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.koin.android.ext.android.inject
 import java.lang.ref.WeakReference
 import kotlin.time.ExperimentalTime
+import androidx.compose.runtime.LaunchedEffect
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaLog
+import com.soundsleeper.app.platform.QaIntentSource
 
 @UnstableApi
 @ExperimentalTime
@@ -49,17 +51,20 @@ import kotlin.time.ExperimentalTime
  */
 class MainActivity : AppCompatActivity() {
     companion object {
+        /** 플랫폼 코드(결제·소셜 로그인 등)가 현재 Activity를 찾을 때 쓰는 약한 참조. */
         var instance: WeakReference<Activity>? = null
     }
     private val trackingViewModel: TrackingViewModel by inject()
-    private val authViewModel: AuthViewModel by inject()
     private val trackingManager: TrackingManager by inject()
     override fun onCreate(savedInstanceState: Bundle?) {
+        QaLog.log(QaEvent.SCREEN, "name" to "MainActivity", "restored" to (savedInstanceState != null))
+        logEntrySource(intent)
         val kakaoKeyHash = Utility.getKeyHash(this)
         Log.d("KakaoKeyHash_SDK", "Kakao SDK KeyHash: $kakaoKeyHash")
         setTheme(R.style.Theme_SoundSleeper)
         super.onCreate(savedInstanceState)
         instance = WeakReference(this)
+        handleQuickStart(intent)
         setContent {
             // 🐛 버그 수정 (kill -9 + 백업 알람 테스트로 발견): 여기서는 TrackingViewModel.state가
             // 아니라 TrackingManager.trackingState를 직접 읽는다. TrackingViewModel.state는
@@ -96,29 +101,53 @@ class MainActivity : AppCompatActivity() {
                         disposeNestedNavigators = false,
                         disposeSteps = false
                     )
-                ) {
-                    CurrentScreen()
-                }
-            }
-            LaunchedEffect(Unit) {
-                authViewModel.effect.collect { effect ->
-                    when (effect) {
-                        AuthContract.Effect.LaunchInAppReview -> {
-                            InAppReviewLauncher.launch(this@MainActivity)
-                        }
-                        else -> {}
+                ) { navigator ->
+                    // 화면 진입마다 한 줄(SCREEN). release 는 proguard 의 Screen keepnames 로 이름이 보존된다.
+                    LaunchedEffect(navigator.lastItem) {
+                        QaLog.log(
+                            QaEvent.SCREEN,
+                            "name" to navigator.lastItem::class.simpleName,
+                            "depth" to navigator.size,
+                        )
                     }
+                    CurrentScreen()
                 }
             }
         }
     }
 
+    /** 앱이 백그라운드로 갈 때 홈 화면 위젯을 갱신한다(방금 끝낸 측정·삭제한 리포트를 바로 반영). */
+    override fun onStop() {
+        super.onStop()
+        HomeWidgetRefresher.refresh(this)
+    }
 
+    /** 앱이 이미 떠 있는 상태에서 위젯 버튼으로 다시 열렸을 때도 빠른 시작을 처리한다(singleTop). */
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        intent.data?.let { uri ->
-            Log.d("MainActivity", "onNewIntent: $uri")
+        logEntrySource(intent)
+        handleQuickStart(intent)
+    }
+
+    /** 알림·위젯으로 들어온 경우 진입 경로를 남긴다(NOTIFY01-07). */
+    private fun logEntrySource(intent: Intent?) {
+        val source = intent?.getStringExtra(QaIntentSource.EXTRA) ?: when {
+            intent?.getBooleanExtra(QuickStartRequest.EXTRA_QUICK_START_SLEEP, false) == true -> "widget_quick_start"
+            else -> null
+        } ?: return
+        QaLog.log(QaEvent.NOTI_OPEN, "source" to source)
+    }
+
+    /**
+     * 위젯의 "수면 시작"으로 열린 인텐트면 [QuickStartRequest]에 요청을 남긴다.
+     * 실제 측정 시작(권한 확인 포함)은 로그인 판정이 끝나 HomeScreen이 뜬 뒤 그쪽에서 한다.
+     * 같은 인텐트가 화면 회전 등으로 다시 처리되지 않도록 extra를 지운다.
+     */
+    private fun handleQuickStart(intent: Intent?) {
+        if (intent?.getBooleanExtra(QuickStartRequest.EXTRA_QUICK_START_SLEEP, false) == true) {
+            intent.removeExtra(QuickStartRequest.EXTRA_QUICK_START_SLEEP)
+            QuickStartRequest.request()
         }
     }
 }

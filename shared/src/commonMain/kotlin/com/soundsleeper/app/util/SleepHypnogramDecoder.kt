@@ -203,6 +203,7 @@ class SleepHypnogramDecoder(
         }
     }
 
+    /** 짧게 튄 단계를 주변 창의 다수 단계로 되돌린다(한두 epoch짜리 깜빡임 제거). */
     private fun applyMajorityRollback(path: IntArray) {
         if (path.size < majorityWindow) return
         val src = path.copyOf()
@@ -240,6 +241,7 @@ class SleepHypnogramDecoder(
             best
         }
 
+    /** epoch별 클래스 확률과 단계 전이 확률로 가장 그럴듯한 단계 경로를 찾는다(로그 공간 Viterbi). */
     private fun viterbi(probabilities: List<FloatArray>): IntArray {
         val t = probabilities.size
         val delta = Array(t) { FloatArray(nClasses) }
@@ -334,8 +336,10 @@ class SleepHypnogramDecoder(
         }
     }
 
+    /** 같은 단계가 이어진 구간(단계, 시작 인덱스, 길이). */
     private class Run(val stage: Int, val start: Int, val length: Int)
 
+    /** 단계 경로를 연속 구간 목록으로 묶는다. */
     private fun toRuns(path: IntArray): List<Run> {
         val runs = ArrayList<Run>()
         var start = 0
@@ -357,6 +361,7 @@ class SleepHypnogramDecoder(
          */
         const val LOG_FLOOR = -27.631021f
 
+        /** 0 이하 확률에서도 -무한대가 나오지 않게 바닥값을 둔 로그. */
         fun safeLog(v: Float): Float = if (v <= 0f) LOG_FLOOR else maxOf(ln(v), LOG_FLOOR)
     }
 }

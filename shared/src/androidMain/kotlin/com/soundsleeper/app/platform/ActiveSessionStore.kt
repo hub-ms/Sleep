@@ -22,6 +22,7 @@ data class ActiveSessionSnapshot(
 class ActiveSessionStore(
     private val settings: ObservableSettings
 ) {
+    /** 측정 시작 시 세션 ID·시작 시각·목표 시간·재생 곡을 저장한다. */
     fun save(
         sessionId: String,
         startTimeMillis: Long,
@@ -53,6 +54,7 @@ class ActiveSessionStore(
         )
     }
 
+    /** 정상 종료·취소 시 저장된 진행 중 세션 정보를 지운다. */
     fun clear() {
         settings.remove(KEY_SESSION_ID)
         settings.remove(KEY_START_TIME)

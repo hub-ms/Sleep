@@ -6,6 +6,10 @@ import com.soundsleeper.app.domain.model.PricingTier
 import com.soundsleeper.app.domain.model.User
 import com.soundsleeper.app.domain.repository.AuthRepository
 import com.soundsleeper.app.domain.repository.BillingRepository
+import com.soundsleeper.app.domain.premium.TrialReminderCoordinator
+import com.soundsleeper.app.platform.AnalyticsEvent
+import com.soundsleeper.app.platform.AnalyticsTracker
+import com.soundsleeper.app.platform.NoOpAnalyticsTracker
 import com.soundsleeper.app.platform.PlayBillingManager
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.paywall_error_load_failed
@@ -18,6 +22,7 @@ import com.soundsleeper.app.resources.paywall_toast_subscribed
 import com.soundsleeper.app.ui.common.AppScopedScreenModel
 import com.soundsleeper.app.util.BillingPeriod
 import io.github.aakira.napier.Napier
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -29,12 +34,18 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import org.jetbrains.compose.resources.getString
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaLog
 
+/** 페이월 ViewModel: 상품 조회, 결제와 서버 검증, 구매 복원. */
 class PaywallViewModel(
     private val billingRepository: BillingRepository,
     private val playBillingManager: PlayBillingManager,
     private val authRepository: AuthRepository,
-) : AppScopedScreenModel() {
+    private val analytics: AnalyticsTracker = NoOpAnalyticsTracker,
+    private val trialReminder: TrialReminderCoordinator? = null,
+    scope: CoroutineScope? = null,
+) : AppScopedScreenModel(scope) {
 
     // 예전에는 여기서 selectedProductId 를 "dive_premium_yearly" 로 못 박았다. 실제로 내려오는
     // 상품 ID 는 "dive_premium" 하나뿐이라 영영 매칭되지 않았고, selectedProduct 가 항상 null
@@ -54,12 +65,16 @@ class PaywallViewModel(
             .launchIn(modelScope)
     }
 
+    /** 화면 동작을 받아 순서대로 처리한다. */
     fun sendIntent(intent: PaywallContract.Intent) {
         modelScope.launch { _intentChannel.send(intent) }
     }
 
+    /** 인텐트 하나를 처리한다. */
     private suspend fun processIntent(intent: PaywallContract.Intent) = when (intent) {
         is PaywallContract.Intent.LoadPaywall -> loadPaywall()
+        is PaywallContract.Intent.Viewed ->
+            analytics.track(AnalyticsEvent.PaywallView(intent.trigger.value))
         is PaywallContract.Intent.SelectPlan -> {
             _state.update { it.copy(selectedPlanId = intent.planId) }
         }
@@ -71,6 +86,7 @@ class PaywallViewModel(
         }
     }
 
+    /** 사용자 상태와 요금제 분기를 확인하고 보여줄 상품을 고른다. 상품이 없으면 오류 문구를 띄운다. */
     private suspend fun loadPaywall() {
         _state.update { it.copy(isLoading = true) }
 
@@ -85,9 +101,16 @@ class PaywallViewModel(
         // 그랜드파더링: 구가/신가 base plan 이 같은 결제 주기로 동시에 존재할 수 있으므로,
         // 아래 distinctBy(주기) 전에 이 유저의 코호트에 해당하는 base plan 만 남긴다.
         // 조회 실패 시에는 구가(기존 동작)로 안전하게 처리한다.
-        val pricingTier = billingRepository.getPricingTier()
+        // 게스트는 계정이 없어 인증 엔드포인트가 거절하므로, "지금 가입하면 받게 될" 요금제를
+        // 공개 엔드포인트로 묻는다. 그래야 전환 이후 게스트가 구가를 보다가 가입 직후 가격이
+        // 바뀌는 일이 없다.
+        val pricingTierResult =
+            if (isGuest) billingRepository.getPublicPricingTier()
+            else billingRepository.getPricingTier()
+        val confirmedPricingTier = pricingTierResult
             .onFailure { Napier.e("요금제 코호트 조회 실패: ${it.message}", it) }
-            .getOrDefault(PricingTier(legacyEligible = true))
+            .getOrNull()
+        val pricingTier = confirmedPricingTier ?: PricingTier(legacyEligible = true)
         val allowedBasePlanIds = BillingProducts.basePlanIdsFor(pricingTier)
 
         val rawProducts = productsResult.getOrDefault(emptyList())
@@ -104,6 +127,18 @@ class PaywallViewModel(
         val products = prioritizedProducts
             .distinctBy { it.billingPeriodIso8601.uppercase() }
             .sortedByDescending { BillingPeriod.approximateDays(it.billingPeriodIso8601) }
+
+        QaLog.log(
+            QaEvent.BILL_PRODUCTS,
+            "queryOk" to productsResult.isSuccess,
+            "returned" to productsResult.getOrNull()?.size,
+            "tier" to if (pricingTier.legacyEligible) "legacy" else "new",
+            "tierConfirmed" to (confirmedPricingTier != null),
+            "guest" to isGuest,
+            "shown" to products.joinToString(";") {
+                "${it.planId}|${it.priceAmountMicros / 1_000_000}${it.currencyCode}|${it.billingPeriodIso8601}|trial=${it.freeTrialPeriodIso8601 ?: "-"}"
+            },
+        )
 
         // 상품 조회가 실패하거나 일부만 돌아오면 플랜 카드와 플랜 비교 영역이 조용히 사라져
         // 화면이 원인 없이 비어 보인다. 실패를 삼키지 말고 사용자에게 드러낸다.
@@ -131,6 +166,7 @@ class PaywallViewModel(
                 products = products,
                 isGuest = isGuest,
                 isPremium = currentUser?.isPremium == true,
+                earlyBird = resolveEarlyBirdStatus(isGuest, confirmedPricingTier),
                 errorMessage = loadErrorMessage ?: it.errorMessage,
                 // 아무것도 선택되지 않은 화면을 보여주지 않는다. 이미 고른 플랜이 여전히
                 // 유효하면 지키고, 아니면 연간(정렬상 첫 번째)을 기본으로 고른다.
@@ -142,18 +178,43 @@ class PaywallViewModel(
         }
     }
 
+    /** 결제 화면을 띄우고, 구매가 끝나면 서버에서 검증해 프리미엄을 켠다. */
     private suspend fun subscribe() {
-        if (_state.value.isGuest) {
+        // 🐛 버그 수정: _state.value.isGuest는 LoadPaywall이 처리된 뒤에만 채워진다(기본값
+        // false). 화면 진입 직후 LoadPaywall이 아직 처리되기 전에 SubscribeClicked가 먼저
+        // 오면(예: 빠른 연타, 또는 화면 재사용) 이 값이 stale한 false로 남아 게스트도 결제
+        // 플로우로 들어갔다. loadPaywall()과 같은 방식으로 매번 직접 조회해 판단한다.
+        val isGuest = authRepository.getUserContext() is User.AuthInfo.Guest
+        _state.update { it.copy(isGuest = isGuest) }
+        if (isGuest) {
             _effect.emit(PaywallContract.Effect.RequireLogin); return
         }
         if (_state.value.isPurchasing) return
         _state.update { it.copy(isPurchasing = true, errorMessage = null) }
 
+        // 결제창을 띄우기 전에 고른 요금제를 붙잡아 둔다(성공 이벤트에도 같은 값을 쓴다).
+        val selected = _state.value.products.firstOrNull { it.planId == _state.value.selectedPlanId }
+        val billingPeriod = selected?.billingPeriodIso8601?.uppercase().orEmpty()
+        val hasTrial = !selected?.freeTrialPeriodIso8601.isNullOrBlank()
+        analytics.track(AnalyticsEvent.SubscribeClick(billingPeriod, hasTrial))
+
         var failed = false
+        QaLog.log(QaEvent.BILL_LAUNCH, "planId" to _state.value.selectedPlanId, "period" to billingPeriod, "trial" to hasTrial)
         val purchase =
             runCatching { playBillingManager.launchPurchaseFlow(_state.value.selectedPlanId) }
                 .onFailure { Napier.e("구매 플로우 실패: ${it.message}", it); failed = true }
                 .getOrNull()
+        QaLog.log(
+            QaEvent.BILL_RESULT,
+            "result" to when {
+                failed -> "error"
+                purchase == null -> "cancelled_or_unavailable"
+                purchase.state == BillingPurchaseState.PENDING -> "pending"
+                else -> "purchased"
+            },
+            "productId" to purchase?.productId,
+            "hasPurchaseToken" to purchase?.purchaseToken?.isNotBlank(),
+        )
 
         // 결제수단이 즉시 확정되지 않는 경우(일부 간편결제 등) Play가 PENDING으로 돌려준다.
         // 아직 결제가 끝난 게 아니므로 검증을 걸거나 "구독 시작됨"으로 표시하면 안 된다 —
@@ -181,12 +242,29 @@ class PaywallViewModel(
             return
         }
 
+        // 체험 오퍼로 결제했으면 종료 추정 시각을 남긴다 — 검증 응답(BillingRepositoryImpl)이 이 값으로
+        // "체험 종료 2일 전" 알림을 예약한다. 검증보다 먼저 기록해야 한다.
+        if (purchase != null && hasTrial) {
+            trialReminder?.markTrialPurchase(BillingPeriod.approximateDays(selected?.freeTrialPeriodIso8601))
+        }
         val result = if (purchase != null) billingRepository.verifyPurchase(purchase)
         else billingRepository.restorePurchases(targets)
 
         result
             .onSuccess { status ->
+                QaLog.log(
+                    if (purchase != null) QaEvent.BILL_VERIFY else QaEvent.BILL_RESTORE,
+                    "result" to "ok", "premium" to status.isPremium, "status" to status.status,
+                    "expiryAt" to status.expiryTimeMillis, "willRenew" to status.willRenew, "where" to "subscribe",
+                )
                 _state.update { it.copy(isPurchasing = false, isPremium = status.isPremium) }
+                analytics.track(
+                    AnalyticsEvent.SubscriptionStart(
+                        billingPeriod = billingPeriod,
+                        hasTrial = hasTrial,
+                        earlyBird = _state.value.earlyBird == EarlyBirdStatus.LOCKED,
+                    )
+                )
                 _effect.emit(PaywallContract.Effect.ShowToast(getString(Res.string.paywall_toast_subscribed)))
                 _effect.emit(PaywallContract.Effect.NavigateBack)
             }
@@ -197,10 +275,15 @@ class PaywallViewModel(
                         errorMessage = getString(Res.string.paywall_error_purchase_failed)
                     )
                 }
+                QaLog.log(
+                    if (purchase != null) QaEvent.BILL_VERIFY else QaEvent.BILL_RESTORE,
+                    "result" to "fail", "error" to error::class.simpleName, "where" to "subscribe",
+                )
                 Napier.e("구매 검증 실패: ${error.message}", error)
             }
     }
 
+    /** 기기의 구독 구매를 서버에 다시 검증해 복원하고 결과를 토스트로 알린다. */
     private suspend fun restore() {
         if (_state.value.isRestoring) return
         _state.update { it.copy(isRestoring = true, errorMessage = null) }
@@ -209,6 +292,7 @@ class PaywallViewModel(
             .onFailure { Napier.e("구매 내역 조회 실패: ${it.message}", it) }
             .getOrDefault(emptyList())
 
+        QaLog.log(QaEvent.BILL_RESTORE, "step" to "query", "purchases" to purchases.size)
         if (purchases.isEmpty()) {
             _state.update { it.copy(isRestoring = false) }
             _effect.emit(PaywallContract.Effect.ShowToast(getString(Res.string.paywall_toast_no_purchase_to_restore)))
@@ -217,7 +301,12 @@ class PaywallViewModel(
 
         billingRepository.restorePurchases(purchases)
             .onSuccess { status ->
+                QaLog.log(
+                    QaEvent.BILL_RESTORE, "result" to "ok", "premium" to status.isPremium, "status" to status.status,
+                    "expiryAt" to status.expiryTimeMillis, "where" to "restore_button",
+                )
                 _state.update { it.copy(isRestoring = false, isPremium = status.isPremium) }
+                if (status.isPremium) analytics.track(AnalyticsEvent.RestoreSuccess)
                 _effect.emit(
                     PaywallContract.Effect.ShowToast(
                         if (status.isPremium) getString(Res.string.paywall_toast_restored)
@@ -233,6 +322,7 @@ class PaywallViewModel(
                         errorMessage = getString(Res.string.paywall_error_restore_failed)
                     )
                 }
+                QaLog.log(QaEvent.BILL_RESTORE, "result" to "fail", "error" to error::class.simpleName, "where" to "restore_button")
                 Napier.e("구매 복원 실패: ${error.message}", error)
             }
     }

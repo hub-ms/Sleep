@@ -1,6 +1,8 @@
 ﻿package com.soundsleeper.app.ui.onboarding
 
+/** 측정 권한 상태 계약. */
 object PermissionContract {
+    /** 권한별 허용 여부. */
     data class State(
         val audio: Boolean = false,
         val notification: Boolean = false,

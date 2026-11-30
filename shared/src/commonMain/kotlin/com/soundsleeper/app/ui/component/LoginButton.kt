@@ -32,6 +32,7 @@ import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
+/** 로그인 버튼의 아이콘·문구·색. */
 data class LoginUi(
     val backgroundColor: Color,
     val iconRes: DrawableResource,
@@ -84,6 +85,7 @@ fun LoginButton(
     }
 }
 
+/** 버튼 모양([LoginButtonType])에 맞게 아이콘과 문구를 배치한다. */
 @Composable
 private fun LoginButtonContent(
     shape: LoginButtonType,
@@ -124,7 +126,9 @@ private fun LoginButtonContent(
     }
 }
 
+/** 로그인 버튼이 나타내는 로그인 방법. */
 sealed class AuthMethod {
+    /** 소셜 로그인. */
     data class Member(val provider: AuthProvider) : AuthMethod()
 }
 
@@ -142,6 +146,7 @@ fun AuthMethod.getLabel(): String {
     }
 }
 
+/** 로그인 방법별 버튼 모양 정보. */
 fun AuthMethod.toUi(): LoginUi {
     return when (this) {
         is AuthMethod.Member -> {

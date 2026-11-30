@@ -8,6 +8,7 @@ import kotlinx.datetime.toInstant
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Duration.Companion.minutes
 
+/** 저장된 수면 세션을 리포트 화면용 데이터로 바꾸는 도우미. */
 object SleepSessionUtil {
     /**
      * DB에 저장된 [SleepSession] 도메인 모델을 리포트 화면이 그리는 [ReportContract.ReportData]로 변환한다.

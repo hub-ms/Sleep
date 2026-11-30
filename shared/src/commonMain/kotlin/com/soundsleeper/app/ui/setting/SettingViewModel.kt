@@ -1,5 +1,7 @@
 package com.soundsleeper.app.ui.setting
 
+import com.soundsleeper.app.util.AppVersion
+import com.soundsleeper.app.ui.paywall.resolveEarlyBirdStatus
 import com.soundsleeper.app.AppConfig
 import com.soundsleeper.app.domain.premium.PremiumGate
 import com.soundsleeper.app.domain.repository.BillingRepository
@@ -16,6 +18,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+/** 마이페이지 ViewModel: 버전 확인, 구독 상태 새로고침, 외부 페이지 이동. */
 class SettingViewModel(
     private val appConfig: AppConfig,
     private val versionRepository: VersionRepository,
@@ -38,12 +41,14 @@ class SettingViewModel(
             }
         }
     }
+    /** 화면 동작을 받아 순서대로 처리한다. */
     fun sendIntent(intent: SettingContract.Intent) {
         modelScope.launch {
             _intentChannel.send(intent)
         }
     }
 
+    /** 인텐트 하나를 처리한다. */
     private fun processIntent(intent: SettingContract.Intent) {
         when (intent) {
             SettingContract.Intent.CheckLatestVersion -> {
@@ -82,6 +87,9 @@ class SettingViewModel(
             SettingContract.Intent.RefreshSubscriptionStatus -> {
                 refreshSubscriptionStatus()
             }
+            is SettingContract.Intent.LoadEarlyBirdStatus -> {
+                loadEarlyBirdStatus(intent.isGuest)
+            }
         }
     }
     // Play 구독 관리 화면은 외부 브라우저로 열리기 때문에, 거기서 해지/변경한 결과가
@@ -95,6 +103,18 @@ class SettingViewModel(
                 }
         }
     }
+    /** 얼리버드 안내 여부를 정한다. 조회에 실패하면 안내를 내린다(약속은 확인된 경우에만). */
+    private fun loadEarlyBirdStatus(isGuest: Boolean) {
+        modelScope.launch {
+            val tier = (if (isGuest) billingRepository.getPublicPricingTier()
+            else billingRepository.getPricingTier())
+                .onFailure { Napier.w("얼리버드 요금제 조회 실패: ${it.message}") }
+                .getOrNull()
+            _state.update { it.copy(earlyBird = resolveEarlyBirdStatus(isGuest, tier)) }
+        }
+    }
+
+    /** 서버 최신 버전과 앱 버전을 숫자 단위로 비교한다. 조회에 실패하면 최신으로 본다. */
     private fun checkLatestVersion() {
         modelScope.launch {
             _state.update {
@@ -103,9 +123,8 @@ class SettingViewModel(
 
             val latestVersion = versionRepository.getLatestVersion()
 
-            val isLatest =
-                latestVersion == null ||
-                        latestVersion == appConfig.versionName
+            // 문자열이 같은지만 보면 앱이 서버 값보다 새 버전일 때도 "업데이트 가능"이 떴다.
+            val isLatest = !AppVersion.isUpdateAvailable(latestVersion, appConfig.versionName)
 
             _state.update {
                 it.copy(

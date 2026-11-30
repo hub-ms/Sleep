@@ -5,7 +5,9 @@ import com.soundsleeper.app.enum_.PredictionStageType
 import kotlinx.datetime.LocalDateTime
 
 
+/** 수면 측정 흐름의 MVI 계약. */
 object TrackingContract {
+    /** 측정 중 여부, 세션 정보, 현재 단계, 환경 기록, 알람 울림, mock 데이터 여부. */
     data class State(
         val isFinished: Boolean = false,
         val finishedSessionId: String? = null,
@@ -71,7 +73,7 @@ object TrackingContract {
         /** 알람 시각이 되어 기상 화면으로 이동해야 할 때. */
         data class NavigateToWakeUp(val sessionId: String) : Effect()
 
-        // 수면 측정 시작 시 마이크(RECORD_AUDIO) 권한이 없어 측정을 시작하지 못했을 때 발생
+        /** 측정 시작 시 마이크(RECORD_AUDIO) 권한이 없어 측정을 시작하지 못했을 때. 홈 화면이 권한 안내 대화상자를 띄운다. */
         object NavigateToPermissionGuide : Effect()
 
         /** 프로세스가 강제 종료되어 지난 측정이 중단된 채로 다시 열렸을 때, 사용자에게 안내해야 할 때. */

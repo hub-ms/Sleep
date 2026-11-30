@@ -5,6 +5,7 @@ import kotlinx.datetime.LocalDate
 import kotlinx.datetime.LocalDateTime
 
 
+/** 하룻밤 수면 리포트(측정 시작일, 기상 시각, 환경, 단계별 시간, 타임라인, 효율, 각성 횟수). */
 data class SleepSession(
     val sessionId: String,
     val date: LocalDate,
@@ -24,11 +25,13 @@ data class SleepSession(
      */
     val playedMusicName: String? = null,
 ) {
+    /** 밤사이 환경 기록과 요약. */
     data class Environment(
         val history: List<EnvironmentFeature.Snapshot>,
         val stats: EnvironmentFeature.Statistics,
         val flags: EnvironmentFeature.Flag,
     )
+    /** 단계별 시간(분), 목표 수면 시간, 입면 지연. */
     data class Duration(
         val awakeMinutes: Double,
         val lightMinutes: Double,

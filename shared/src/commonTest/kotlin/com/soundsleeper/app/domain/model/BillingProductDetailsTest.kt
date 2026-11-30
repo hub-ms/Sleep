@@ -2,7 +2,6 @@ package com.soundsleeper.app.domain.model
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -42,22 +41,6 @@ class BillingProductDetailsTest {
         val monthly = product("somniwave-premium-monthly")
         val yearly = product("somniwave-premium-yearly")
         assertTrue(monthly.basePlanId != yearly.basePlanId)
-    }
-
-    @Test
-    fun `혜택 없는 기본 요금제는 프로모로 치지 않는다`() {
-        assertFalse(product("somniwave-premium-yearly").hasIntroOffer)
-    }
-
-    @Test
-    fun `무료체험만 있어도 프로모다`() {
-        assertTrue(product("somniwave-premium-yearly:promo", trial = "P7D").hasIntroOffer)
-    }
-
-    @Test
-    fun `할인 가격만 있어도 프로모다`() {
-        // 무료체험 없이 첫 해만 반값인 오퍼도 있을 수 있다.
-        assertTrue(product("somniwave-premium-yearly:half", introPrice = "₩19,500").hasIntroOffer)
     }
 
     @Test

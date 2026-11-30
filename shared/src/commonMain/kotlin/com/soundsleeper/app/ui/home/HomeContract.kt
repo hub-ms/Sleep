@@ -1,34 +1,20 @@
-﻿package com.soundsleeper.app.ui.home
+package com.soundsleeper.app.ui.home
 
-import kotlinx.datetime.LocalDateTime
-
+/** 홈 화면 하단 탭. 순서가 곧 탭 바의 표시 순서다. */
 enum class HomeTab {
     HOME, MUSIC, REPORT, MYPAGE;
 }
 
+/** 홈 화면(하단 탭 컨테이너)의 MVI 계약. 각 탭의 내용은 탭별 ViewModel이 따로 관리한다. */
 object HomeContract {
+    /** @property selectedTab 지금 보고 있는 하단 탭 */
     data class State(
         val selectedTab: HomeTab = HomeTab.HOME,
-        val isTimer: Boolean = false,
-        val timerMinutes: Int? = null,
-        val musicName: String? = null,
-        val wakeUpTime: LocalDateTime? = null,
-        val isRestoring: Boolean = false,
     )
+
+    /** 홈 컨테이너의 사용자 동작. */
     sealed class Intent {
-        object SleepSettingClicked : Intent()
-        object SleepMusicClicked : Intent()
-
-        /** 하단 탭 전환. 측정 종료 후 리포트 탭으로 자동 전환할 때도 이 Intent가 쓰인다. */
+        /** 하단 탭 전환. 측정 종료 후 리포트 탭으로, 위젯 빠른 시작 시 홈 탭으로 자동 전환할 때도 쓴다. */
         data class SelectBottomTab(val tab: HomeTab) : Intent()
-
-        object ToggleTimer: Intent()
-        data class SetTimerMinutes(val minutes: Int): Intent()
-    }
-    sealed class Effect {
-        object NavigateToSleepSetting : Effect()
-        data class NavigateToReport(val sessionId: String) : Effect()
-
-        object NavigateToSleepMusicSelection : Effect()
     }
 }

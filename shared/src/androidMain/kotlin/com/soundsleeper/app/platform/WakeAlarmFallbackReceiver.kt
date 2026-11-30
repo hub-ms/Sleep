@@ -10,6 +10,8 @@ import cafe.adriel.voyager.core.annotation.InternalVoyagerApi
 import com.russhwolf.settings.ExperimentalSettingsApi
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlin.time.ExperimentalTime
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaLog
 
 /**
  * [AndroidWakeAlarmScheduler]가 예약한 백업 알람이 실제로 fire됐을 때 받는다. 여기까지
@@ -42,6 +44,10 @@ class WakeAlarmFallbackReceiver : BroadcastReceiver() {
             )
         ) {
             FallbackWakeDecision.SESSION_MISMATCH -> {
+                QaLog.log(
+                    QaEvent.ALARM_SKIP, "path" to "fallback", "reason" to "session_mismatch",
+                    "expected" to expectedSessionId, "actual" to snapshot?.sessionId,
+                )
                 Log.d(
                     "WakeAlarmFallbackReceiver",
                     "세션이 이미 종료/교체됨 — 묵은 알람으로 보고 무시 (expected=$expectedSessionId, actual=${snapshot?.sessionId})"
@@ -50,6 +56,7 @@ class WakeAlarmFallbackReceiver : BroadcastReceiver() {
             }
 
             FallbackWakeDecision.PRIMARY_ALREADY_FIRED -> {
+                QaLog.log(QaEvent.ALARM_SKIP, "path" to "fallback", "reason" to "primary_already_fired", "sessionId" to expectedSessionId)
                 Log.d("WakeAlarmFallbackReceiver", "정상 경로가 이미 울렸음 — 백업 무시")
                 return
             }

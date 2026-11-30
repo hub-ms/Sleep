@@ -7,7 +7,9 @@ package com.soundsleeper.app.platform
  * 맡고 있던 프로세스가 죽었다는 뜻이다.
  */
 interface WakeAlarmScheduler {
+    /** [triggerAtMillis]에 울릴 백업 알람을 예약한다(기존 예약은 대체). */
     fun schedule(sessionId: String, triggerAtMillis: Long)
+    /** 예약된 백업 알람을 취소한다. */
     fun cancel()
 }
 

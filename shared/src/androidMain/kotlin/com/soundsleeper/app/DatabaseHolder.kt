@@ -1,138 +1,25 @@
 package com.soundsleeper.app
 
-import app.cash.sqldelight.ColumnAdapter
-import com.soundsleeper.app.data.local.AuthInfoEntity
 import com.soundsleeper.app.data.local.SleepMusicEntity
-import com.soundsleeper.app.data.local.SleepSessionEntity
-import com.soundsleeper.app.data.local.SleepSettingEntity
-import com.soundsleeper.app.data.local.SleepStageEntity
-import com.soundsleeper.app.data.local.UserEntity
+import com.soundsleeper.app.data.local.SleepDatabaseFactory
 import com.soundsleeper.app.data.local.generated.SleepDatabase
 import com.soundsleeper.app.domain.model.Alarm
-import com.soundsleeper.app.domain.model.EnvironmentFeature
-import com.soundsleeper.app.domain.model.SleepStage
-import com.soundsleeper.app.enum_.AuthProvider
 import com.soundsleeper.app.enum_.MusicCategory
-import com.soundsleeper.app.enum_.SleepStageType
 import com.soundsleeper.app.platform.DatabaseDriverFactory
 import com.soundsleeper.app.util.ResourceMapper
 import com.soundsleeper.app.resources.Res
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.datetime.LocalDate
-import kotlinx.datetime.LocalDateTime
-import kotlinx.serialization.json.Json
 import org.jetbrains.compose.resources.getString
 import kotlin.concurrent.Volatile
-import kotlin.time.Duration
 
+/** 앱 전체가 공유하는 SQLDelight DB 싱글톤. 처음 열 때 음악 카탈로그·프리미엄 표시·기본 알람 행을 채운다. */
 object DatabaseHolder {
 
     @Volatile
     private var instance: SleepDatabase? = null
 
     private val mutex = Mutex()
-
-    private val json = Json {
-        ignoreUnknownKeys = true
-        coerceInputValues = true
-        encodeDefaults = true
-        isLenient = true
-    }
-
-    // ── 기본 타입 어댑터 ──────────────────────────────────────
-
-    private val intAdapter = object : ColumnAdapter<Int, Long> {
-        override fun decode(databaseValue: Long) = databaseValue.toInt()
-        override fun encode(value: Int) = value.toLong()
-    }
-    private val floatAdapter = object : ColumnAdapter<Float, Double> {
-        override fun decode(databaseValue: Double) = databaseValue.toFloat()
-        override fun encode(value: Float) = value.toDouble()
-    }
-
-    // ── 커스텀 데이터 모델 어댑터 (통합 완료) ─────────────────────
-
-    private val providerAdapter = object : ColumnAdapter<AuthProvider, String> {
-        override fun decode(databaseValue: String) = AuthProvider.valueOf(databaseValue)
-        override fun encode(value: AuthProvider) = value.name
-    }
-
-    private val localDateTimeAdapter = object : ColumnAdapter<LocalDateTime, String> {
-        override fun decode(databaseValue: String): LocalDateTime =
-            LocalDateTime.parse(databaseValue)
-
-        override fun encode(value: LocalDateTime): String = value.toString()
-    }
-    private val localDateAdapter = object : ColumnAdapter<LocalDate, String> {
-        override fun decode(databaseValue: String): LocalDate {
-            return LocalDate.parse(databaseValue)
-        }
-
-        override fun encode(value: LocalDate): String {
-            return value.toString()
-        }
-    }
-    private val categoryAdapter = object : ColumnAdapter<MusicCategory, String> {
-        override fun decode(databaseValue: String): MusicCategory =
-            json.decodeFromString(databaseValue)
-        override fun encode(value: MusicCategory): String = json.encodeToString(value)
-    }
-    private val durationAdapter = object : ColumnAdapter<Duration, String> {
-        override fun decode(databaseValue: String): Duration = Duration.parse(databaseValue)
-        override fun encode(value: Duration): String = value.toString()
-    }
-
-    private val sleepStageListAdapter = object : ColumnAdapter<List<SleepStage>, String> {
-        override fun decode(databaseValue: String): List<SleepStage> =
-            if (databaseValue.isEmpty()) emptyList() else json.decodeFromString(databaseValue)
-
-        override fun encode(value: List<SleepStage>): String = json.encodeToString(value)
-    }
-
-    private val sleepStageTypeMapAdapter =
-        object : ColumnAdapter<Map<SleepStageType, Float>, String> {
-            override fun decode(databaseValue: String): Map<SleepStageType, Float> =
-                if (databaseValue.isEmpty()) emptyMap()
-                else json.decodeFromString<Map<String, Float>>(databaseValue)
-                    .mapKeys { SleepStageType.valueOf(it.key) }
-
-            override fun encode(value: Map<SleepStageType, Float>): String =
-                json.encodeToString(value.entries.associate { it.key.name to it.value })
-        }
-
-    private val environmentHistoryAdapter =
-        object : ColumnAdapter<List<EnvironmentFeature.Snapshot>, String> {
-            override fun decode(databaseValue: String): List<EnvironmentFeature.Snapshot> =
-                if (databaseValue.isEmpty()) emptyList() else json.decodeFromString(databaseValue)
-
-            override fun encode(value: List<EnvironmentFeature.Snapshot>): String =
-                json.encodeToString(value)
-        }
-
-    private val environmentFlagsAdapter = object : ColumnAdapter<EnvironmentFeature.Flag, String> {
-        override fun decode(databaseValue: String): EnvironmentFeature.Flag =
-            json.decodeFromString(databaseValue)
-
-        override fun encode(value: EnvironmentFeature.Flag): String = json.encodeToString(value)
-    }
-
-    // 🔥 크래시가 발생했던 핵심 타겟
-    private val environmentStatsAdapter =
-        object : ColumnAdapter<EnvironmentFeature.Statistics, String> {
-            override fun decode(databaseValue: String): EnvironmentFeature.Statistics =
-                json.decodeFromString(databaseValue) // 💡 대문자 Json을 소문자 json으로 교체!
-
-            override fun encode(value: EnvironmentFeature.Statistics): String =
-                json.encodeToString(value)
-        }
-
-    private val soundAdapter = object : ColumnAdapter<Alarm.Sound, String> {
-        override fun decode(databaseValue: String): Alarm.Sound =
-            json.decodeFromString(databaseValue)
-
-        override fun encode(value: Alarm.Sound): String = json.encodeToString(value)
-    }
 
     // ── 인스턴스 생성 ─────────────────────────────────────────
 
@@ -141,49 +28,13 @@ object DatabaseHolder {
             instance ?: buildDatabase(driverFactory).also { instance = it }
         }
 
+    /** 드라이버를 열고 공통 어댑터로 DB를 만든 뒤 초기 데이터를 채운다. */
     private suspend fun buildDatabase(driverFactory: DatabaseDriverFactory): SleepDatabase {
         val driver = driverFactory.createDriver()
-        return SleepDatabase(
-            driver = driver,
-            SleepSettingEntityAdapter = SleepSettingEntity.Adapter(
-                alarmHourAdapter = intAdapter,
-                alarmMinuteAdapter = intAdapter,
-                reminderHourAdapter = intAdapter,
-                reminderMinuteAdapter = intAdapter,
-                smartAlarmRangeAdapter = intAdapter,
-                soundAdapter = soundAdapter,
-            ),
-            SleepMusicEntityAdapter = SleepMusicEntity.Adapter(
-                volumeAdapter = floatAdapter,
-                categoryAdapter = categoryAdapter,
-            ),
-            SleepSessionEntityAdapter = SleepSessionEntity.Adapter(
-                dateAdapter = localDateAdapter,
-                wakeTimeAdapter = localDateTimeAdapter,
-                stageTimelineAdapter = sleepStageListAdapter,
-                stagesDistributionAdapter = sleepStageTypeMapAdapter,
-                wakeCountAdapter = intAdapter,
-                sleepEfficiencyAdapter = intAdapter,
-                environmentHistoryAdapter = environmentHistoryAdapter,
-                environmentFlagsAdapter = environmentFlagsAdapter,
-                environmentStatsAdapter = environmentStatsAdapter
-            ),
-            AuthInfoEntityAdapter = AuthInfoEntity.Adapter(
-                providerAdapter = providerAdapter
-            ),
-            SleepStageEntityAdapter = SleepStageEntity.Adapter(
-                startTimeAdapter = localDateTimeAdapter,
-                endTimeAdapter = localDateTimeAdapter,
-                durationAdapter = durationAdapter
-            ),
-            UserEntityAdapter = UserEntity.Adapter(
-                createdAtAdapter = localDateTimeAdapter,
-                updatedAtAdapter = localDateTimeAdapter,
-                lastLoginAtAdapter = localDateTimeAdapter
-            )
-        ).also {
+        return SleepDatabaseFactory.create(driver).also {
             prepopulateMusicCatalog(it)
             syncPremiumMusic(it)
+            syncMusicCategories(it)
             seedDefaultAlarmIfMissing(it)
         }
     }
@@ -202,6 +53,7 @@ object DatabaseHolder {
             sound = Alarm.Sound.DEFAULT,
         )
     }
+    /** 카탈로그에 넣을 곡 하나(음원 이름, 카테고리, 프리미엄 여부). */
     private data class SeedMusic(
         val musicName: String,
         val category: MusicCategory,
@@ -209,35 +61,71 @@ object DatabaseHolder {
     )
 
     private val seedMusic = listOf(
-        SeedMusic("rain",MusicCategory.NATURE),
-        SeedMusic("cricket",MusicCategory.NATURE),
-        SeedMusic("wave",MusicCategory.NATURE),
-        SeedMusic("campfire",MusicCategory.NATURE),
-        SeedMusic("wind",MusicCategory.NATURE),
-        SeedMusic("underwater",MusicCategory.NATURE),
+        // 🟢 자연음 (Nature)
+        SeedMusic("sleeper_train_cabin", MusicCategory.NATURE, isPremium = false),
+        SeedMusic("flowing_brook_stream", MusicCategory.NATURE, isPremium = false),
+        SeedMusic("winter_night_wind", MusicCategory.NATURE, isPremium = false),
+        SeedMusic("crackling_campfire", MusicCategory.NATURE, isPremium = false),
+        SeedMusic("tent_rain_camping", MusicCategory.NATURE, isPremium = false),
+        SeedMusic("rolling_ocean_waves", MusicCategory.NATURE, isPremium = false),
+        SeedMusic("bamboo_forest_drizzle", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("dawn_lake_water", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("snow_footsteps", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("cat_purring_soft", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("tropical_rainforest_night", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("thunder_and_rain", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("roof_rain_sound", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("late_night_quiet_cafe", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("antique_clock_ticking", MusicCategory.NATURE, isPremium = true),
 
-        SeedMusic("meditation", MusicCategory.AMBIENT),
-        SeedMusic("piano",MusicCategory.AMBIENT),
-        SeedMusic("relaxation",MusicCategory.AMBIENT),
-        SeedMusic("space",MusicCategory.AMBIENT),
+        // 🟢 멜로디 (Melody / Ambient)
+        SeedMusic("bach_aria_melody", MusicCategory.AMBIENT, isPremium = false),
+        SeedMusic("harp_piano_waltz", MusicCategory.AMBIENT, isPremium = false),
+        SeedMusic("saint_saens_the_swan", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("synth_piano_ambient", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("gentle_harp_melody", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("cosmic_space_ambient", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("chopin_nocturne", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("satie_gymnopedie_no1", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("brahms_lullaby", MusicCategory.AMBIENT, isPremium = true),
 
-        // WAVE(뇌파)는 .ogg 에셋이 아니라 AndroidBrainwaveEngine이 실시간 합성하므로
-        // isAssetAvailable 체크를 거치지 않고 항상 카탈로그에 노출한다.
+        // 🧠 뇌파 (Wave) — 음원 파일 없이 BrainwaveEngine 이 실시간 합성한다. 페이월 혜택이라 전부 프리미엄.
         SeedMusic("delta", MusicCategory.WAVE, isPremium = true),
+        SeedMusic("low_delta", MusicCategory.WAVE, isPremium = true),
         SeedMusic("theta", MusicCategory.WAVE, isPremium = true),
+        SeedMusic("high_theta", MusicCategory.WAVE, isPremium = true),
+        SeedMusic("low_alpha", MusicCategory.WAVE, isPremium = true),
         SeedMusic("alpha", MusicCategory.WAVE, isPremium = true),
+        SeedMusic("high_alpha", MusicCategory.WAVE, isPremium = true),
+        SeedMusic("smr", MusicCategory.WAVE, isPremium = true),
         SeedMusic("binaural", MusicCategory.WAVE, isPremium = true),
+        SeedMusic("gamma", MusicCategory.WAVE, isPremium = true),
     )
     private val premiumMusicNames: Set<String> =
         seedMusic.filter { it.isPremium }.map { it.musicName }.toSet()
+    /** 시드 목록 기준으로 이미 저장된 곡들의 프리미엄 표시를 다시 맞춘다(앱 업데이트로 바뀐 경우 반영). */
     private fun syncPremiumMusic(db: SleepDatabase) {
         db.sleepMusicEntityQueries.markPremiumMusic(premiumMusicNames)
         db.sleepMusicEntityQueries.markFreeMusic(premiumMusicNames)
     }
+
+    /**
+     * 시드 목록 기준으로 이미 저장된 곡들의 카테고리(자연/멜로디/뇌파)를 다시 맞춘다.
+     * INSERT OR IGNORE 라서 예전 분류로 들어간 기존 설치에는 시드 변경이 반영되지 않았다
+     * (예: 예전 빌드에서 바흐가 자연, 텐트 빗소리·파도가 멜로디로 들어가 있던 기기).
+     */
+    private fun syncMusicCategories(db: SleepDatabase) {
+        db.sleepMusicEntityQueries.transaction {
+            seedMusic.forEach { seed ->
+                db.sleepMusicEntityQueries.updateMusicCategory(seed.category, seed.musicName)
+            }
+        }
+    }
+    /** 시드 곡을 INSERT OR IGNORE로 넣는다. 음원 파일이 번들에 없는 곡은 건너뛴다. */
     private suspend fun prepopulateMusicCatalog(db: SleepDatabase) {
         seedMusic.forEach { seed ->
-            val needsAsset = seed.category != MusicCategory.WAVE
-            if (needsAsset && !isAssetAvailable(seed.musicName)) return@forEach
+            // 뇌파는 합성음이라 번들 음원이 없다 — 파일 검사를 건너뛴다.
+            if (seed.category != MusicCategory.WAVE && !isAssetAvailable(seed.musicName)) return@forEach
             db.sleepMusicEntityQueries.insertOrIgnoreMusic(
                 SleepMusicEntity(
                     musicName = seed.musicName,
@@ -258,6 +146,7 @@ object DatabaseHolder {
         }
     }
 
+    /** `files/sleep_<이름>.ogg`가 앱 번들에 있는지. */
     private suspend fun isAssetAvailable(musicName: String): Boolean =
         runCatching { Res.readBytes("files/sleep_$musicName.ogg") }
             .getOrNull()

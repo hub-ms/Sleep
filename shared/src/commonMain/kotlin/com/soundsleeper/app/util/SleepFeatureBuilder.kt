@@ -4,9 +4,7 @@ import com.soundsleeper.app.platform.AccelChannels
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
-import kotlin.math.floor
 import kotlin.math.ln
-import kotlin.math.pow
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -55,19 +53,6 @@ object SleepFeatureBuilder {
             .coerceAtMost(1.0)
             .toFloat()
     }
-
-    /**
-     * timeFeature(0~1)를 컨텍스트 트랜스포머의 시간대 FiLM 조건화용 정수 버킷 인덱스로
-     * 양자화합니다. ml/script/preprocess.py의 time_feature_bucket()과 같은 식이어야 하고,
-     * nBuckets 기본값 8은 train.py의 N_TIME_BUCKETS와 맞춥니다.
-     */
-    fun timeFeatureBucket(timeFeature: Float, nBuckets: Int = 8): Int {
-        val idx = (timeFeature * nBuckets).toInt()
-        return idx.coerceIn(0, nBuckets - 1)
-    }
-
-    /** 활동량 크기 = 가속도 벡터 크기. 추세/변동성 채널의 기반 신호입니다. */
-    fun activityMagnitude(x: Float, y: Float, z: Float): Float = sqrt(x * x + y * y + z * z)
 
     /** 에포크 평균에서 각 축이 얼마나 벗어났는지의 L1 합. */
     fun computeTilt(x: Float, y: Float, z: Float, avgX: Float, avgY: Float, avgZ: Float): Float =
@@ -149,19 +134,12 @@ object SleepFeatureBuilder {
 
     /**
      * 한 에포크의 scalar_input (NUM_SCALARS=19) 를 조립합니다.
-     * 순서·정의는 `preprocess.py` 의 build_epoch_scalars / build_hr_scalars 와
+     * 순서·정의는 `preprocess.py` 의 build_epoch_scalars 와
      * **완전히 같아야** 합니다 — 어긋나면 모델이 조용히 엉뚱한 특징을 받습니다
      * (SleepFeatureBuilderParityTest 가 검사합니다).
      *
-     * 심박 6열은 [bpmHistory] 가 null 이거나 창이 모자라면 **전부 0** 입니다. 폰에는 심박
-     * 센서가 없기 때문인데, 이게 안전한 이유는 학습에서 `train.py --hr-dropout` 이 창 단위로
-     * 심박을 꺼 가며 **정확히 이 상태**를 보여 줬기 때문입니다. 워치(Health Connect)가
-     * 붙으면 [bpmHistory] 만 넘기면 됩니다.
-     *
-     * ⚠️ 심박 특징을 개별 인자로 받지 않고 **이력(history)** 으로 받는 이유: 5개 중 4개가
-     * 여러 에포크 창을 봐야 하고(var5·var15·rmssd·rel), 그 창 정의가 파이썬과 어긋나면
-     * 조용히 틀린다. 창 계산을 [computeHrScalars] 한 곳에 모아 파이썬
-     * `build_hr_scalars` 를 그대로 옮긴다.
+     * 심박 6열(hr_*)은 모델 입력 계약상 자리만 있고 **항상 0** 입니다(심박 수집 경로 없음).
+     * 학습의 `train.py --hr-dropout 1.0` 이 정확히 이 상태를 보여 주므로 안전합니다.
      *
      * 호흡 주기성(breath_regularity)은 초음파 호흡 측정에서 추출한 값입니다.
      * 앱에서 초음파 호흡 측정이 활성화되면 [breathRegularity] 에 0~1 값이 채워지고,
@@ -172,9 +150,6 @@ object SleepFeatureBuilder {
      * @param recentMeans 과거 에포크들의 활동량 평균(시간순, 현재 에포크는 포함하지 않음)
      * @param actMean 현재 에포크의 활동량 평균
      * @param timeFeature 세션 경과시간 / 8시간 (0~1)
-     * @param bpmHistory 세션 시작부터 **현재 에포크까지**의 에포크별 BPM(시간순).
-     *   심박이 없는 에포크는 null. 전체가 null 이면 심박 열이 전부 0 이 됩니다.
-     *   `hr_rel` 의 분모가 **누적** 중앙값이라 창 길이가 아니라 **세션 전체**가 필요합니다.
      * @param breathRegularity 호흡 주기성(0~1). 초음파 호흡 파형의 자기상관 주기성.
      *   깊은수면은 규칙적(0.62), Wake 는 불규칙(0.19). 없으면 0.
      */
@@ -183,7 +158,6 @@ object SleepFeatureBuilder {
         recentMeans: List<Float>,
         actMean: Float,
         timeFeature: Float,
-        bpmHistory: List<Float?>? = null,
         breathRegularity: Float = 0f,
     ): FloatArray {
         // 3분·5분 두 창에서 각각 추세와 변동성을 구한다(논문 3의 이중 창 근거).
@@ -197,13 +171,21 @@ object SleepFeatureBuilder {
         var tiltSum = 0.0
         for (sample in rawEpoch) tiltSum += sample.getOrElse(AccelChannels.CH_TILT) { 0f }
         val tiltMean = if (rawEpoch.isEmpty()) 0f else (tiltSum / rawEpoch.size).toFloat()
+        // act_mean_log 열은 반송파의 log1p 가 **아니다**. 반송파가 tilt 평균이 되면서
+        // SC_TILT_MEAN 과 완전히 중복되기 때문에, 에포크 안의 **p95 tilt** 를 쓴다
+        // (평균이 지우는 짧은 체동을 잡고 임계값 파라미터가 없다).
+        val tiltP95 = percentileLinear(
+            FloatArray(rawEpoch.size) { rawEpoch[it].getOrElse(AccelChannels.CH_TILT) { 0f } },
+            95f,
+        )
 
         return FloatArray(AccelChannels.NUM_SCALARS).also {
             it[AccelChannels.SC_ACT_VAR_3MIN] = var3
             it[AccelChannels.SC_ACT_TREND_3MIN] = trend3
             it[AccelChannels.SC_ACT_VAR_5MIN] = var5
             it[AccelChannels.SC_ACT_TREND_5MIN] = trend5
-            it[AccelChannels.SC_ACT_MEAN_LOG] = ln(1.0 + maxOf(actMean.toDouble(), 0.0)).toFloat()
+            it[AccelChannels.SC_ACT_MEAN_LOG] =
+                ln(1.0 + maxOf(tiltP95.toDouble(), 0.0)).toFloat()
             it[AccelChannels.SC_TIME_FEATURE] = timeFeature
             it[AccelChannels.SC_CYCLE_SIN] = cycSin
             it[AccelChannels.SC_CYCLE_COS] = cycCos
@@ -211,113 +193,9 @@ object SleepFeatureBuilder {
             it[AccelChannels.SC_GRAVITY_Y] = gy
             it[AccelChannels.SC_GRAVITY_Z] = gz
             it[AccelChannels.SC_TILT_MEAN] = tiltMean
-            // 심박 6열. 창이 모자라면 computeHrScalars 가 전부 0 + 플래그 0 을 돌려주고,
-            // 그건 학습의 드롭아웃 상태와 같다.
-            if (bpmHistory != null) {
-                val hr = computeHrScalars(bpmHistory)
-                it[AccelChannels.SC_HR_DBPM] = hr[0]
-                it[AccelChannels.SC_HR_VAR5] = hr[1]
-                it[AccelChannels.SC_HR_REL] = hr[2]
-                it[AccelChannels.SC_HR_VAR15] = hr[3]
-                it[AccelChannels.SC_HR_RMSSD] = hr[4]
-                it[AccelChannels.SC_HR_AVAILABLE] = hr[5]
-            }
             // 호흡 주기성 — 초음파 호흡 측정에서 추출한 값. 없으면 0.
             it[AccelChannels.SC_BREATH_REGULARITY] = breathRegularity
         }
-    }
-
-    /**
-     * 한 에포크 구간에서 워치가 준 bpm 표본들을 **그 에포크의 대표 bpm** 하나로 줄입니다.
-     * 표본이 없으면 null(= 그 에포크는 심박 없음).
-     *
-     * **중앙값**인 이유: 학습 데이타의 에포크 bpm 도 중앙값이다
-     * (`ml/script/make_dataset.py` 의 `heart_rate_for_epoch` 가 구간 표본의 median 을
-     * 취한다). 평균을 쓰면 학습과 다른 통계가 들어가고, 워치가 간혹 뱉는 튀는 표본
-     * 하나에 끌린다 — 실제 데이타에 96 → 56 → 50 bpm 같은 구간이 있다.
-     */
-    fun epochBpmFromSamples(samples: FloatArray): Float? {
-        if (samples.isEmpty()) return null
-        val sorted = samples.sortedArray()
-        val mid = sorted.size / 2
-        return if (sorted.size % 2 == 1) sorted[mid] else (sorted[mid - 1] + sorted[mid]) / 2f
-    }
-
-    /**
-     * 에포크별 BPM 이력에서 **현재(마지막) 에포크**의 심박 6열을 만듭니다.
-     * 파이썬 `preprocess.build_hr_scalars` 의 마지막 행과 같은 값이어야 합니다.
-     *
-     * 돌려주는 순서: `[hr_dbpm, hr_var5, hr_rel, hr_var15, hr_rmssd, hr_available]`.
-     *
-     * 규칙(파이썬과 동일):
-     *  · 모든 창이 **인과적**이다 — 과거만 본다. 앱은 스트리밍이라 미래 창을 쓰면
-     *    학습/서빙이 어긋난다.
-     *  · 가용 판정은 **hr_var5 기준**이다. `hr_dbpm` 은 첫 에포크에서 반드시 결측이라
-     *    그걸 기준으로 삼으면 세션마다 첫 에포크를 통째로 버린다.
-     *  · 표준편차는 **모표준편차**(ddof=0)다 — numpy `np.std` 기본값과 맞춘다.
-     *  · 가용인데 특정 창이 아직 모자라면 그 열만 0 이다(플래그는 1). 값 0 은
-     *    "이 창에서는 정의되지 않음"을 뜻하고 정규화 통계도 그렇게 본다.
-     */
-    fun computeHrScalars(bpmHistory: List<Float?>): FloatArray {
-        val out = FloatArray(AccelChannels.NUM_HR_COLUMNS)
-        val n = bpmHistory.size
-        if (n == 0) return out
-        val i = n - 1
-
-        // 에포크 간 차분. 양쪽이 다 있어야 정의된다(파이썬도 같다).
-        fun diffAt(k: Int): Float? {
-            if (k <= 0) return null
-            val a = bpmHistory[k] ?: return null
-            val b = bpmHistory[k - 1] ?: return null
-            return a - b
-        }
-
-        // 모표준편차(ddof=0). 유효 값이 2개 미만이면 null.
-        fun stdOfWindow(span: Int): Float? {
-            val vals = ArrayList<Float>(span)
-            for (k in maxOf(0, i - span + 1)..i) bpmHistory[k]?.let { vals.add(it) }
-            if (vals.size < 2) return null
-            var mean = 0.0
-            for (v in vals) mean += v
-            mean /= vals.size
-            var sq = 0.0
-            for (v in vals) sq += (v - mean) * (v - mean)
-            return sqrt(sq / vals.size).toFloat()
-        }
-
-        val var5 = stdOfWindow(AccelChannels.HR_VAR_LOOKBACK) ?: return out
-        // 가용하지 않으면 전부 0 으로 둔 채 돌려준다.
-
-        out[1] = var5
-        out[AccelChannels.NUM_HR_COLUMNS - 1] = 1f
-        diffAt(i)?.let { out[0] = abs(it) }
-        stdOfWindow(AccelChannels.HR_VAR15_LOOKBACK)?.let { out[3] = it }
-
-        // hr_rmssd: 최근 창의 차분 RMS. 유효 차분이 2개 미만이면 0 으로 둔다.
-        val diffs = ArrayList<Float>(AccelChannels.HR_RMSSD_LOOKBACK)
-        for (k in maxOf(0, i - AccelChannels.HR_RMSSD_LOOKBACK + 1)..i) {
-            diffAt(k)?.let { diffs.add(it) }
-        }
-        if (diffs.size >= 2) {
-            var sq = 0.0
-            for (v in diffs) sq += v.toDouble() * v
-            out[4] = sqrt(sq / diffs.size).toFloat()
-        }
-
-        // hr_rel: 현재 bpm ÷ **누적** 중앙값(세션 시작부터 지금까지의 유효 bpm).
-        val cur = bpmHistory[i]
-        if (cur != null) {
-            val past = ArrayList<Float>(n)
-            for (k in 0..i) bpmHistory[k]?.let { past.add(it) }
-            if (past.isNotEmpty()) {
-                past.sort()
-                val mid = past.size / 2
-                val med = if (past.size % 2 == 1) past[mid]
-                else (past[mid - 1] + past[mid]) / 2f
-                if (med > 0f) out[2] = cur / med
-            }
-        }
-        return out
     }
 
     /**
@@ -330,18 +208,44 @@ object SleepFeatureBuilder {
         return sin(phase).toFloat() to cos(phase).toFloat()
     }
 
-    /** 에포크의 평균 활동량(가속도 벡터 크기의 평균). 추세/변동성 버퍼에 쌓는 값입니다. */
+    /**
+     * 에포크의 평균 활동량 = **tilt 평균**. 추세/변동성 버퍼에 쌓는 값입니다.
+     *
+     * 2026-11-16: `activityMagnitude`(= |a|) 평균에서 바꿨습니다. 그쪽은 중력에 지배돼
+     * 사실상 상수였고(배포 상수가 증거: act_mean_log 평균 0.692425 = ln(1+1.0),
+     * 표준편차 0.003325), 정규화하면 상수를 0.0033 으로 나눈 증폭 노이즈가 됩니다.
+     * tilt 는 에포크 평균을 뺀 L1 편차라 중력 DC 가 정의상 제거됩니다.
+     * ml/script/preprocess.py 의 `epoch_activity()` 와 같은 식이어야 합니다.
+     */
     fun epochActivityMean(resampled: List<FloatArray>): Float {
         if (resampled.isEmpty()) return 0f
+        val (avgX, avgY, avgZ) = epochMeanAccel(resampled)
         var sum = 0.0
         for (sample in resampled) {
-            sum += activityMagnitude(
+            sum += computeTilt(
                 sample.getOrElse(AccelChannels.CH_ACCEL_X) { 0f },
                 sample.getOrElse(AccelChannels.CH_ACCEL_Y) { 0f },
                 sample.getOrElse(AccelChannels.CH_ACCEL_Z) { 1f },
+                avgX, avgY, avgZ,
             )
         }
         return (sum / resampled.size).toFloat()
+    }
+
+    /**
+     * numpy `np.percentile(v, q)` 기본값(선형 보간)과 같은 분위수.
+     * act_mean_log 열이 이 식을 쓰므로 파이썬과 비트 단위로 맞아야 합니다.
+     */
+    fun percentileLinear(values: FloatArray, q: Float): Float {
+        if (values.isEmpty()) return 0f
+        val sorted = values.sortedArray()
+        if (sorted.size == 1) return sorted[0]
+        val pos = (q / 100f).toDouble() * (sorted.size - 1)
+        val lo = kotlin.math.floor(pos).toInt()
+        val hi = kotlin.math.ceil(pos).toInt()
+        if (lo == hi) return sorted[lo]
+        val frac = (pos - lo).toFloat()
+        return sorted[lo] + (sorted[hi] - sorted[lo]) * frac
     }
 
     /**
@@ -376,175 +280,5 @@ object SleepFeatureBuilder {
             })
         }
         return result
-    }
-
-    // ============================================================
-    // 오디오 멜스펙토그램 (신규 — 마이크 입력을 모델이 쓸 입력으로 바꾸는 계산)
-    // ============================================================
-    // ⚠️ ml/script/preprocess.py의 audio_epoch_to_melspec() / build_mel_filterbank()와
-    // 반드시 같은 식이어야 합니다. ParityFixture(rawAudioSamples/expectedMelFrames)가
-    // 이 함수들의 출력을 학습 쪽 계산과 대조합니다(SleepFeatureBuilderParityTest 참고).
-    //
-    // n_fft가 512(2의 거듭제곱)인 이유: numpy(np.fft.fft, 학습 쪽)는 임의 길이를 처리하지만,
-    // 여기 fftInPlace는 radix-2 Cooley-Tukey라 2의 거듭제곱 길이만 올바릅니다. 두 구현이
-    // 같은 알고리즘을 공유하도록 학습 쪽 n_fft를 512로 맞췄습니다(ml/script/preprocess.py 참고).
-
-    /** 모델이 기대하는 오디오 샘플레이트(Hz). 원본(APSAA/AI-Hub, 폰 마이크 등)이 더 높은 샘플레이트여도 학습 전처리에서 이 값으로 다운샘플링합니다. */
-    const val AUDIO_SAMPLE_RATE = 16000
-
-    /** FFT 프레임 길이(샘플). 16kHz에서 32ms. 반드시 2의 거듭제곱. */
-    const val AUDIO_N_FFT = 512
-
-    /** 프레임 간 이동 간격(샘플). 16kHz에서 16ms(50% 오버랩). */
-    const val AUDIO_HOP_LENGTH = 256
-
-    /** 멜 필터뱅크 빈 개수. */
-    const val AUDIO_N_MELS = 40
-
-    private fun hzToMel(hz: Double): Double = 2595.0 * (ln(1.0 + hz / 700.0) / ln(10.0))
-
-    private fun melToHz(mel: Double): Double = 700.0 * (10.0.pow(mel / 2595.0) - 1.0)
-
-    /**
-     * 표준 삼각형 멜 필터뱅크. shape (nMels, nFft/2+1) — 전력 스펙트럼(0~Nyquist)에 곱해
-     * 멜 에너지를 얻습니다. preprocess.py의 build_mel_filterbank()와 동일한 식입니다.
-     */
-    fun buildMelFilterbank(
-        sampleRate: Int = AUDIO_SAMPLE_RATE,
-        nFft: Int = AUDIO_N_FFT,
-        nMels: Int = AUDIO_N_MELS,
-        fMin: Double = 0.0,
-        fMax: Double = sampleRate / 2.0,
-    ): Array<FloatArray> {
-        val nBins = nFft / 2 + 1
-        val melMin = hzToMel(fMin)
-        val melMax = hzToMel(fMax)
-        val melPoints = DoubleArray(nMels + 2) { i -> melMin + (melMax - melMin) * i / (nMels + 1) }
-        val binPoints = IntArray(nMels + 2) { i ->
-            val hz = melToHz(melPoints[i])
-            floor((nFft + 1) * hz / sampleRate).toInt().coerceIn(0, nBins - 1)
-        }
-
-        val fb = Array(nMels) { FloatArray(nBins) }
-        for (m in 1..nMels) {
-            val fPrev = binPoints[m - 1]
-            val fCurr = binPoints[m]
-            val fNext = binPoints[m + 1]
-            if (fCurr > fPrev) {
-                for (k in fPrev..fCurr) {
-                    fb[m - 1][k] = (k - fPrev).toFloat() / (fCurr - fPrev).toFloat()
-                }
-            }
-            if (fNext > fCurr) {
-                for (k in fCurr..fNext) {
-                    fb[m - 1][k] = (fNext - k).toFloat() / (fNext - fCurr).toFloat()
-                }
-            }
-        }
-        return fb
-    }
-
-    /** SensorBridge.kt의 hannWindow와 같은 공식(0.5*(1-cos(2*pi*n/(N-1)))). */
-    private fun hannWindow(n: Int): DoubleArray = DoubleArray(n) { i ->
-        0.5 * (1.0 - cos(2.0 * PI * i / (n - 1)))
-    }
-
-    /**
-     * 제자리(in-place) radix-2 FFT. SensorBridge.kt의 fftInPlace(노이즈 dB 계산용)와 같은
-     * 알고리즘을 멜스펙토그램 전용으로 별도 구현한 것입니다(서로 다른 용도/크기라 공유하지
-     * 않고 독립적으로 둡니다 — 노이즈 계산 경로를 건드리지 않기 위함).
-     */
-    private fun fftInPlace(re: DoubleArray, im: DoubleArray) {
-        val n = re.size
-        var j = 0
-        for (i in 0 until n) {
-            if (i < j) {
-                val tRe = re[i]; re[i] = re[j]; re[j] = tRe
-                val tIm = im[i]; im[i] = im[j]; im[j] = tIm
-            }
-            var m = n shr 1
-            while (m in 1..j) {
-                j -= m
-                m = m shr 1
-            }
-            j += m
-        }
-        var len = 2
-        while (len <= n) {
-            val ang = 2.0 * PI / len
-            val wlenRe = cos(ang)
-            val wlenIm = -sin(ang)
-            var i = 0
-            while (i < n) {
-                var wRe = 1.0
-                var wIm = 0.0
-                for (k in 0 until len / 2) {
-                    val uRe = re[i + k]
-                    val uIm = im[i + k]
-                    val vRe = re[i + k + len / 2] * wRe - im[i + k + len / 2] * wIm
-                    val vIm = re[i + k + len / 2] * wIm + im[i + k + len / 2] * wRe
-                    re[i + k] = uRe + vRe
-                    im[i + k] = uIm + vIm
-                    re[i + k + len / 2] = uRe - vRe
-                    im[i + k + len / 2] = uIm - vIm
-                    val nextWRe = wRe * wlenRe - wIm * wlenIm
-                    wIm = wRe * wlenIm + wIm * wlenRe
-                    wRe = nextWRe
-                }
-                i += len
-            }
-            len = len shl 1
-        }
-    }
-
-    /**
-     * 한 epoch(30초)의 raw 오디오 샘플(mono)을 (nFrames, nMels) 로그-멜 에너지로 변환합니다.
-     * preprocess.py의 audio_epoch_to_melspec()과 동일한 순서(Hann 윈도우 -> FFT -> 전력
-     * 스펙트럼 -> 멜 필터뱅크 곱 -> log)입니다. melFb를 미리 만들어 넘기면(여러 프레임/에포크에
-     * 재사용) 매 호출마다 필터뱅크를 다시 만들지 않아 빠릅니다.
-     */
-    fun audioEpochToMelSpectrogram(
-        samples: FloatArray,
-        sampleRate: Int = AUDIO_SAMPLE_RATE,
-        nMels: Int = AUDIO_N_MELS,
-        nFft: Int = AUDIO_N_FFT,
-        hopLength: Int = AUDIO_HOP_LENGTH,
-        melFb: Array<FloatArray>? = null,
-    ): Array<FloatArray> {
-        val fb = melFb ?: buildMelFilterbank(sampleRate, nFft, nMels)
-        val window = hannWindow(nFft)
-
-        val padded = if (samples.size < nFft) {
-            FloatArray(nFft).also { samples.copyInto(it) }
-        } else {
-            samples
-        }
-        val n = padded.size
-        val nFrames = (1 + (n - nFft) / hopLength).coerceAtLeast(1)
-        val eps = 1e-10
-
-        return Array(nFrames) { frameIdx ->
-            val start = frameIdx * hopLength
-            val re = DoubleArray(nFft)
-            val im = DoubleArray(nFft)
-            for (i in 0 until nFft) {
-                val sampleIdx = start + i
-                val v = if (sampleIdx < padded.size) padded[sampleIdx].toDouble() else 0.0
-                re[i] = v * window[i]
-            }
-            fftInPlace(re, im)
-
-            val nBins = nFft / 2 + 1
-            val power = DoubleArray(nBins) { k -> re[k] * re[k] + im[k] * im[k] }
-
-            FloatArray(nMels) { melIdx ->
-                var energy = 0.0
-                val filter = fb[melIdx]
-                for (k in 0 until nBins) {
-                    energy += filter[k] * power[k]
-                }
-                ln(energy + eps).toFloat()
-            }
-        }
     }
 }

@@ -2,6 +2,7 @@ package com.soundsleeper.app.domain.model
 
 import kotlinx.serialization.Serializable
 
+/** 측정 중 30초마다 모으는 환경 정보(소음 스냅샷, 통계, 위험 표시). */
 @Serializable
 data class EnvironmentFeature(
     val timestamp: Long,
@@ -9,6 +10,7 @@ data class EnvironmentFeature(
     val stats: Statistics,
     val flag: Flag
 ) {
+    /** 그 시점의 소음(dB). 세션에 저장되는 환경 기록의 단위다. */
     @Serializable
     data class Snapshot(
         val noise: Float,

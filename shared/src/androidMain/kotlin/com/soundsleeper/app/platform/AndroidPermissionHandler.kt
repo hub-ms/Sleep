@@ -3,7 +3,6 @@ package com.soundsleeper.app.platform
 import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationManager
-import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -22,7 +21,10 @@ import androidx.core.content.ContextCompat
 import com.soundsleeper.app.enum_.PermissionType
 import androidx.core.net.toUri
 import com.soundsleeper.app.ui.onboarding.PermissionContract
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaLog
 
+/** Activity Result 런처를 묶어 둔 [PermissionHandler]. 런처는 [rememberPermissionHandler]가 화면 수명에 맞춰 만든다. */
 class AndroidPermissionHandler(
     private val context: Context,
     private val onLaunchAudio: () -> Unit,
@@ -33,6 +35,7 @@ class AndroidPermissionHandler(
     private val onLaunchFullScreenIntent: () -> Unit,
 ) : PermissionHandler {
     override fun checkPermissionState(): PermissionContract.State {
+        /** 런타임 권한 하나가 허용됐는지. */
         fun isGranted(permission: String) =
             ContextCompat.checkSelfPermission(context, permission) == PackageManager.PERMISSION_GRANTED
 
@@ -47,13 +50,17 @@ class AndroidPermissionHandler(
                 alarmManager.canScheduleExactAlarms(),
             fullScreenIntentGranted = Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE ||
                 notificationManager.canUseFullScreenIntent(),
-        )
+        ).also(::logIfChanged)
     }
 
-    override fun requestTrackingPermissions() = onLaunchTrackingPermissions()
+    override fun requestTrackingPermissions() {
+        QaLog.log(QaEvent.PERM_RESULT, "step" to "request", "type" to "TRACKING(AUDIO+NOTIFICATION)")
+        onLaunchTrackingPermissions()
+    }
 
     override fun request(type: PermissionType) {
         Log.d("PermissionCheck", "Requesting permission: $type")
+        QaLog.log(QaEvent.PERM_RESULT, "step" to "request", "type" to type)
         when (type) {
             PermissionType.AUDIO -> onLaunchAudio()
             PermissionType.NOTIFICATION -> onLaunchNotification()
@@ -64,12 +71,16 @@ class AndroidPermissionHandler(
     }
 }
 
+/** 권한 요청 런처들과 설정 화면 이동 런처를 등록하고, 결과를 [onResult]로 돌려주는 핸들러를 만든다. */
 @Composable
 actual fun rememberPermissionHandler(
     onResult: (PermissionType, Boolean) -> Unit
 ): PermissionHandler {
     val context = LocalContext.current
-    val currentOnResult by rememberUpdatedState(onResult)
+    val currentOnResult by rememberUpdatedState<(PermissionType, Boolean) -> Unit> { type, granted ->
+        QaLog.log(QaEvent.PERM_RESULT, "step" to "result", "type" to type, "granted" to granted)
+        onResult(type, granted)
+    }
 
     val trackingPermissionsLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -189,26 +200,48 @@ actual fun rememberPermissionHandler(
 
 actual val isAndroidPlatform: Boolean = true
 
+/**
+ * "제한 없음 / 최적화 / 제한" 라디오 버튼이 있는 **앱별 배터리 사용 화면**으로 바로 보낸다.
+ * 그 화면이 없는 기기에서만 배터리 최적화 목록 → 앱 정보 순으로 물러난다.
+ *
+ * 예전 1순위였던 삼성 디바이스 케어(com.samsung.android.lool) 화면은 앱별 설정이 아니라 기기 전체
+ * 배터리 화면이라 사용자가 앱을 다시 찾아 들어가야 했다. 그래서 뺐다.
+ * ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS 팝업은 정책 위반 소지가 있어 쓰지 않는다.
+ */
 private fun openBatteryOptimizationSettingsFallback(
     context: Context,
     launcher: androidx.activity.result.ActivityResultLauncher<Intent>
 ) {
-    // 1순위: 삼성 스마트 매니저 배터리 설정 화면
-    val samsungIntent = Intent().apply {
-        component = ComponentName(
-            "com.samsung.android.lool",
-            "com.samsung.android.sm.ui.battery.BatteryActivity"
-        )
+    val packageUri = "package:${context.packageName}".toUri()
+    val candidates = buildList {
+        // AOSP·삼성(One UI)·픽셀 공통: 설정 > 앱 > 배터리 의 앱별 상세(AdvancedPowerUsageDetail).
+        add(Intent("android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL").setData(packageUri))
+        // API 31+ 공개 액션. 기기에 따라 위와 같은 화면으로 열린다.
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            add(Intent("android.settings.APP_BATTERY_SETTINGS").setData(packageUri))
+        }
+        // 앱별 화면이 없으면 배터리 최적화 앱 목록.
+        add(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+        // 최후: 앱 정보.
+        add(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).setData(packageUri))
     }
+    for (intent in candidates) {
+        // 처리할 화면이 없으면 launch 가 ActivityNotFoundException 을 던진다 → 다음 후보로.
+        // (resolveActivity 는 Android 11+ 패키지 가시성 때문에 설정 앱도 못 찾을 수 있어 쓰지 않는다.)
+        if (runCatching { launcher.launch(intent) }.isSuccess) return
+    }
+}
 
-    // 2순위: 가장 안전하고 구글이 권장하는 앱 상세 설정 화면
-    val appDetailsIntent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-        data = "package:${context.packageName}".toUri()
-    }
+/** 권한 상태가 바뀌었을 때만 PERM_RESULT(step=state)를 남긴다. 설정에서 권한을 끄고 돌아온 경우(PERM01) 판정용. */
+private var lastQaPermissionState: PermissionContract.State? = null
 
-    runCatching {
-        launcher.launch(samsungIntent)
-    }.onFailure {
-        launcher.launch(appDetailsIntent)
-    }
+private fun logIfChanged(state: PermissionContract.State) {
+    if (!QaLog.isEnabled || state == lastQaPermissionState) return
+    lastQaPermissionState = state
+    QaLog.log(
+        QaEvent.PERM_RESULT, "step" to "state",
+        "audio" to state.audio, "notification" to state.notification,
+        "batteryOptIgnored" to state.batteryOptimizationIgnored,
+        "exactAlarm" to state.exactAlarmGranted, "fullScreenIntent" to state.fullScreenIntentGranted,
+    )
 }

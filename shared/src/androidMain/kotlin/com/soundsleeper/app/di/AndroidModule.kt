@@ -2,30 +2,34 @@
 
 package com.soundsleeper.app.di
 
+import io.ktor.client.plugins.HttpTimeout
+import com.soundsleeper.app.data.remote.legal.LegalPagesApi
 import android.content.Context
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.media3.common.util.UnstableApi
 import cafe.adriel.voyager.core.annotation.InternalVoyagerApi
 import com.russhwolf.settings.ExperimentalSettingsApi
 import com.russhwolf.settings.ObservableSettings
+import com.soundsleeper.app.data.local.PendingSessionSyncStore
 import com.russhwolf.settings.SharedPreferencesSettings
-import com.russhwolf.settings.coroutines.FlowSettings
-import com.russhwolf.settings.coroutines.toFlowSettings
 import com.soundsleeper.app.platform.AndroidSocialAuthService
 import com.soundsleeper.app.AppConfig
 import com.soundsleeper.app.DatabaseHolder
 import com.soundsleeper.app.platform.SleepStageClassifier
 import com.soundsleeper.app.platform.SocialAuthManager
 import com.soundsleeper.app.platform.AndroidAudioSystem
-import com.soundsleeper.app.platform.AndroidHeartRateSource
-import com.soundsleeper.app.platform.HeartRateSource
 import com.soundsleeper.app.platform.BedtimeReminderScheduler
 import com.soundsleeper.app.platform.AndroidBedtimeReminderScheduler
+import com.soundsleeper.app.platform.AndroidTrialReminderScheduler
+import com.soundsleeper.app.platform.TrialReminderScheduler
+import com.soundsleeper.app.domain.premium.TrialReminderCoordinator
 import com.soundsleeper.app.platform.WakeAlarmScheduler
 import com.soundsleeper.app.platform.AndroidWakeAlarmScheduler
 import com.soundsleeper.app.platform.ChatSupportManager
 import com.soundsleeper.app.platform.AndroidChatSupportManager
+import com.soundsleeper.app.platform.AnalyticsTracker
 import com.soundsleeper.app.platform.CrashReporter
+import com.soundsleeper.app.platform.FirebaseAnalyticsTracker
 import com.soundsleeper.app.platform.FirebaseCrashReporter
 import com.soundsleeper.app.platform.DatabaseDriverFactory
 import com.soundsleeper.app.data.local.generated.SleepDatabase
@@ -41,7 +45,6 @@ import com.soundsleeper.app.data.remote.api.AuthApi
 import com.soundsleeper.app.data.remote.api.BillingApi
 import com.soundsleeper.app.data.remote.api.LegalApi
 import com.soundsleeper.app.domain.repository.SleepAdviceRepository
-import com.soundsleeper.app.data.remote.api.SleepApi
 import com.soundsleeper.app.data.remote.api.SleepAdviceApi
 import com.soundsleeper.app.data.remote.api.SleepSessionApi
 import com.soundsleeper.app.data.remote.api.VersionApi
@@ -52,6 +55,8 @@ import com.soundsleeper.app.platform.AesGcmSecureStorage
 import com.soundsleeper.app.platform.AndroidTrackingManager
 import com.soundsleeper.app.platform.AndroidMusicPlayer
 import com.soundsleeper.app.platform.AndroidBrainwaveEngine
+import com.soundsleeper.app.platform.AndroidMaskingSoundPlayer
+import com.soundsleeper.app.platform.MaskingSoundPlayer
 import com.soundsleeper.app.platform.BrainwaveEngine
 import com.soundsleeper.app.platform.AudioSystem
 import com.soundsleeper.app.platform.MusicPlayer
@@ -83,6 +88,9 @@ import io.ktor.http.HttpStatusCode
 import io.ktor.http.contentType
 import io.ktor.http.isSuccess
 import io.ktor.serialization.kotlinx.json.json
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaHttpPlugin
+import com.soundsleeper.app.util.qa.QaLog
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.serialization.json.Json
@@ -99,6 +107,10 @@ import kotlin.time.ExperimentalTime
     ExperimentalCoroutinesApi::class,
     ExperimentalSettingsApi::class,
 )
+/**
+ * Android 의존성 그래프(Koin): DB·DAO, HTTP 클라이언트·API, 저장소, 플랫폼 서비스, 측정 관리자.
+ * [appConfig]의 서버 주소·키·디버그 여부가 여기서 주입된다.
+ */
 fun androidModule(appConfig: AppConfig) = module {
     single { appConfig }
 
@@ -106,9 +118,6 @@ fun androidModule(appConfig: AppConfig) = module {
     single<DatabaseDriverFactory> { DatabaseDriverFactory(androidContext()) }
 
     single<AudioSystem> { AndroidAudioSystem(androidContext()) }
-    // 스마트워치 심박. Health Connect 가 없거나 권한이 없으면 read() 가 null 을
-    // 돌려주고 모델은 hr_available=0 으로 동작한다 — 등록만으로 안전하다.
-    single<HeartRateSource> { AndroidHeartRateSource(androidContext()) }
 
     single<HttpClient> {
         val tokenRepository: TokenRepository = get()
@@ -126,6 +135,8 @@ fun androidModule(appConfig: AppConfig) = module {
                 }
                 level = if (appConfig.isDebug) LogLevel.BODY else LogLevel.NONE
             }
+            // QA 시나리오 로그(SomniQA): method·path·status·ms 만 남긴다. QaLog 가 꺼져 있으면 그냥 통과한다.
+            install(QaHttpPlugin)
             install(Auth) {
                 bearer {
                     // BearerAuthProvider.addRequestHeaders는 기존 Authorization 헤더를 지우고
@@ -143,7 +154,11 @@ fun androidModule(appConfig: AppConfig) = module {
                         if (access != null && refresh != null) BearerTokens(access, refresh) else null
                     }
                     refreshTokens {
-                        val currentRefresh = tokenRepository.getRefreshToken() ?: return@refreshTokens null
+                        val currentRefresh = tokenRepository.getRefreshToken() ?: run {
+                            QaLog.log(QaEvent.TOKEN_REFRESH, "result" to "no_refresh_token")
+                            return@refreshTokens null
+                        }
+                        QaLog.log(QaEvent.TOKEN_REFRESH, "step" to "start", "trigger" to "401")
                         val response = client.post("${appConfig.baseUrl}auth/refresh") {
                             markAsRefreshTokenRequest()
                             header(HttpHeaders.Authorization, "Bearer $currentRefresh")
@@ -153,12 +168,15 @@ fun androidModule(appConfig: AppConfig) = module {
                                 val body = response.body<AuthInfoResponse>()
                                 tokenRepository.saveAccessToken(body.accessToken)
                                 tokenRepository.saveRefreshToken(body.refreshToken)
+                                QaLog.log(QaEvent.TOKEN_REFRESH, "result" to "ok", "status" to response.status.value)
                                 BearerTokens(body.accessToken, body.refreshToken)
                             }
                             // 서버가 refresh token을 거절한 경우에만 세션을 버린다.
                             response.status == HttpStatusCode.Unauthorized ||
                                 response.status == HttpStatusCode.BadRequest -> {
                                 Napier.w("refresh 거절(${response.status}) → 로컬 세션 정리")
+                                QaLog.log(QaEvent.TOKEN_REFRESH, "result" to "rejected", "status" to response.status.value)
+                                QaLog.log(QaEvent.SESSION_CLEARED, "reason" to "refresh_rejected", "status" to response.status.value)
                                 tokenRepository.clearAccessToken()   // Flow를 트리거해서 상태 전이 유도
                                 tokenRepository.clearRefreshToken()
                                 null
@@ -166,6 +184,7 @@ fun androidModule(appConfig: AppConfig) = module {
                             // 네트워크/서버 장애(502 등)로 토큰까지 버리면 멀쩡한 세션이 날아간다.
                             else -> {
                                 Napier.e("refresh 실패(${response.status}) → 세션은 유지")
+                                QaLog.log(QaEvent.TOKEN_REFRESH, "result" to "server_error_keep_session", "status" to response.status.value)
                                 null
                             }
                         }
@@ -204,11 +223,6 @@ fun androidModule(appConfig: AppConfig) = module {
         )
     }
     single { JwtLocalParser() }
-    single<FlowSettings> {
-        SharedPreferencesSettings(
-            androidContext().getSharedPreferences("sleepytime_prefs", Context.MODE_PRIVATE)
-        ).toFlowSettings()
-    }
 
 
     // ── 플랫폼 서비스 ────────────────────────────────────────
@@ -217,42 +231,61 @@ fun androidModule(appConfig: AppConfig) = module {
     single<WakeAlarmScheduler> { AndroidWakeAlarmScheduler(androidContext()) }
     single<ChatSupportManager> { AndroidChatSupportManager(androidContext(), appConfig.kakaoChannelPublicId) }
     single<CrashReporter> { FirebaseCrashReporter() }
+    single<AnalyticsTracker> { FirebaseAnalyticsTracker(androidContext(), isDebug = appConfig.isDebug) }
     // ── API ─────────────────────────────────────────────────
     single { AuthApi(get()) }
     single { BillingApi(get()) }
     single { SleepAdviceApi(get()) }
     single { SleepSessionApi(get()) }
-    single { SleepApi(get()) }
     single { LegalApi(get()) }
-    single { VersionApi(get(), appConfig.baseUrl) }
+    single { VersionApi(get()) }
 
     single { PlayBillingManager(androidContext()) }
     single { PurchaseIdentityManager() }
-    single<BillingRepository> { BillingRepositoryImpl(get(), get()) }
-    single<SleepAdviceRepository> { SleepAdviceRepositoryImpl(get(), get()) }
+    single<TrialReminderScheduler> { AndroidTrialReminderScheduler(androidContext()) }
+    // 출시 범위 스위치(LaunchFeatures.trialReminder). 꺼져 있으면 코디네이터를 아예 등록하지 않는다 —
+    // PaywallViewModel·BillingRepositoryImpl 은 null 이면 예약하지 않으므로 알림이 한 번도 걸리지 않는다.
+    if (appConfig.features.trialReminder) {
+        single { TrialReminderCoordinator(get<ObservableSettings>(), get()) }
+    }
+    single<BillingRepository> { BillingRepositoryImpl(get(), get(), trialReminder = getOrNull()) }
+    single<SleepAdviceRepository> {
+        SleepAdviceRepositoryImpl(get(), get(), isAiAdviceEnabled = appConfig.features.aiAdvice)
+    }
 
     single<TokenRepository> {
         TokenRepositoryImpl(get(), get(), get())
     }
     single<MusicPlayer> { AndroidMusicPlayer() }
     single<BrainwaveEngine> { AndroidBrainwaveEngine() }
+    single<MaskingSoundPlayer> { AndroidMaskingSoundPlayer() }
     single<AuthRepository> {
-        AuthRepositoryImpl(get(), get(), get(), get(), get(), get(), get(), get(), get())
+        AuthRepositoryImpl(get(), get(), get(), get(), get(), get(), get(), get(), get(), analytics = get())
     }
     single<SleepMusicRepository> {
         SleepMusicRepositoryImpl(get())
     }
     single<SleepSessionRepository> {
-        // 마지막 get() 은 HeartRateSource — 워치 심박. Koin 에 등록돼 있으면 주입되고,
-        // 없으면 null 로 떨어져 모델이 hr_available=0 으로 동작한다.
-        SleepSessionRepositoryImpl(get(), get(), get(), get(), get(), get(), get(), get())
+        SleepSessionRepositoryImpl(
+            get(), get(), get(), get(), get(), get(), get(),
+            pendingSync = PendingSessionSyncStore(get<ObservableSettings>()),
+        )
     }
     single<VersionRepository> {
         VersionRepositoryImpl(get())
     }
 
     single<LegalRepository> {
-        LegalRepositoryImpl(get(), get(), get())
+        // GitHub Pages 원문은 인증 플러그인이 없는 전용 클라이언트로 받는다(공용 클라이언트는
+        // bearer 토큰을 붙여 외부 도메인에 토큰이 새어 나간다).
+        val pagesClient = HttpClient(OkHttp) {
+            install(HttpTimeout) {
+                requestTimeoutMillis = 5_000
+                connectTimeoutMillis = 5_000
+            }
+            followRedirects = true
+        }
+        LegalRepositoryImpl(get(), get(), get(), pagesApi = LegalPagesApi(pagesClient))
     }
     single {
         AndroidTrackingManager(
@@ -263,6 +296,7 @@ fun androidModule(appConfig: AppConfig) = module {
             musicPlayer = get(),
             activeSessionStore = get(),
             wakeAlarmScheduler = get(),
+            sleepAnalyzer = get(),
             sleepSettingRepository = get(),
             audioSystem = get(),
             // 모델 파일(composeResources/files/sleep_model.tflite)이 없을 때 mock 수면단계로 측정을 진행할지.
@@ -271,7 +305,8 @@ fun androidModule(appConfig: AppConfig) = module {
             // 내부테스트 트랙에서도 모델 없이 측정→리포트 흐름을 끝까지 테스트할 수 있게 허용한다 —
             // 이 플래그는 내부테스트 전용이며 정식 출시 빌드 전에는 반드시 꺼야 한다
             // (SleepStageClassifier.mockModeEnabled 의 설명 참고).
-            allowMockModel = appConfig.isDebug || appConfig.allowMockModelInRelease
+            allowMockModel = appConfig.isDebug || appConfig.allowMockModelInRelease,
+            smartAlarmAvailable = appConfig.features.smartAlarm,
         )
     } bind TrackingManager::class
 }

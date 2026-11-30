@@ -1,5 +1,8 @@
 package com.soundsleeper.app.ui.component
 
+import com.soundsleeper.app.resources.ic_lock
+import com.soundsleeper.app.resources.music_timer_auto_end
+import com.soundsleeper.app.resources.music_timer_end_after
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -32,7 +35,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
@@ -41,6 +43,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.domain.model.SleepMusic
+import com.soundsleeper.app.enum_.MusicCategory
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.ic_alarm
 import com.soundsleeper.app.resources.ic_bookmark_filled
@@ -52,6 +55,7 @@ import com.soundsleeper.app.resources.music_favorite_remove
 import com.soundsleeper.app.resources.music_pause
 import com.soundsleeper.app.resources.music_play
 import com.soundsleeper.app.resources.music_fadeout_label
+import com.soundsleeper.app.resources.music_fadeout_off
 import com.soundsleeper.app.resources.music_fadeout_seconds_format
 import com.soundsleeper.app.resources.music_premium_setting_hint
 import com.soundsleeper.app.resources.music_timer_auto_stop
@@ -91,6 +95,24 @@ private val ARTWORK_HEIGHT = 160.dp
 private val TEXT_ROW_HEIGHT = 80.dp
 
 /**
+ * 홈 화면 미니 플레이어 바를 대체하는 축소 카드 높이. 예전 미니 플레이어 바(아이콘+제목+
+ * 재생/설정 버튼 한 줄)와 비슷한 높이를 유지하면서 아트워크를 아주 작게만 보여준다.
+ * [COMPACT_ARTWORK_HEIGHT] + [COMPACT_TEXT_ROW_HEIGHT]의 합과 정확히 같아야 한다.
+ */
+internal val COMPACT_CARD_HEIGHT = 120.dp
+private val COMPACT_ARTWORK_HEIGHT = 80.dp
+private val COMPACT_TEXT_ROW_HEIGHT = 40.dp
+
+/**
+ * 측정 화면용 낮은 카드. 예전엔 [CARD_HEIGHT](240dp)를 그대로 써서 작은 화면에서 아래 "위로 밀어서
+ * 수면 종료" 바가 화면 밖으로 밀렸다. 아트워크를 줄여 카드 높이를 약 2/3 로 낮춘다.
+ * [REDUCED_ARTWORK_HEIGHT] + [REDUCED_TEXT_ROW_HEIGHT] 의 합과 정확히 같아야 한다.
+ */
+internal val REDUCED_CARD_HEIGHT = 160.dp
+private val REDUCED_ARTWORK_HEIGHT = 96.dp
+private val REDUCED_TEXT_ROW_HEIGHT = 64.dp
+
+/**
  * @param fixedHeight 곡 선택 여부와 무관하게 [CARD_HEIGHT] 로 높이를 묶는다. 이 카드 아래에
  *   위치가 고정이어야 하는 것(홈의 "수면 시작" 버튼)이 있을 때만 켠다. 끄면 내용만큼만
  *   차지한다(측정 화면).
@@ -105,14 +127,33 @@ fun CurrentMusicCard(
     fixedHeight: Boolean = false,
     isUserPremium: Boolean = false,
     onSendIntent: (MusicContract.Intent) -> Unit = {},
+    // 홈 화면이 예전 미니 플레이어 바 대신 이 카드를 재사용할 때 쓰는 축소 모드.
+    compact: Boolean = false,
+    // 측정 화면용 낮은 카드([REDUCED_CARD_HEIGHT]). fixedHeight 보다 우선한다.
+    reduced: Boolean = false,
 ) {
-    val selectedMusic = musicState.selectedMusic ?: return
+    val selectedMusic = musicState.selectedMusic ?: musicState.musicList.firstOrNull() ?: SleepMusic(
+        musicName = "default",
+        title = "수면 음악",
+        category = MusicCategory.NATURE,
+        imageName = "",
+        duration = 0L,
+        volume = 1f,
+        isPremium = false
+    )
     var showTimerSheet by remember { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .then(if (fixedHeight) Modifier.height(CARD_HEIGHT) else Modifier)
+            .then(
+                when {
+                    compact -> Modifier.height(COMPACT_CARD_HEIGHT)
+                    reduced -> Modifier.height(REDUCED_CARD_HEIGHT)
+                    fixedHeight -> Modifier.height(CARD_HEIGHT)
+                    else -> Modifier
+                }
+            )
             .background(color = surface, shape = RoundedCornerShape(16.dp))
             .clip(RoundedCornerShape(16.dp)),
         shape = RoundedCornerShape(16.dp),
@@ -126,6 +167,9 @@ fun CurrentMusicCard(
                 onTogglePlaying = onTogglePlaying,
                 onToggleFavorite = onToggleFavorite,
                 onOpenTimerSettings = { showTimerSheet = true },
+                compact = compact,
+                reduced = reduced,
+                musicState = musicState,
             )
         }
     }
@@ -156,6 +200,7 @@ fun CurrentMusicCard(
     }
 }
 
+/** 선택한 곡의 아트워크·제목·재생 버튼·경과 시간. */
 @Composable
 private fun SelectedMusicContent(
     music: SleepMusic,
@@ -164,13 +209,26 @@ private fun SelectedMusicContent(
     onTogglePlaying: () -> Unit,
     onToggleFavorite: (SleepMusic) -> Unit,
     onOpenTimerSettings: () -> Unit,
+    compact: Boolean = false,
+    reduced: Boolean = false,
+    musicState: MusicContract.State,
 ) {
     val title = stringResource(ResourceMapper.getMusicTitleRes(music.musicName))
+    val artworkHeight = when {
+        compact -> COMPACT_ARTWORK_HEIGHT
+        reduced -> REDUCED_ARTWORK_HEIGHT
+        else -> ARTWORK_HEIGHT
+    }
+    val textRowHeight = when {
+        compact -> COMPACT_TEXT_ROW_HEIGHT
+        reduced -> REDUCED_TEXT_ROW_HEIGHT
+        else -> TEXT_ROW_HEIGHT
+    }
 
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(ARTWORK_HEIGHT)
+            .height(artworkHeight)
             .clickable {
                 onTogglePlaying()
             }
@@ -193,7 +251,7 @@ private fun SelectedMusicContent(
         IconButton(
             onClick = onTogglePlaying,
             modifier = Modifier
-                .size(64.dp)
+                .size(if (reduced || compact) 48.dp else 64.dp)
                 .background(Color.Black.copy(0.4f), CircleShape)
         ) {
             Icon(
@@ -202,7 +260,7 @@ private fun SelectedMusicContent(
                     if (isPlaying) Res.string.music_pause else Res.string.music_play
                 ),
                 tint = onBackground,
-                modifier = Modifier.size(32.dp)
+                modifier = Modifier.size(if (reduced || compact) 24.dp else 32.dp)
             )
         }
     }
@@ -226,19 +284,19 @@ private fun SelectedMusicContent(
                 )
         )
         Column(
-            modifier = Modifier.height(TEXT_ROW_HEIGHT),
+            modifier = Modifier.height(textRowHeight),
             verticalArrangement = Arrangement.Center,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 8.dp else 12.dp)
             ) {
                 Text(
                     text = title,
                     color = onBackground,
-                    style = MaterialTheme.typography.bodyLarge,
+                    style = if (compact) MaterialTheme.typography.bodyText else MaterialTheme.typography.bodyLarge,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     modifier = Modifier
@@ -250,19 +308,43 @@ private fun SelectedMusicContent(
                     color = onBackground,
                     style = MaterialTheme.typography.labelSmall
                 )
-                IconButton(
-                    modifier = Modifier.size(28.dp),
-                    onClick = onOpenTimerSettings
+                // 종료 타이머 설정을 시계 아이콘 옆에 고정 문구로 보여 준다("30분 후 종료" / "자동 종료").
+                // 예전에는 재생 중 남은 분을 매분 줄여 보여 줬는데, 숫자만 바뀌어 무엇을 뜻하는지
+                // 읽히지 않았다. 고른 값 그대로 보여 주면 어떤 타이머를 골랐는지가 분명하다.
+                val timerLabel = when {
+                    musicState.isAutoStopEnabled -> stringResource(Res.string.music_timer_auto_end)
+                    musicState.timerMinutes != null ->
+                        stringResource(Res.string.music_timer_end_after, musicState.timerMinutes)
+                    else -> null
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .clickable(onClick = onOpenTimerSettings)
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp),
                 ) {
+                    // 재생 설정 시트를 여는 홈 화면의 버튼(HomeScreen)과 같은 아이콘을 쓴다 —
+                    // 같은 시트를 여는 두 진입점이 다른 그림이면 같은 기능으로 읽히지 않는다.
                     Icon(
                         painter = painterResource(Res.drawable.ic_alarm),
                         contentDescription = stringResource(Res.string.music_timer_settings),
                         tint = onBackground,
                         modifier = Modifier.size(IconSize.Default)
                     )
+                    if (timerLabel != null) {
+                        Text(
+                            text = timerLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = onBackground,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                        )
+                    }
                 }
                 IconButton(
-                    modifier = Modifier.size(28.dp),
+                    modifier = Modifier.size(32.dp),
                     onClick = {
                         onToggleFavorite(music)
                     }
@@ -294,8 +376,8 @@ private enum class TimerChipOption(val minutes: Int?) {
 }
 
 /**
- * [CurrentMusicCard]의 타이머/페이드/자동추천 설정 바텀시트 내용.
- * 종료 타이머는 무료, 페이드아웃·AI 추천 자동 적용은 프리미엄 전용이다.
+ * [CurrentMusicCard]의 종료 타이머/페이드아웃 설정 바텀시트 내용(알약 모양 칩).
+ * 종료 타이머는 무료, 페이드아웃은 프리미엄 전용이다.
  *
  * 다른 화면(홈 미니 플레이어, 음악 탭)에서도 재사용할 수 있도록 internal로 공개한다.
  */
@@ -304,6 +386,7 @@ internal fun MusicTimerSheetContent(
     musicState: MusicContract.State,
     isUserPremium: Boolean,
     onSendIntent: (MusicContract.Intent) -> Unit,
+    onPremiumRequired: () -> Unit = { onSendIntent(MusicContract.Intent.PremiumSettingClicked) },
 ) {
     Column(
         modifier = Modifier
@@ -329,43 +412,77 @@ internal fun MusicTimerSheetContent(
         } else {
             TimerChipOption.entries.firstOrNull { it.minutes == musicState.timerMinutes }
         }
-        SelectableTabGroup(
+        PillChipGroup(
             items = TimerChipOption.entries,
             selectedItem = selectedTimerOption,
             onSelectItem = { option ->
                 if (option == TimerChipOption.AUTO) {
                     onSendIntent(MusicContract.Intent.SetAutoStopTimer)
                 } else {
-                    onSendIntent(MusicContract.Intent.SetTimer(option?.minutes))
+                    onSendIntent(MusicContract.Intent.SetTimer(option.minutes))
                 }
             },
             modifier = Modifier.padding(top = 8.dp, bottom = 20.dp),
         ) { option ->
             when (option) {
                 TimerChipOption.AUTO -> stringResource(Res.string.music_timer_auto_stop)
-                else -> stringResource(Res.string.music_timer_minutes_format, option?.minutes!!)
+                else -> stringResource(Res.string.music_timer_minutes_format, option.minutes!!)
             }
         }
 
-        PremiumSettingLabel(
-            title = stringResource(Res.string.music_fadeout_label),
-            isUserPremium = isUserPremium,
-        )
-        SelectableTabGroup(
-            items = listOf(15, 30, 60),
-            selectedItem = musicState.fadeOutSeconds,
-            onSelectItem = { seconds ->
-                if (isUserPremium) onSendIntent(MusicContract.Intent.ChangeFadeOut(seconds))
-            },
+        // 페이드아웃은 프리미엄 전용. 무료 사용자에게는 칩마다 자물쇠를 붙이는 대신 영역 전체를
+        // 흐리게 덮고 가운데에 자물쇠 하나를 얹는다. 영역 어디를 눌러도 페이월로 간다.
+        val fadeOutLocked = !isUserPremium
+        Box(
             modifier = Modifier
-                .padding(top = 8.dp, bottom = 20.dp)
-                .alpha(if (isUserPremium) 1f else 0.4f),
-        ) { seconds ->
-            stringResource(Res.string.music_fadeout_seconds_format, seconds)
+                .fillMaxWidth()
+                .then(
+                    if (fadeOutLocked) {
+                        Modifier
+                            .clip(RoundedCornerShape(16.dp))
+                            .clickable(onClick = onPremiumRequired)
+                    } else {
+                        Modifier
+                    }
+                ),
+        ) {
+            Column(modifier = if (fadeOutLocked) Modifier.blur(6.dp) else Modifier) {
+                PremiumSettingLabel(
+                    title = stringResource(Res.string.music_fadeout_label),
+                    isUserPremium = isUserPremium,
+                )
+                // 0 = 끄기. 예전엔 기본값이 0인데 고를 수 있는 "끄기"가 없어 한 번 켜면 끌 수 없었다.
+                PillChipGroup(
+                    items = FADE_OUT_OPTIONS,
+                    selectedItem = musicState.fadeOutSeconds,
+                    onSelectItem = { seconds -> onSendIntent(MusicContract.Intent.ChangeFadeOut(seconds)) },
+                    locked = fadeOutLocked,
+                    onLockedClick = onPremiumRequired,
+                    showLockIcon = false,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 8.dp),
+                ) { seconds ->
+                    if (seconds == 0) stringResource(Res.string.music_fadeout_off)
+                    else stringResource(Res.string.music_fadeout_seconds_format, seconds)
+                }
+            }
+            if (fadeOutLocked) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_lock),
+                    contentDescription = stringResource(Res.string.music_premium_setting_hint),
+                    tint = onBackground,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(IconSize.Default),
+                )
+            }
         }
     }
 }
 
+/** 페이드아웃 선택지(초). 0은 끄기. */
+private val FADE_OUT_OPTIONS = listOf(0, 15, 30, 60)
+
+/** 프리미엄 전용 설정의 제목(무료 사용자에게는 "프리미엄" 표시를 붙인다). */
 @Composable
 private fun PremiumSettingLabel(title: String, isUserPremium: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {

@@ -24,19 +24,9 @@ private const val MOTION_AWAKE_THRESHOLD = 0.5f
  */
 class SleepAnalyzer(private val classifier: SleepStageClassifier) {
 
-    // 🐛 버그 수정: 모델은 한 번에 CONTEXT_LEN(60)개의 연속된 epoch를 컨텍스트로 요구하는데,
-    // 이전에는 매번 새로 들어온 epoch 1개만 담아(listOf(expanded)) classifySleepStage를 호출해서
-    // SleepStageClassifier의 require(sensorData.size == CONTEXT_LEN) 체크에 항상 걸려 추론이
-    // 조용히 실패(Result.failure)했습니다. 최근 CONTEXT_LEN개의 epoch를 슬라이딩 버퍼로 유지합니다.
-    private val epochBuffer = ArrayDeque<List<FloatArray>>()
-
     // 💡 channels.py의 recent_epoch_means(deque)와 동일한 역할 — 과거 epoch들의
     // 평균 활동량(가속도 벡터 크기)만 누적하는 인과적(미래 데이터 미사용) 버퍼입니다.
     private val recentEpochActivityMeans = ArrayDeque<Float>()
-
-    // raw 와 짝을 이루는 스칼라(18개) 버퍼. 모델 입력이 2개로 나뉘면서 추가됐다.
-    private val scalarBuffer = ArrayDeque<FloatArray>()
-
 
     /**
      * 이번 세션에서 epoch 마다 나온 클래스 확률 분포를 순서대로 모은다.
@@ -54,34 +44,33 @@ class SleepAnalyzer(private val classifier: SleepStageClassifier) {
      */
     private val timeFeatureHistory = mutableListOf<Float>()
 
-    /**
-     * 에포크별 심박(BPM). 워치(Health Connect)가 없으면 전부 null 이다.
-     *
-     * **세션 전체**를 들고 있어야 하는 이유: `hr_rel` 의 분모가 "지금까지 본 bpm 의
-     * 누적 중앙값" 이라 창 길이가 아니라 세션 시작부터가 필요하다. 밤 전체 중앙값을
-     * 쓰면 더 좋겠지만 그건 밤이 끝나야 알 수 있어 실시간 경로에서는 미래 정보 누수다.
-     *
-     * 10시간 측정이면 1,200개 Float 라 메모리는 무시할 만하다.
-     */
-    private val bpmHistory = mutableListOf<Float?>()
-
     private val hypnogramDecoder = SleepHypnogramDecoder()
 
     /**
-     * 이 에포크의 심박. 호출부가 매 에포크 직전에 채워 준다(워치가 없으면 null).
+     * 이 에포크의 호흡 피처 6열(초음파). 측정 관리자가 매 에포크 직전에 채운다.
      *
-     * 왜 [SleepAnalyzer] 가 [com.soundsleeper.app.platform.HeartRateSource] 를 직접
-     * 들고 있지 않은가: 심박 조회는 suspend 이고 이 클래스의 분석 경로는 동기다. 또
-     * jvm(데스크톱·테스트)에는 구현이 없다. 그래서 **값만 주입**받아 플랫폼 의존이
-     * 이 클래스에 새지 않게 한다 — 테스트가 가짜 심박을 넣기도 쉬워진다.
+     * ⚠️ 2026-11-25 부터 **모델 입력에 쓰지 않는다.** 모델은 가속도에서 뽑은 호흡 6열로 학습했고
+     * (`preprocess.accel_breath_features`) 초음파 호흡은 학습 데이터에 없다. breath_input 은
+     * [accelBreath] 가 같은 에포크의 가속도로 채운다. 이 값은 로그·실험용으로만 받는다.
      */
-    var pendingEpochBpm: Float? = null
+    var pendingEpochBreath: FloatArray? = null
+
+    /** 가속도 → 호흡 6열(학습과 같은 절차). 세션 시작부터 필터 상태를 이어 간다. */
+    private val accelBreath = AccelBreathExtractor()
+
+    /**
+     * 에포크별 스칼라 원값(19열)·호흡 6열을 **세션 전체** 보관한다 — 모델(밤 단위 피처 GBDT) 입력은
+     * 밤 단위 정규화와 앞뒤 창 평균([SleepFeatureModel])이라 이력 전체가 필요하다.
+     * 10시간 1,200행 × 25 float 이라 메모리는 무시할 만하다. [probabilityHistory] 와 같은 자리에서 쌓는다.
+     */
+    private val scalarHistory = mutableListOf<FloatArray>()
+    private val breathHistory = mutableListOf<FloatArray>()
 
     /**
      * 한 윈도우(30초)의 원시 7채널 센서 샘플을 받아 수면 단계를 추론한다.
-     * 순서: 리샘플링 → g단위 변환 → 활동 추세/변동성 계산 → 모델 입력 조립(raw 4채널 +
-     * 스칼라 18개, 심박 6열 포함) →
-     * 최근 CONTEXT_LEN개 epoch 버퍼에 추가 → 모델 추론 → 움직임 기반 보정(N3 오탐 방지).
+     * 순서: 리샘플링 → g단위 변환 → 에포크 스칼라·가속도 호흡 계산 → 세션 이력에 추가 →
+     * 지금까지의 이력으로 피처([SleepFeatureModel]) → 마지막 에포크 추론 → 움직임 기반 보정(N3 오탐 방지).
+     * 실시간 값은 미래 문맥이 없는 근사다 — 최종 수면도는 [finalizeHypnogram] 이 밤 전체로 다시 낸다.
      * 모델이 아직 준비되지 않았으면 즉시 실패를 반환한다.
      *
      * ⚠️ **오디오는 더 이상 이 함수로 들어오지 않는다.** 예전에는 30초 오디오를 받아
@@ -141,56 +130,16 @@ class SleepAnalyzer(private val classifier: SleepStageClassifier) {
                 sqrt(gx * gx + gy * gy + gz * gz)
             }.average().toFloat()
 
-            // raw 4채널(파형)과 스칼라 18개를 따로 만든다 — 모델 입력이 둘로 나뉘어 있다.
-            //
-            // 심박 6열(hr_dbpm / hr_var5 / hr_rel / hr_var15 / hr_rmssd / hr_available)은
-            // **워치가 있으면 채워지고 없으면 전부 0** 이다. 둘 다 정상 경로다:
-            //
-            //   · 워치 있음 — [pendingEpochBpm] 으로 bpm 이 들어와 [bpmHistory] 가 쌓인다.
-            //     실측(배포 모델 기준) macro F1 **0.5201**.
-            //   · 워치 없음 — 전부 0 + 플래그 0. 실측 macro F1 **0.4184**.
-            //     학습에서 `train.py --hr-dropout` 이 창 단위로 심박을 끄며 **정확히 이
-            //     상태**를 보여 주므로 train/serve 괴리가 없다(정규화 후 값까지 파이썬
-            //     쪽에서 실측 확인했다).
-            //
-            // ⚠️ 심박을 **개별 값이 아니라 이력으로** 넘기는 이유: 6열 중 4열이 여러 에포크
-            // 창을 본다(var5 2.5분 · var15 7.5분 · rmssd 5.5분 · rel 누적 중앙값). 창 정의가
-            // 파이썬 `build_hr_scalars` 와 어긋나면 값이 그럴듯해서 조용히 틀린다. 그래서
-            // 창 계산을 [SleepFeatureBuilder.computeHrScalars] 한 곳에만 둔다.
-            //
-            // ⚠️ 심박 모델을 쓰려면 **그 조건으로 학습한 .tflite** 여야 한다. `--hr-dropout`
-            // 기본값이 1.0(아예 안 봄)인 체크포인트에 실제 심박을 넣으면 학습 때 본 적 없는
-            // 입력이 된다. 워치 지원 모델은 `--hr-dropout 0.5` 로 학습해 두 조건을 다 본다.
+            // 에포크 스칼라(19열 원값). 심박 6열은 항상 0 이고 모델 피처에서도 빠진다(스칼라 0~11만 쓴다).
             val rawEpoch = SleepFeatureBuilder.buildEpochChannels(modelInput)
-            // 이 에포크의 심박을 이력에 넣고 **그 이력 전체**를 넘긴다. 창 계산은
-            // SleepFeatureBuilder.computeHrScalars 한 곳에서만 한다(파이썬과 같은 정의).
-            bpmHistory.add(pendingEpochBpm)
-            pendingEpochBpm = null
             val scalars = SleepFeatureBuilder.buildEpochScalars(
                 rawEpoch, pastActivityMeans, currentEpochActivityMean, timeFeature,
-                bpmHistory = bpmHistory,
             )
-
-            val contextLen = SleepStageClassifier.CONTEXT_LEN
-            epochBuffer.addLast(rawEpoch)
-            scalarBuffer.addLast(scalars)
-            while (epochBuffer.size > contextLen) {
-                epochBuffer.removeFirst()
-            }
-            while (scalarBuffer.size > contextLen) {
-                scalarBuffer.removeFirst()
-            }
-            // 세션 초반(버퍼가 아직 CONTEXT_LEN=20개 미만)에는 가장 오래된 epoch를 앞쪽에 반복 채워서
-            // 컨텍스트 길이를 맞춥니다. 학습/평가 쪽(evaluation.predict_night_probs)도 녹화가
-            // 컨텍스트보다 짧을 때 같은 방식으로 앞을 패딩합니다.
-            val padCount = (contextLen - epochBuffer.size).coerceAtLeast(0)
-            val contextWindows = List(padCount) { epochBuffer.first() } + epochBuffer
-            val contextScalars = List(padCount) { scalarBuffer.first() } + scalarBuffer
-
-            // 💡 오디오 멜스펙토그램 경로를 제거했다. 배포 모델은 raw_input + scalar_input
-            // **2입력**이고 오디오를 받지 않는다. 매 epoch 멜을 계산해 버퍼에 쌓기만 하던
-            // 코드는 기기 CPU 만 쓰는 죽은 코드였다. 마이크는 후처리 규칙에서만 쓴다.
-
+            // 호흡 6열은 이 에포크의 가속도(g 단위, 50Hz)에서 만든다 — 학습과 같은 출처다.
+            val epochBreath = accelBreath.process(modelInput)
+            pendingEpochBreath = null
+            scalarHistory.add(scalars.copyOf())
+            breathHistory.add(epochBreath.copyOf())
 
             // 움직임 보정 전용 평균값 (모델 입력과는 별개 — 이쪽은 m/s² 원단위를 그대로 쓴다)
             val avgX = resampled.map { it.getOrElse(AccelChannels.CH_ACCEL_X) { 0f } }.average().toFloat()
@@ -204,8 +153,10 @@ class SleepAnalyzer(private val classifier: SleepStageClassifier) {
 
             // 모델 출력을 argmax 로 바로 납작하게 만들지 않고 확률 분포를 그대로 받는다.
             // 그래야 Viterbi 가 전이확률과 함께 비교할 수 있다.
-            val epochProbabilities =
-                classifier.classifyProbabilities(contextWindows, contextScalars)
+            // 실시간: 지금까지의 이력으로 피처를 만들어 **마지막 에포크만** 추론한다(밤 통계·미래 창이 아직
+            // 불완전한 근사). 비용은 이력 길이에 비례하지만 10시간(1,200행)에도 수 ms 수준이다.
+            val features = SleepFeatureModel.nightFeatures(scalarHistory, breathHistory)
+            val epochProbabilities = classifier.classifyFeatures(listOf(features.last())).first().copyOf()
 
             // 움직임 보정을 **확률 단계에서** 건다. 예전에는 디코딩 결과를 뒤에서 뒤집었는데,
             // 그러면 보정이 다음 epoch 의 전이 계산에 전혀 반영되지 않아 디코딩이 계속
@@ -276,13 +227,13 @@ class SleepAnalyzer(private val classifier: SleepStageClassifier) {
      * 섞여 들어가지 않도록 버퍼를 비웁니다.
      */
     fun resetContext() {
-        epochBuffer.clear()
         recentEpochActivityMeans.clear()
-        scalarBuffer.clear()
         probabilityHistory.clear()
         timeFeatureHistory.clear()
-        bpmHistory.clear()
-        pendingEpochBpm = null
+        pendingEpochBreath = null
+        accelBreath.reset()
+        scalarHistory.clear()
+        breathHistory.clear()
     }
 
     /**
@@ -294,9 +245,23 @@ class SleepAnalyzer(private val classifier: SleepStageClassifier) {
      * 다시 적용된다. 반환 길이는 지금까지 분석한 epoch 수와 같다.
      *
      * 확률 이력이 비어 있으면(측정 없이 종료) 빈 배열을 돌려준다.
+     *
+     * 최종 수면도는 **밤 전체 피처로 모든 에포크를 다시 추론**한 확률로 낸다 — 밤 단위 정규화와 미래 창이
+     * 이제 완전하다. 이 경로(바이어스 0 · 시간 prior 0.5 · Viterbi)가 bid 홀드아웃 macro F1 0.676 을 낸 설정이다.
+     * 실시간 움직임 보정은 여기서 다시 걸지 않는다(파이썬 평가에도 없다). 재추론이 실패하면 실시간 확률로 디코딩한다.
      */
-    fun finalizeHypnogram(): List<PredictionStageType> =
-        hypnogramDecoder.decode(probabilityHistory, timeFeatureHistory).map { indexToStage(it) }
+    fun finalizeHypnogram(): List<PredictionStageType> {
+        if (scalarHistory.isNotEmpty() && scalarHistory.size == timeFeatureHistory.size && classifier.isReady()) {
+            val probs = runCatching {
+                classifier.classifyFeatures(SleepFeatureModel.nightFeatures(scalarHistory, breathHistory))
+            }.onFailure { Napier.w(tag = TAG, message = "밤 전체 재추론 실패 — 실시간 확률로 디코딩", throwable = it) }
+                .getOrNull()
+            if (probs != null && probs.size == timeFeatureHistory.size) {
+                return hypnogramDecoder.decode(probs, timeFeatureHistory).map { indexToStage(it) }
+            }
+        }
+        return hypnogramDecoder.decode(probabilityHistory, timeFeatureHistory).map { indexToStage(it) }
+    }
 
     /** 모델(분류기)이 추론 가능한 상태인지 반환한다. */
     fun isReady(): Boolean = classifier.isReady()

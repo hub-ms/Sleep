@@ -24,7 +24,10 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import kotlin.time.ExperimentalTime
+import com.soundsleeper.app.util.qa.QaEvent
+import com.soundsleeper.app.util.qa.QaLog
 
+/** 수면 측정을 이어 가는 마이크 타입 포그라운드 서비스. 알림을 띄우고 [AndroidTrackingManager]의 측정·알람 루프를 돌린다. */
 @UnstableApi
 @ExperimentalMaterial3Api
 @ExperimentalTime
@@ -42,6 +45,8 @@ class SleepTrackingService : Service(), KoinComponent {
     companion object {
         const val ACTION_START = "ACTION_START"
         const val ACTION_FINISH = "ACTION_FINISH"
+        /** 알림 "측정 종료" 버튼의 PendingIntent requestCode. 화면 열기(0)와 겹치지 않게 따로 둔다. */
+        private const val REQUEST_CODE_FINISH = 1001
         /** [WakeAlarmFallbackReceiver]가 백업 알람 fire 시 보내는 액션 — 정상 경로가 죽어 있었을 때만 탄다. */
         const val ACTION_FALLBACK_WAKE = "ACTION_FALLBACK_WAKE"
         const val EXTRA_SESSION_ID = "EXTRA_SESSION_ID"
@@ -60,6 +65,7 @@ class SleepTrackingService : Service(), KoinComponent {
     /** 서비스가 처음 생성될 때 알림 채널을 만들고, 트래킹 매니저에게 알림 갱신/종료 콜백을 등록한다. */
     override fun onCreate() {
         super.onCreate()
+        QaLog.log(QaEvent.FGS, "step" to "create", "pid" to Process.myPid())
         createNotificationChannel()
         createAlarmNotificationChannel()
         trackingManager.attachCallbacks(
@@ -83,13 +89,21 @@ class SleepTrackingService : Service(), KoinComponent {
         startId: Int
     ): Int {
         if (intent == null) {
+            QaLog.log(
+                QaEvent.FGS, "step" to "sticky_restart", "pid" to Process.myPid(),
+                "isTracking" to trackingManager.trackingState.value.isTracking,
+                "micGranted" to hasRecordAudioPermission(),
+            )
             if (trackingManager.trackingState.value.isTracking) {
                 if (!hasRecordAudioPermission()) {
                     Log.e("SleepTrackingService", "RECORD_AUDIO 권한 없음 — 서비스 재시작 시 포그라운드 전환 불가")
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                startForeground(NOTIFICATION_ID, createNotification("수면 측정 중.."))
+                if (!startForegroundSafely(NOTIFICATION_ID, createNotification("수면 측정 중.."), "sticky_restart")) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 acquireWakeLock()
             }
             return START_STICKY
@@ -104,8 +118,13 @@ class SleepTrackingService : Service(), KoinComponent {
                     return START_NOT_STICKY
                 }
 
-                startForeground(NOTIFICATION_ID, createNotification("수면 측정 중.."))
+                if (!startForegroundSafely(NOTIFICATION_ID, createNotification("수면 측정 중.."), "start")) {
+                    trackingManager.notifyPermissionDenied()
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 Log.d("SleepTrackingService", "startForeground 완료")
+                QaLog.log(QaEvent.FGS, "step" to "start_foreground", "action" to "start", "sdk" to android.os.Build.VERSION.SDK_INT)
                 acquireWakeLock()
 
                 if (!trackingManager.trackingState.value.isTracking) {
@@ -119,6 +138,7 @@ class SleepTrackingService : Service(), KoinComponent {
                 // ✅ intent extras 우선, 없으면 현재 State에서 fallback
                 val currentState = trackingManager.trackingState.value
                 val musicName = intent.getStringExtra(EXTRA_MUSIC_NAME) ?: currentState.musicName
+                QaLog.log(QaEvent.TRACK_STOP, "sessionId" to currentState.sessionId, "step" to "finish_requested")
                 trackingManager.performFinish(musicName)
             }
             ACTION_FALLBACK_WAKE -> {
@@ -131,10 +151,16 @@ class SleepTrackingService : Service(), KoinComponent {
                     // foregroundServiceType="microphone"로 선언돼 있어 권한 없이는
                     // startForeground()를 호출할 수 없다 — 알림이라도 울려 안내한다.
                     Log.e("SleepTrackingService", "RECORD_AUDIO 권한 없음 — 백업 알람을 포그라운드로 못 띄움")
+                    QaLog.log(QaEvent.ALARM_SKIP, "sessionId" to sessionId, "reason" to "fallback_no_mic_permission")
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                startForeground(ALARM_NOTIFICATION_ID, createAlarmNotification())
+                if (!startForegroundSafely(ALARM_NOTIFICATION_ID, createAlarmNotification(), "fallback_wake")) {
+                    // 포그라운드 전환이 막혀도 기상 알림만큼은 띄워 사용자를 깨운다.
+                    notificationManager.notify(ALARM_NOTIFICATION_ID, createAlarmNotification())
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
                 acquireWakeLock()
                 trackingManager.performFallbackWake(sessionId, musicName, startTimeMillis, durationMinutes)
             }
@@ -144,6 +170,10 @@ class SleepTrackingService : Service(), KoinComponent {
 
     /** 서비스 종료 시 웨이크락을 반드시 해제한다(안 하면 배터리를 계속 붙잡는다). */
     override fun onDestroy() {
+        QaLog.log(
+            QaEvent.FGS, "step" to "destroy", "pid" to Process.myPid(),
+            "isTracking" to trackingManager.trackingState.value.isTracking,
+        )
         releaseWakeLock()
         super.onDestroy()
         Log.d("SleepTrackingService", "onDestroy 호출됨, pid=${Process.myPid()}")
@@ -152,6 +182,7 @@ class SleepTrackingService : Service(), KoinComponent {
     /** 사용자가 앱 task를 스와이프로 제거했을 때, 측정 중이 아니면 서비스도 함께 종료한다. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
+        QaLog.log(QaEvent.FGS, "step" to "task_removed", "isTracking" to trackingManager.trackingState.value.isTracking)
         if (!trackingManager.trackingState.value.isTracking) {
             stopSelf()
         }
@@ -172,6 +203,29 @@ class SleepTrackingService : Service(), KoinComponent {
         if(wakeLock?.isHeld == true) wakeLock?.release()
         wakeLock = null
     }
+
+    /**
+     * startForeground 를 시도하고, 시스템이 막으면 false 를 돌려준다.
+     *
+     * Android 12+ 는 백그라운드에서의 포그라운드 서비스 시작을 막고
+     * (ForegroundServiceStartNotAllowedException), Android 14+ 는 앱이 화면에 없을 때
+     * microphone 타입 시작을 SecurityException 으로 거부한다. 프로세스가 죽은 뒤의 sticky 재시작과
+     * 알람 백업 경로가 여기에 걸릴 수 있는데, 예전에는 잡지 않아서 앱이 그대로 죽었다.
+     */
+    private fun startForegroundSafely(id: Int, notification: Notification, reason: String): Boolean =
+        try {
+            startForeground(id, notification)
+            true
+        } catch (e: IllegalStateException) {
+            // ForegroundServiceStartNotAllowedException 은 IllegalStateException 하위 클래스다(API 31+).
+            Log.e("SleepTrackingService", "startForeground 거부($reason): ${e.message}")
+            QaLog.log(QaEvent.FGS, "step" to "start_foreground_denied", "reason" to reason, "error" to e::class.simpleName)
+            false
+        } catch (e: SecurityException) {
+            Log.e("SleepTrackingService", "startForeground 권한 거부($reason): ${e.message}")
+            QaLog.log(QaEvent.FGS, "step" to "start_foreground_denied", "reason" to reason, "error" to e::class.simpleName)
+            false
+        }
 
     /** 마이크 권한이 있는지 확인한다 — 이 서비스가 microphone 타입 포그라운드로 선언되어 있어 필수. */
     private fun hasRecordAudioPermission(): Boolean = ContextCompat.checkSelfPermission(
@@ -218,6 +272,8 @@ class SleepTrackingService : Service(), KoinComponent {
             0,
             Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                // 측정·기상 알림이 requestCode 0 을 공유하므로 출처는 하나로 묶어 남긴다.
+                putExtra(QaIntentSource.EXTRA, QaIntentSource.SERVICE_NOTIFICATION)
             },
             PendingIntent.FLAG_IMMUTABLE
         )
@@ -240,6 +296,8 @@ class SleepTrackingService : Service(), KoinComponent {
             0,
             Intent(this, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
+                // 측정·기상 알림이 requestCode 0 을 공유하므로 출처는 하나로 묶어 남긴다.
+                putExtra(QaIntentSource.EXTRA, QaIntentSource.SERVICE_NOTIFICATION)
             },
             PendingIntent.FLAG_IMMUTABLE
         )
@@ -251,6 +309,17 @@ class SleepTrackingService : Service(), KoinComponent {
             .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(openPending)
+            // 알림창에서도 바로 측정을 끝낼 수 있게 한다. 앱 화면의 종료 버튼과 같은 ACTION_FINISH 경로다.
+            .addAction(
+                0,
+                "측정 종료",
+                PendingIntent.getService(
+                    this,
+                    REQUEST_CODE_FINISH,
+                    Intent(this, SleepTrackingService::class.java).setAction(ACTION_FINISH),
+                    PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+                ),
+            )
             .build()
     }
 }

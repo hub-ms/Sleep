@@ -31,7 +31,6 @@ class PremiumGateTest {
         assertFalse(gate.isPremium.value)
         assertFalse(gate.canPlay(premiumMusic))
         assertTrue(gate.canPlay(freeMusic))
-        assertFalse(gate.canAutoApplyRecommendation)
         assertFalse(gate.canCustomizeTimer)
 
         val premiumUser = user(isPremium = true)
@@ -40,7 +39,6 @@ class PremiumGateTest {
 
         assertTrue(gate.isPremium.value)
         assertTrue(gate.canPlay(premiumMusic))
-        assertTrue(gate.canAutoApplyRecommendation)
         assertTrue(gate.canCustomizeTimer)
 
         repository.setStatus(AuthStatus.TokenExpired(premiumUser, AuthProvider.GOOGLE))
@@ -65,7 +63,7 @@ class PremiumGateTest {
     private fun music(isPremium: Boolean) = SleepMusic(
         musicName = if (isPremium) "delta" else "rain",
         title = "test",
-        category = if (isPremium) MusicCategory.WAVE else MusicCategory.NATURE,
+        category = if (isPremium) MusicCategory.AMBIENT else MusicCategory.NATURE,
         imageName = "test",
         duration = 1800,
         volume = 0.7f,
@@ -101,5 +99,8 @@ class PremiumGateTest {
         override suspend fun resetLocalUserData(): Result<Unit> = unsupported()
 
         private fun <T> unsupported(): Result<T> = Result.failure(UnsupportedOperationException())
+
+        override suspend fun updateNickname(nickname: String): Result<User> =
+            Result.failure(UnsupportedOperationException("not used in this test"))
     }
 }

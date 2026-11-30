@@ -4,6 +4,7 @@ import com.soundsleeper.app.enum_.AuthProvider
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
+/** 로그인 응답(토큰 쌍, 사용자, 소셜 ID, provider, 신규 가입 여부). */
 @Serializable
 data class AuthInfoResponse(
     @SerialName("accessToken") val accessToken: String,

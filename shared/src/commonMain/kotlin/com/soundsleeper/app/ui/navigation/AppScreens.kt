@@ -1,15 +1,21 @@
 @file:OptIn(ExperimentalStdlibApi::class)
 
 package com.soundsleeper.app.ui.navigation
+import com.soundsleeper.app.ui.onboarding.onboardingSurveyQuestions
+import com.soundsleeper.app.ui.onboarding.OnboardingDiagnosisContent
+import com.soundsleeper.app.ui.onboarding.OnboardingDiagnosis
+import com.soundsleeper.app.enum_.MusicCategory
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import com.soundsleeper.app.platform.rememberPermissionHandler
 import com.soundsleeper.app.enum_.PermissionType
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
@@ -63,7 +69,12 @@ import com.soundsleeper.app.util.SleepAdviceAnalyzer
 import com.russhwolf.settings.ObservableSettings
 import com.soundsleeper.app.enum_.LegalType
 import org.koin.compose.koinInject
+import com.soundsleeper.app.AppConfig
+import com.soundsleeper.app.platform.AnalyticsEvent
+import com.soundsleeper.app.platform.AnalyticsTracker
+import com.soundsleeper.app.platform.ChatSupportManager
 import com.soundsleeper.app.ui.paywall.PaywallContract
+import com.soundsleeper.app.ui.paywall.PaywallTrigger
 import com.soundsleeper.app.ui.paywall.PaywallContent
 import com.soundsleeper.app.ui.paywall.PaywallViewModel
 import com.soundsleeper.app.ui.report.ReportContent
@@ -74,18 +85,25 @@ import com.soundsleeper.app.ui.home.CustomBottomTabBar
 import com.soundsleeper.app.ui.setting.WithdrawalReasonContent
 import com.soundsleeper.app.ui.setting.WithdrawAlternative
 import com.soundsleeper.app.ui.setting.WithdrawalConfirmDetailContent
+import com.soundsleeper.app.ui.setting.SleepMeasurementGuideContent
 import com.soundsleeper.app.ui.setting.ChatViewModel
 import com.soundsleeper.app.ui.component.CustomDialog
 import com.soundsleeper.app.ui.component.DialogAction
+import com.soundsleeper.app.ui.component.DialogEmphasis
 import com.soundsleeper.app.ui.component.MockDataBanner
 import com.soundsleeper.app.resources.Res
-import com.soundsleeper.app.resources.battery_optimization_dialog_confirm
-import com.soundsleeper.app.resources.battery_optimization_dialog_message
-import com.soundsleeper.app.resources.battery_optimization_dialog_title
-import com.soundsleeper.app.resources.common_close
 import com.soundsleeper.app.resources.common_confirm_short
+import com.soundsleeper.app.resources.wave_headphone_notice_title
+import com.soundsleeper.app.resources.wave_headphone_notice_message
 import com.soundsleeper.app.resources.tracking_interrupted_session_title
 import com.soundsleeper.app.resources.tracking_interrupted_session_message
+import com.soundsleeper.app.resources.tracking_mic_permission_denied_title
+import com.soundsleeper.app.resources.tracking_mic_permission_denied_message
+import com.soundsleeper.app.resources.tracking_mic_permission_denied_action
+import com.soundsleeper.app.resources.common_cancel
+import com.soundsleeper.app.resources.guest_premium_login_confirm
+import com.soundsleeper.app.resources.guest_premium_login_message
+import com.soundsleeper.app.resources.guest_premium_login_title
 import org.jetbrains.compose.resources.stringResource
 import com.soundsleeper.app.ui.theme.SleepTheme
 import com.soundsleeper.app.ui.tracking.TrackingContent
@@ -106,6 +124,7 @@ import org.koin.core.parameter.parametersOf
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.ExperimentalTime
 
+/** 첫 실행 온보딩(소개 + 로그인/게스트 시작) 화면. */
 @ExperimentalTime
 @ExperimentalCoroutinesApi
 @ExperimentalMaterial3Api
@@ -115,11 +134,15 @@ object OnboardingScreen : Screen {
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
+        val analytics = koinInject<AnalyticsTracker>()
         // 가치 제안만 담당한다. 로그인은 설문·진단 결과를 거친 뒤 SignUpScreen 이 맡는다.
         OnboardingContent(
             onStartSurvey = { navigator.push(OnboardingSurveyScreen) },
             // 설문까지 함께 건너뛴다 — 설문 화면에는 더 이상 자체 건너뛰기가 없다.
-            onSkip = { navigator.push(SignUpScreen) }
+            onSkip = {
+                analytics.track(AnalyticsEvent.OnboardingComplete(skipped = true))
+                navigator.push(SignUpScreen)
+            }
         )
     }
 }
@@ -137,6 +160,7 @@ object OnboardingSurveyScreen : Screen {
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
         val settings = koinInject<ObservableSettings>()
+        val analytics = koinInject<AnalyticsTracker>()
         OnboardingSurveyContent(
             onFinish = { answers ->
                 // 문항당 답이 여러 개일 수 있어 쉼표로 이어 붙여 저장한다.
@@ -147,14 +171,50 @@ object OnboardingSurveyScreen : Screen {
                         value.joinToString(",")
                     )
                 }
-                // 예전에는 여기서 답을 동물 유형으로 바꿔 두고 가입 화면이 그 카드를 띄웠지만,
-                // 그 기능은 제품에서 빠졌다. 설문 답은 지금은 저장만 하고 읽어서 쓰는 곳이
-                // 없다(추천·기본값 설정에 나중에 쓸 수 있다).
-                navigator.push(SignUpScreen)
+                // 설문 답은 홈 음악 추천(MusicRecommendationRules.personalized), 맞춤 뇌파음 성향
+                // (AdaptiveBrainwaveSelector.profileFromSurvey), 데모 리포트에서 읽어 쓴다.
+                analytics.track(AnalyticsEvent.OnboardingComplete(skipped = false))
+                // 마지막 설문 버튼("내 수면 리포트 보러 가기") → 답을 바탕으로 한 맞춤 진단 결과.
+                navigator.push(OnboardingDiagnosisScreen)
             },
             // 설문 중간에 들어온 사용자도 가치 제안 화면으로 돌아가지 않고 바로 건너뛸 수
             // 있게 한다 — 가치 제안 화면의 건너뛰기(위 OnboardingScreen)와 같은 목적지.
-            onSkip = { navigator.push(SignUpScreen) }
+            onSkip = {
+                analytics.track(AnalyticsEvent.OnboardingComplete(skipped = true))
+                navigator.push(SignUpScreen)
+            }
+        )
+    }
+}
+
+/**
+ * 온보딩 설문 직후의 맞춤 진단 결과. 답은 설문 화면이 방금 저장한 값을 읽는다
+ * (화면에 답을 직접 들고 다니면 프로세스 복원 때 Voyager 가 직렬화해야 해서).
+ */
+@ExperimentalTime
+@ExperimentalCoroutinesApi
+@ExperimentalMaterial3Api
+@ExperimentalSettingsApi
+@InternalVoyagerApi
+object OnboardingDiagnosisScreen : Screen {
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val settings = koinInject<ObservableSettings>()
+        val diagnosis = remember {
+            val answers = onboardingSurveyQuestions.associate { question ->
+                question.key to settings
+                    .getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey(question.key))
+                    .orEmpty()
+                    .split(',')
+                    .filter { it.isNotBlank() }
+                    .toSet()
+            }
+            OnboardingDiagnosis.from(answers)
+        }
+        OnboardingDiagnosisContent(
+            diagnosis = diagnosis,
+            onStart = { navigator.push(SignUpScreen) },
         )
     }
 }
@@ -171,6 +231,7 @@ object SignUpScreen : Screen {
         val navigator = LocalNavigator.currentOrThrow
         val authViewModel = koinScreenModel<AuthViewModel>()
         val authState by authViewModel.state.collectAsState()
+        val appConfig = koinInject<AppConfig>()
         SignUpContent(
             authState = authState,
             onGuestLogin = { authViewModel.sendIntent(AuthContract.Intent.GuestLoginClicked) },
@@ -184,6 +245,16 @@ object SignUpScreen : Screen {
                 authViewModel.sendIntent(AuthContract.Intent.WithdrawnAccountDismissed)
             },
             onMessageShown = { authViewModel.sendIntent(AuthContract.Intent.MessageShown) },
+            // 스토어 심사용: 빈 곳 3탭 → 빌드에 주입된 심사 계정으로 로그인. 키 없이 만든 빌드에선 꺼진다.
+            onTripleTap = if (appConfig.reviewerQuickLoginEnabled) {
+                {
+                    authViewModel.sendIntent(
+                        AuthContract.Intent.ReviewerLoginSubmitted(appConfig.reviewerEmail, appConfig.reviewerPassword)
+                    )
+                }
+            } else {
+                null
+            },
         )
         LaunchedEffect(Unit) {
             authViewModel.effect.collect { effect ->
@@ -220,16 +291,35 @@ object SplashScreen : Screen {
         val authViewModel = koinScreenModel<AuthViewModel>()
         val authState by authViewModel.state.collectAsState()
 
-        var retryToken by remember { mutableIntStateOf(0) }
-
         SplashContent()
-        LaunchedEffect(authState.isLoading, authState.isAuthenticated, retryToken) {
-            delay(900.milliseconds)
-            if (authState.isLoading) return@LaunchedEffect
+
+        // 🐛 버그 수정: 고정 900ms 타임아웃으로 "로그인 상태가 정해졌는지"를 추측했었다. 세션
+        // 복원(observeAuthStatus 파이프라인)이 900ms보다 오래 걸리면(실측 2~13초, 기기/백엔드
+        // 상태에 따라 들쭉날쭉) 이 화면이 먼저 온보딩으로 가 버리고, 뒤늦게 결정된 LoggedIn은
+        // isAuthenticated=true를 조용히 state에만 남긴다. 그 상태가 바로 이 ViewModel(Koin
+        // 싱글톤)에 영구히 남아, 이후 사용자가 수동으로 다시 로그인해도 "전환" 가드
+        // (wasAuthenticated)가 이미 true라고 착각해 NavigateToHome을 영영 안 올린다 — 로그인은
+        // 서버까지 성공하는데 화면만 로그인 화면에 멈추는 버그의 근본 원인이었다.
+        //
+        // 타임아웃 대신 파이프라인이 실제로 한 번이라도 흘렀다는 신호(hasResolvedInitialAuthStatus)를
+        // 기다리고, 그사이/그 이후에 오는 NavigateToHome·NavigateToSignUpLoading effect도 이 화면이
+        // 직접 collect해서 놓치지 않는다.
+        LaunchedEffect(Unit) {
+            authViewModel.effect.collect { effect ->
+                when (effect) {
+                    is AuthContract.Effect.NavigateToHome -> navigator.replaceAll(HomeScreen())
+                    is AuthContract.Effect.NavigateToSignUpLoading -> navigator.replaceAll(SignUpLoadingScreen)
+                    else -> Unit
+                }
+            }
+        }
+        LaunchedEffect(authState.hasResolvedInitialAuthStatus, authState.isAuthenticated) {
+            if (!authState.hasResolvedInitialAuthStatus) return@LaunchedEffect
             if (!authState.isAuthenticated) {
                 navigator.replaceAll(OnboardingScreen)
                 return@LaunchedEffect
             }
+            navigator.replaceAll(HomeScreen())
         }
     }
 }
@@ -254,12 +344,13 @@ object SignUpLoadingScreen : Screen {
         LaunchedEffect(Unit) {
             delay(1200.milliseconds)
             authViewModel.consumeSignUpPending()
-            navigator.replaceAll(PaywallScreen(fromSignUp = true))
+            navigator.replaceAll(PaywallScreen(fromSignUp = true, trigger = PaywallTrigger.SIGN_UP))
         }
         SignUpLoadingContent()
     }
 }
 
+/** 하단 탭(홈·음악·리포트·마이)을 담는 메인 화면. 측정 시작 흐름(권한 → 가이드 → 측정)과 위젯 빠른 시작도 여기서 처리한다. */
 @ExperimentalTime
 @ExperimentalCoroutinesApi
 @ExperimentalMaterial3Api
@@ -278,6 +369,8 @@ data class HomeScreen(
         val authState by authViewModel.state.collectAsState()
         val premiumGate = koinInject<PremiumGate>()
         val isUserPremium by premiumGate.isPremium.collectAsState()
+        val chatSupportManager = koinInject<ChatSupportManager>()
+        val settings = koinInject<ObservableSettings>()
         val homeViewModel = koinScreenModel<HomeViewModel>()
         val alarmViewModel = koinScreenModel<AlarmViewModel>()
         val musicViewModel = koinScreenModel<MusicViewModel>()
@@ -289,60 +382,71 @@ data class HomeScreen(
         val chatViewModel = koinScreenModel<ChatViewModel>()
         val settingViewModel = koinScreenModel<SettingViewModel>()
         val isGuest = !authState.isAuthenticated || authState.userType is User.AuthInfo.Guest
+        // 게스트가 프리미엄 잠금 음원을 눌렀을 때: 구독하려면 먼저 로그인해야 한다고 알린다.
+        // (게스트는 페이월에서 결제를 눌러도 로그인으로 돌려보내지므로, 페이월을 거치지 않고 바로 안내한다.)
+        var showGuestLoginDialog by remember { mutableStateOf(false) }
+        // 잠긴 음원을 눌렀을 때: 게스트는 로그인 안내 다이얼로그, 회원은 페이월.
+        val onLockedTrackClicked: () -> Unit = {
+            if (isGuest) showGuestLoginDialog = true
+            else navigator.push(PaywallScreen(trigger = PaywallTrigger.LOCKED_MUSIC))
+        }
         // "오늘의 추천" — ReportViewModel 은 init 에서 이미 최신 세션을 불러와 있으므로(싱글톤이라
         // 리포트 탭을 안 들어가도 채워져 있다) 별도 조회 없이 그 결과만 재사용해 판정→추천 트랙을 뽑는다.
         val homeReportState by reportViewModel.state.collectAsState()
-        val recommendedMusic = remember(homeReportState.reportData, musicState.musicList) {
-            val data = homeReportState.reportData
-            if (data == null) {
-                emptyList()
-            } else {
-                val findingCodes = SleepAdviceAnalyzer.analyze(data).map { it.code }
-                MusicRecommendationRules.musicNamesFor(findingCodes)
-                    .mapNotNull { name -> musicState.musicList.find { it.musicName == name } }
+        // 전날(최신) 실측 기록의 판정 + 온보딩 설문 답을 합쳐 맞춤 추천을 만든다. 데모 리포트(isPreview)는
+        // 실측이 아니므로 판정에 쓰지 않고, 기록이 없으면 설문 기반(그것도 없으면 기본) 추천만 보여 준다.
+        val surveyAnswerKeys = remember {
+            listOf("sleep_concern", "desired_change").flatMap { key ->
+                settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey(key))
+                    ?.split(",")
+                    ?.filter { it.isNotBlank() }
+                    .orEmpty()
             }
         }
-        // 프리미엄 + 자동 추천 설정 ON + 수동 선택 이력 없음일 때만 내부에서 적용한다(FR-2).
-        // 추천 목록이 바뀌거나(판정 갱신·카탈로그 로드) 설정을 막 켰을 때(수동 선택 플래그가
-        // 초기화된 직후) 다시 시도한다 — 토글만 켜고 끝나면 다음 추천 갱신까지 체감이 안 된다.
-        LaunchedEffect(recommendedMusic, musicState.isAutoRecommendEnabled) {
-            if (recommendedMusic.isNotEmpty()) {
-                musicViewModel.applyRecommendationIfAllowed(recommendedMusic.map { it.musicName })
-            }
+        val recommendedMusic = remember(homeReportState.reportData, homeReportState.isPreview, homeReportState.musicEffects, musicState.musicList) {
+            val data = homeReportState.reportData?.takeIf { !homeReportState.isPreview }
+            val findingCodes = data?.let { SleepAdviceAnalyzer.analyze(it).map { f -> f.code } }.orEmpty()
+            // "내 음원 효과"에서 나에게 잘 들었던 음원을 맨 앞에 둔다.
+            val helpful = homeReportState.musicEffects?.helpfulTrackNames().orEmpty()
+            MusicRecommendationRules.personalized(findingCodes, surveyAnswerKeys, provenFirst = helpful)
+                .mapNotNull { name -> musicState.musicList.find { it.musicName == name } }
+                // 뇌파는 메인 트랙이 아니라 겹쳐 트는 레이어라 추천 카드에 올리지 않는다.
+                .filter { it.category != MusicCategory.WAVE }
         }
-
         val permissionViewModel = koinScreenModel<PermissionViewModel>()
         val permissionState by permissionViewModel.state.collectAsState()
         // 권한 요청 뒤 곧바로 측정으로 이어가기 위해 원래 의도를 기억해 둔다.
         var pendingMusicName by remember { mutableStateOf<String?>(null) }
         var hasPendingStart by remember { mutableStateOf(false) }
-        // 배터리 최적화 제외 안내 팝업을 닫은 뒤에도 원래 하려던 측정으로 이어가기 위해 기억해 둔다.
-        var pendingBatteryOptMusicName by remember { mutableStateOf<String?>(null) }
-        var showBatteryOptimizationDialog by remember { mutableStateOf(false) }
         // 프로세스가 강제 종료되어 지난 측정이 중단된 채로 다시 열렸을 때 한 번 안내한다.
         var showInterruptedSessionDialog by remember { mutableStateOf(false) }
+        // 측정을 시작하려 했지만 마이크 권한이 없어 거부됐을 때 띄우는 안내.
+        var showMicPermissionDialog by remember { mutableStateOf(false) }
+        // 뇌파(WAVE) 트랙을 처음 켤 때 헤드폰 필요 안내.
+        var showWaveHeadphoneNotice by remember { mutableStateOf(false) }
 
         /**
-         * 배터리 최적화 안내 다이얼로그를 닫은 뒤(설정으로 이동이든, 그냥 닫기든) 원래
-         * 하려던 측정 시작으로 이어간다. 배터리 최적화는 측정을 막는 권한이 아니므로, 설정으로
-         * 가지 않고 닫아도 그대로 진행된다.
+         * 권한/배터리 최적화 확인이 끝나 실제로 측정을 시작해도 되는 지점에서 호출한다.
+         * 첫 측정이라 수면 측정 가이드를 아직 보여준 적이 없으면, 바로 측정을 시작하는 대신
+         * 가이드 화면으로 보낸다 — 그 화면의 확인 버튼이 플래그를 저장하고 측정을 시작한다.
          */
-        fun proceedAfterBatteryOptDialog() {
-            trackingViewModel.sendIntent(
-                TrackingContract.Intent.StartTracking(
-                    trackingState.durationMillis,
-                    pendingBatteryOptMusicName
+        fun beginTracking(musicName: String?, batteryOptimizationIgnored: Boolean = true) {
+            val guideAlreadySeen = settings.getBoolean(PreferencesKeys.App.MEASUREMENT_GUIDE_SEEN, false)
+            // 배터리 최적화 안내는 별도 대화상자가 아니라 가이드의 한 문항이다. 첫 측정이 아니어도
+            // 아직 제외되지 않았으면 가이드를 다시 보여 준다(배터리 문항에서 바로 설정으로 갈 수 있다).
+            if (!guideAlreadySeen || !batteryOptimizationIgnored) {
+                navigator.push(
+                    SleepMeasurementGuideScreen(startsTrackingOnConfirm = true, musicName = musicName)
                 )
+                return
+            }
+            trackingViewModel.sendIntent(
+                TrackingContract.Intent.StartTracking(trackingState.durationMillis, musicName)
             )
         }
 
         val permissionProbe = rememberPermissionHandler { type, granted ->
             permissionViewModel.updatePermission(type, granted)
-            // 거부했을 때 앱 배터리 설정 화면으로 보내는 건 플랫폼 레이어(batteryLauncher
-            // 콜백)가 이미 처리했으므로, 여기서는 허용된 경우에만 이어서 진행한다.
-            if (type == PermissionType.BATTERY_OPTIMIZATION && granted) {
-                proceedAfterBatteryOptDialog()
-            }
         }
 
         /** 수면 설정(알람) 화면으로 이동한다. */
@@ -371,19 +475,9 @@ data class HomeScreen(
                 return
             }
 
-            if (!current.batteryOptimizationIgnored) {
-                // 측정을 막지는 않지만, 꺼져 있는 동안은 매번 왜 필요한지 안내한다.
-                pendingBatteryOptMusicName = musicName
-                showBatteryOptimizationDialog = true
-                return
-            }
-
-            // 권한도 있고 배터리 최적화도 꺼져 있지 않으므로 바로 측정을 시작한다 — 실제
-            // 센서/서비스 시작은 TrackingViewModel.sendIntent 내부에서
-            // trackingManager.start(...)로 위임된다.
-            trackingViewModel.sendIntent(
-                TrackingContract.Intent.StartTracking(trackingState.durationMillis, musicName)
-            )
+            // 권한이 모두 있으면 측정으로 간다. 첫 측정이거나 배터리 최적화가 아직 켜져 있으면
+            // beginTracking 이 수면 측정 가이드(배터리 문항 포함)를 먼저 보여 준다.
+            beginTracking(musicName, batteryOptimizationIgnored = current.batteryOptimizationIgnored)
         }
         // 이 화면이 리포트용 sessionId를 들고 다시 열렸을 때, 해당 탭을 자동으로 선택한다.
         //
@@ -412,19 +506,6 @@ data class HomeScreen(
                 }
             }
         }
-        LaunchedEffect(Unit) {
-            homeViewModel.effect.collect { effect ->
-                when (effect) {
-                    is HomeContract.Effect.NavigateToSleepSetting -> navigator.push(
-                        SleepSettingScreen
-                    )
-                    is HomeContract.Effect.NavigateToReport -> {
-                        homeViewModel.sendIntent(HomeContract.Intent.SelectBottomTab(HomeTab.REPORT))
-                    }
-                    else -> {}
-                }
-            }
-        }
         // TrackingViewModel이 측정 시작을 완료 처리하면(NavigateToTracking) 측정 화면으로 이동한다.
         // 이것이 홈→측정 화면 전환이 일어나는 실제 지점이다.
         LaunchedEffect(Unit) {
@@ -439,6 +520,9 @@ data class HomeScreen(
                     is TrackingContract.Effect.ShowInterruptedSessionNotice -> {
                         showInterruptedSessionDialog = true
                     }
+                    is TrackingContract.Effect.NavigateToPermissionGuide -> {
+                        showMicPermissionDialog = true
+                    }
                     else -> {}
                 }
             }
@@ -446,7 +530,10 @@ data class HomeScreen(
         LaunchedEffect(musicViewModel) {
             musicViewModel.effect.collect { effect ->
                 when (effect) {
-                    MusicContract.Effect.NavigateToPaywall -> navigator.push(PaywallScreen())
+                    MusicContract.Effect.NavigateToPaywall ->
+                        if (isGuest) showGuestLoginDialog = true
+                        else navigator.push(PaywallScreen(trigger = PaywallTrigger.LOCKED_MUSIC))
+                    MusicContract.Effect.ShowWaveHeadphoneNotice -> showWaveHeadphoneNotice = true
                 }
             }
         }
@@ -465,7 +552,7 @@ data class HomeScreen(
         LaunchedEffect(settingViewModel) {
             settingViewModel.effect.collect { effect ->
                 when (effect) {
-                    SettingContract.Effect.NavigateToPaywall -> navigator.push(PaywallScreen())
+                    SettingContract.Effect.NavigateToPaywall -> navigator.push(PaywallScreen(trigger = PaywallTrigger.MY_PAGE))
                     SettingContract.Effect.NavigateToReview -> uriHandler.openUri("https://play.google.com/store/apps/details?id=com.soundsleeper.app")
                     SettingContract.Effect.NavigateToSubscriptionManage -> uriHandler.openUri("https://play.google.com/store/account/subscriptions?package=com.soundsleeper.app")
                     SettingContract.Effect.NavigateToStorePage -> uriHandler.openUri("https://play.google.com/store/apps/details?id=com.soundsleeper.app")
@@ -521,12 +608,13 @@ data class HomeScreen(
                             onDismissDeleteDialog = {
                                 reportViewModel.sendIntent(ReportContract.Intent.DismissDeleteDialog)
                             },
-                            onUpgradeClicked = { navigator.push(PaywallScreen()) },
+                            onUpgradeClicked = { navigator.push(PaywallScreen(trigger = PaywallTrigger.REPORT_UPGRADE)) },
                             // 조언은 세션이 정해진 뒤에 부른다. 프리미엄이 아니면
                             // ViewModel 쪽에서 호출 자체를 건너뛴다(LLM 비용).
                             onRequestAdvice = {
                                 reportViewModel.loadSleepAdvice()
-                            }
+                            },
+                            onReportAdvice = { chatSupportManager.openChannelChat() },
                         )
                     }
 
@@ -552,7 +640,7 @@ data class HomeScreen(
                         onToggleFavorite = { music ->
                             musicViewModel.sendIntent(MusicContract.Intent.ToggleFavorite(music))
                         },
-                        onLockedTrackClicked = { navigator.push(PaywallScreen()) },
+                        onLockedTrackClicked = onLockedTrackClicked,
                         onSendMusicIntent = { intent -> musicViewModel.sendIntent(intent) },
                     )
 
@@ -580,13 +668,18 @@ data class HomeScreen(
                         isUserPremium = isUserPremium,
                         isGuest = isGuest,
                         recommendedMusic = recommendedMusic,
-                        onLockedTrackClicked = { navigator.push(PaywallScreen()) },
+                        elapsedSleepMusicSeconds = musicViewModel.elapsedSleepMusicSeconds.collectAsState().value,
+                        onLockedTrackClicked = onLockedTrackClicked,
                         onStartTracking = { musicName -> requestPermission(musicName) },
                         onMusicSelected = { music -> musicViewModel.sendIntent(MusicContract.Intent.MusicSelected(music)) },
                         onToggleFavorite = { music -> musicViewModel.sendIntent(MusicContract.Intent.ToggleFavorite(music)) },
                         onNavigateToSleepSetting = { navigateToSleepSetting() },
                         onTogglePlaying = { musicViewModel.sendIntent(MusicContract.Intent.TogglePlaying) },
                         onSendMusicIntent = { intent -> musicViewModel.sendIntent(intent) },
+                        sleepDebt = homeReportState.sleepDebt,
+                        onSetBedtimeReminder = { time ->
+                            alarmViewModel.sendIntent(AlarmContract.Intent.SetBedtimeReminder(time.hour, time.minute))
+                        },
                     )
                 }
             }
@@ -599,6 +692,16 @@ data class HomeScreen(
             )
         }
 
+        // 홈 화면 위젯의 "수면 시작"으로 앱이 열렸으면, 버튼을 누른 것과 같은 경로로 측정을 시작한다.
+        // 이미 측정 중이면(위젯을 두 번 누른 경우 등) 요청만 비우고 무시한다.
+        val quickStartPending by QuickStartRequest.pending.collectAsState()
+        LaunchedEffect(quickStartPending) {
+            if (quickStartPending && QuickStartRequest.consume() && !trackingState.isTracking) {
+                homeViewModel.sendIntent(HomeContract.Intent.SelectBottomTab(HomeTab.HOME))
+                requestPermission(musicState.selectedMusic?.musicName)
+            }
+        }
+
         // 시스템 권한 대화상자에서 전부 허용되면 원래 하려던 측정으로 이어 간다.
         // 사용자가 다시 "수면 시작"을 누르게 만들면 방금 한 동작이 헛수고처럼 느껴진다.
         LaunchedEffect(permissionState, hasPendingStart) {
@@ -608,31 +711,24 @@ data class HomeScreen(
             }
         }
 
-        if (showBatteryOptimizationDialog) {
+        if (showMicPermissionDialog) {
             CustomDialog(
-                onDismissRequest = {
-                    showBatteryOptimizationDialog = false
-                    proceedAfterBatteryOptDialog()
-                },
-                title = stringResource(Res.string.battery_optimization_dialog_title),
-                message = stringResource(Res.string.battery_optimization_dialog_message),
+                onDismissRequest = { showMicPermissionDialog = false },
+                title = stringResource(Res.string.tracking_mic_permission_denied_title),
+                message = stringResource(Res.string.tracking_mic_permission_denied_message),
                 confirm = DialogAction(
-                    text = stringResource(Res.string.battery_optimization_dialog_confirm),
+                    text = stringResource(Res.string.tracking_mic_permission_denied_action),
                     onClick = {
-                        showBatteryOptimizationDialog = false
-                        permissionProbe.request(PermissionType.BATTERY_OPTIMIZATION)
+                        showMicPermissionDialog = false
+                        permissionProbe.request(PermissionType.AUDIO)
                     },
                 ),
                 dismiss = DialogAction(
-                    text = stringResource(Res.string.common_close),
-                    onClick = {
-                        showBatteryOptimizationDialog = false
-                        proceedAfterBatteryOptDialog()
-                    },
+                    text = stringResource(Res.string.common_cancel),
+                    onClick = { showMicPermissionDialog = false },
                 ),
             )
         }
-
         if (showInterruptedSessionDialog) {
             CustomDialog(
                 onDismissRequest = { showInterruptedSessionDialog = false },
@@ -644,8 +740,40 @@ data class HomeScreen(
                 ),
             )
         }
+        if (showGuestLoginDialog) {
+            CustomDialog(
+                onDismissRequest = { showGuestLoginDialog = false },
+                title = stringResource(Res.string.guest_premium_login_title),
+                message = stringResource(Res.string.guest_premium_login_message),
+                confirm = DialogAction(
+                    text = stringResource(Res.string.guest_premium_login_confirm),
+                    emphasis = DialogEmphasis.Filled,
+                    onClick = {
+                        showGuestLoginDialog = false
+                        // 마이페이지 탭에 카카오·구글 로그인 버튼이 있다.
+                        homeViewModel.sendIntent(HomeContract.Intent.SelectBottomTab(HomeTab.MYPAGE))
+                    },
+                ),
+                dismiss = DialogAction(
+                    text = stringResource(Res.string.common_cancel),
+                    onClick = { showGuestLoginDialog = false },
+                ),
+            )
+        }
+        if (showWaveHeadphoneNotice) {
+            CustomDialog(
+                onDismissRequest = { showWaveHeadphoneNotice = false },
+                title = stringResource(Res.string.wave_headphone_notice_title),
+                message = stringResource(Res.string.wave_headphone_notice_message),
+                confirm = DialogAction(
+                    text = stringResource(Res.string.common_confirm_short),
+                    onClick = { showWaveHeadphoneNotice = false },
+                ),
+            )
+        }
     }
 }
+/** 수면 측정 중 화면(경과 시간, 음악, 알람). 측정이 끝나면 기상 화면이나 리포트로 간다. */
 @ExperimentalTime
 @ExperimentalCoroutinesApi
 @ExperimentalMaterial3Api
@@ -673,11 +801,14 @@ data class TrackingScreen(
 
         val coroutineScope = rememberCoroutineScope()
         val pagerState = rememberPagerState(pageCount = { 2 })
+        // 뇌파(WAVE) 트랙을 처음 켤 때 헤드폰 필요 안내.
+        var showWaveHeadphoneNotice by remember { mutableStateOf(false) }
 
         LaunchedEffect(musicViewModel) {
             musicViewModel.effect.collect { effect ->
                 when (effect) {
-                    MusicContract.Effect.NavigateToPaywall -> navigator.push(PaywallScreen())
+                    MusicContract.Effect.NavigateToPaywall -> navigator.push(PaywallScreen(trigger = PaywallTrigger.LOCKED_MUSIC))
+                    MusicContract.Effect.ShowWaveHeadphoneNotice -> showWaveHeadphoneNotice = true
                 }
             }
         }
@@ -728,15 +859,27 @@ data class TrackingScreen(
             onSendMusicIntent = { intent -> musicViewModel.sendIntent(intent) },
             onToggleFavorite = { music -> musicViewModel.sendIntent(MusicContract.Intent.ToggleFavorite(music)) },
             isUserPremium = isUserPremium,
-            onLockedTrackClicked = { navigator.push(PaywallScreen()) },
+            onLockedTrackClicked = { navigator.push(PaywallScreen(trigger = PaywallTrigger.LOCKED_MUSIC)) },
             onChangeAlarmHour = { hour -> alarmViewModel.sendIntent(AlarmContract.Intent.ChangeAlarmHour(hour)) },
             onChangeAlarmMinute = { minute, index ->
                 alarmViewModel.sendIntent(AlarmContract.Intent.ChangeAlarmMinute(minute, index))
             },
         )
+        if (showWaveHeadphoneNotice) {
+            CustomDialog(
+                onDismissRequest = { showWaveHeadphoneNotice = false },
+                title = stringResource(Res.string.wave_headphone_notice_title),
+                message = stringResource(Res.string.wave_headphone_notice_message),
+                confirm = DialogAction(
+                    text = stringResource(Res.string.common_confirm_short),
+                    onClick = { showWaveHeadphoneNotice = false },
+                ),
+            )
+        }
     }
 }
 
+/** 기상 알람이 울릴 때의 화면(알람 끄기). */
 @ExperimentalTime
 @ExperimentalCoroutinesApi
 @ExperimentalMaterial3Api
@@ -776,6 +919,7 @@ object WakeUpScreen : Screen {
         )
     }
 }
+/** 알람·취침 알림 설정 화면. */
 object SleepSettingScreen : Screen {
     @Composable
     override fun Content() {
@@ -846,6 +990,7 @@ object SleepSettingScreen : Screen {
         )
     }
 }
+/** 계정 설정 화면(닉네임, 로그인 수단, 데이터 초기화, 로그아웃·탈퇴). */
 @ExperimentalTime
 @ExperimentalMaterial3Api
 @ExperimentalCoroutinesApi
@@ -857,14 +1002,13 @@ object AccountSettingScreen : Screen {
         val navigator = LocalNavigator.currentOrThrow
         val authViewModel = koinScreenModel<AuthViewModel>()
         val authState by authViewModel.state.collectAsState()
-        // 리포트 탭과 같은 싱글톤 ReportViewModel을 재사용한다 — 계정 화면의 캘린더가
-        // 리포트 탭의 달력과 같은 상태(선택한 날짜, 펼쳐진 달)를 공유한다.
+        // 리포트 탭과 같은 싱글톤 ReportViewModel — 데이터 초기화가 끝나면 리포트를 새로 읽게 한다.
         val reportViewModel = koinScreenModel<ReportViewModel>()
-        val reportState by reportViewModel.state.collectAsState()
         LaunchedEffect(Unit) {
             authViewModel.effect.collect { effect ->
                 when (effect) {
                     is AuthContract.Effect.NavigateToHome -> navigator.push(HomeScreen(initialTab = HomeTab.MYPAGE))
+                    is AuthContract.Effect.DataResetCompleted -> reportViewModel.refreshToLatestSession()
                     else -> Unit
                 }
             }
@@ -887,16 +1031,15 @@ object AccountSettingScreen : Screen {
             onResetDataClick = { authViewModel.sendIntent(AuthContract.Intent.ResetDataClicked) },
             onResetDataConfirmed = { authViewModel.sendIntent(AuthContract.Intent.ResetDataConfirmed) },
             onResetDataCancelled = { authViewModel.sendIntent(AuthContract.Intent.ResetDataCancelled) },
+            onResetDataErrorDismissed = { authViewModel.sendIntent(AuthContract.Intent.ResetDataErrorDismissed) },
             onWithdrawnAccountRestore = {
                 authViewModel.sendIntent(AuthContract.Intent.WithdrawnAccountRestoreConfirmed)
             },
             onWithdrawnAccountDismiss = {
                 authViewModel.sendIntent(AuthContract.Intent.WithdrawnAccountDismissed)
             },
-            reportState = reportState,
-            onReportDateSelected = { reportViewModel.sendIntent(ReportContract.Intent.SelectDate(it)) },
-            onReportPrevClicked = { reportViewModel.sendIntent(ReportContract.Intent.PrevClicked(it)) },
-            onReportNextClicked = { reportViewModel.sendIntent(ReportContract.Intent.NextClicked(it)) },
+            onNicknameSave = { authViewModel.sendIntent(AuthContract.Intent.UpdateNickname(it)) },
+            onNicknameErrorCleared = { authViewModel.sendIntent(AuthContract.Intent.NicknameErrorCleared) },
         )
     }
 }
@@ -923,6 +1066,9 @@ object WithdrawalReasonScreen : Screen {
                         navigator.replaceAll(HomeScreen(initialTab = HomeTab.MYPAGE))
                     is AuthContract.Effect.NavigateToDataReset ->
                         navigator.push(AccountSettingScreen)
+                    // 수면 측정 가이드 — 읽기 전용으로 보여준다(확인 버튼 없이 뒤로가기만).
+                    is AuthContract.Effect.NavigateToSleepGuide ->
+                        navigator.push(SleepMeasurementGuideScreen())
 
                     else -> Unit
                 }
@@ -938,8 +1084,8 @@ object WithdrawalReasonScreen : Screen {
             onAlternativeSelected = { alternative ->
                 authViewModel.sendIntent(
                     when (alternative) {
-                        WithdrawAlternative.TIP -> AuthContract.Intent.AlternativeTipClicked
                         WithdrawAlternative.GUIDE -> AuthContract.Intent.AlternativeGuideClicked
+                        WithdrawAlternative.BATTERY -> AuthContract.Intent.AlternativeGuideClicked
                         WithdrawAlternative.SUPPORT -> AuthContract.Intent.AlternativeSupportClicked
                         WithdrawAlternative.PRIVACY -> AuthContract.Intent.AlternativePrivacyClicked
                         // "기타"도 1:1 문의와 같은 카카오톡 채널로 보낸다.
@@ -983,21 +1129,95 @@ object WithdrawalConfirmDetailScreen : Screen {
         )
     }
 }
+
+/**
+ * 수면 측정 가이드 안내 화면.
+ *
+ * 두 경로에서 들어온다: (1) 첫 수면 측정에서 권한을 모두 허용한 직후
+ * (`musicName`이 있으면 확인 버튼이 바로 측정을 시작한다 — [HomeScreen.Content]의
+ * 권한 완료 지점 참고), (2) 회원탈퇴 사유 화면에서 "수면 측정 가이드 보러 가기"를
+ * 눌렀을 때(읽기 전용, `musicName`이 null이라 확인 버튼 없이 뒤로가기만 보여준다).
+ *
+ * 측정 시작 직후 [TrackingContract.Effect.NavigateToTracking]을 이 화면 스스로 수집해
+ * [TrackingScreen]으로 전환한다 — HomeScreen의 effect collector에 기대면, 이 화면이 그
+ * collector 위에 떠 있는 동안 HomeScreen의 LaunchedEffect가 멈춰 있어 effect를 놓친다.
+ */
+@ExperimentalMaterial3Api
+@ExperimentalTime
+@ExperimentalCoroutinesApi
+@ExperimentalSettingsApi
+@InternalVoyagerApi
+data class SleepMeasurementGuideScreen(
+    // true면 이 화면이 측정 시작 그 자체를 담당한다(첫 측정 권한 허용 직후). false면
+    // 읽기 전용 안내로만 쓴다(회원탈퇴 사유 화면의 "가이드 보러 가기").
+    private val startsTrackingOnConfirm: Boolean = false,
+    private val musicName: String? = null,
+) : Screen {
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val trackingViewModel = koinScreenModel<TrackingViewModel>()
+        val trackingState by trackingViewModel.state.collectAsState()
+        val settings = koinInject<ObservableSettings>()
+        // 배터리 최적화 문항: 설정에서 허용하고 돌아오면 결과 콜백으로 체크된다.
+        var batteryOptimizationIgnored by remember { mutableStateOf(false) }
+        val permissionHandler = rememberPermissionHandler { type, granted ->
+            if (type == PermissionType.BATTERY_OPTIMIZATION) batteryOptimizationIgnored = granted
+        }
+        LaunchedEffect(Unit) {
+            batteryOptimizationIgnored = permissionHandler.checkPermissionState().batteryOptimizationIgnored
+        }
+
+        LaunchedEffect(Unit) {
+            trackingViewModel.effect.collect { effect ->
+                when (effect) {
+                    is TrackingContract.Effect.NavigateToTracking -> navigator.replace(
+                        TrackingScreen(effect.durationMillis, effect.sessionId)
+                    )
+                    else -> Unit
+                }
+            }
+        }
+
+        SleepMeasurementGuideContent(
+            onBackClick = { navigator.pop() },
+            showStartButton = startsTrackingOnConfirm,
+            isBatteryOptimizationIgnored = batteryOptimizationIgnored,
+            onOpenBatterySettings = { permissionHandler.request(PermissionType.BATTERY_OPTIMIZATION) },
+            onConfirm = {
+                settings.putBoolean(PreferencesKeys.App.MEASUREMENT_GUIDE_SEEN, true)
+                trackingViewModel.sendIntent(
+                    TrackingContract.Intent.StartTracking(trackingState.durationMillis, musicName)
+                )
+            },
+        )
+    }
+}
 @OptIn(ExperimentalTime::class, ExperimentalMaterial3Api::class, ExperimentalCoroutinesApi::class, ExperimentalSettingsApi::class,
     InternalVoyagerApi::class
 )
-data class PaywallScreen(val fromSignUp: Boolean = false) : Screen {
+/**
+ * 구독 화면. [fromSignUp]이면 가입 직후 띄운 것이라 닫으면 홈으로 간다.
+ * [trigger]는 어느 지점에서 띄웠는지로, `paywall_view` 분석 이벤트에 남는다.
+ */
+data class PaywallScreen(
+    val fromSignUp: Boolean = false,
+    val trigger: PaywallTrigger = PaywallTrigger.OTHER,
+) : Screen {
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
         val paywallViewModel = koinScreenModel<PaywallViewModel>()
         val state by paywallViewModel.state.collectAsState()
+        // 구독 시작·결제 대기·복원 결과 안내. 예전엔 ShowToast 를 버려서 "복원할 구매 없음"에도 반응이 없었다.
+        val snackbarHostState = remember { SnackbarHostState() }
 
         val dismiss: () -> Unit = {
             if (fromSignUp) navigator.replaceAll(HomeScreen()) else navigator.pop()
         }
 
         LaunchedEffect(Unit) {
+            paywallViewModel.sendIntent(PaywallContract.Intent.Viewed(trigger))
             paywallViewModel.sendIntent(PaywallContract.Intent.LoadPaywall)
         }
         LaunchedEffect(Unit) {
@@ -1005,38 +1225,37 @@ data class PaywallScreen(val fromSignUp: Boolean = false) : Screen {
                 when (effect) {
                     is PaywallContract.Effect.NavigateBack -> dismiss()
                     is PaywallContract.Effect.RequireLogin -> navigator.push(HomeScreen(initialTab = HomeTab.MYPAGE))
-                    is PaywallContract.Effect.ShowToast -> Unit
+                    is PaywallContract.Effect.ShowToast -> launch { snackbarHostState.showSnackbar(effect.message) }
                 }
             }
         }
-        PaywallContent(
-            state = state,
-            onSelectPlan = { paywallViewModel.sendIntent(PaywallContract.Intent.SelectPlan(it)) },
-            onSubscribeClicked = { paywallViewModel.sendIntent(PaywallContract.Intent.SubscribeClicked) },
-            onDismissError = { paywallViewModel.sendIntent(PaywallContract.Intent.DismissError) },
-            onNavigateToTerms = { navigator.push(TermsScreen) },
-            onNavigateToPrivacy = { navigator.push(PrivacyPolicyScreen) },
-            onBackClick = dismiss,
-        )
+        Box(modifier = Modifier.fillMaxSize()) {
+            PaywallContent(
+                state = state,
+                onSelectPlan = { paywallViewModel.sendIntent(PaywallContract.Intent.SelectPlan(it)) },
+                onSubscribeClicked = { paywallViewModel.sendIntent(PaywallContract.Intent.SubscribeClicked) },
+                onDismissError = { paywallViewModel.sendIntent(PaywallContract.Intent.DismissError) },
+                onNavigateToTerms = { navigator.push(TermsScreen) },
+                onNavigateToPrivacy = { navigator.push(PrivacyPolicyScreen) },
+                onBackClick = dismiss,
+                onRestoreClicked = { paywallViewModel.sendIntent(PaywallContract.Intent.RestoreClicked) },
+            )
+            SnackbarHost(
+                hostState = snackbarHostState,
+                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+            )
+        }
     }
 }
+/** 앱 정보 화면(오픈소스 라이선스). 버전 정보는 마이페이지 행에서 보여준다. */
 object AppInfoScreen : Screen {
     @Composable
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
-        val settingViewModel = koinScreenModel<SettingViewModel>()
-        val settingState by settingViewModel.state.collectAsState()
-        AppInfoContent(
-            currentVersion = settingState.currentVersion,
-            isLatestVersion = settingState.isLatestVersion,
-            isCheckingVersion = settingState.isCheckingVersion,
-            onOpenStorePage = {
-                settingViewModel.sendIntent(SettingContract.Intent.OpenStorePage)
-            },
-            onBackClick = { navigator.pop() },
-        )
+        AppInfoContent(onBackClick = { navigator.pop() })
     }
 }
+/** 이용약관 화면. */
 @ExperimentalTime
 object TermsScreen : Screen {
     @Composable
@@ -1054,6 +1273,7 @@ object TermsScreen : Screen {
     }
 }
 
+/** 개인정보처리방침 화면. */
 object PrivacyPolicyScreen : Screen {
     @Composable
     override fun Content() {

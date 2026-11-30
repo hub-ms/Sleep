@@ -78,6 +78,14 @@ class UltrasonicDemodulator(
         private set
 
     /**
+     * 대역통과 **전**의 펼친(unwrapped) 위상 — 흉곽 변위에 비례하는 원 호흡 파형이다. 호흡 피처
+     * 계산([BreathFeatureExtractor])은 이 값을 8Hz 로 내려 쓴다. 이미 걸러진 [processSample] 반환값을
+     * 쓰면 품질 열(호흡 대역 전력 / 전체 변동 전력)이 늘 1 에 가까워져 학습 분포와 달라진다.
+     */
+    var lastUnwrappedPhase: Double = 0.0
+        private set
+
+    /**
      * 샘플 하나(−1..1 정규화된 PCM)를 처리해 그 시점의 **호흡대역 위상 신호**를 돌려준다.
      * 이 반환값을 길게 이어 붙이면 `ml/script` 쪽 ②번 그래프(복조된 호흡 파형)와 같은 것이다.
      * 다운샘플링 경계가 아닌 샘플에서는 직전 호흡대역 출력값을 그대로 돌려준다(계단식) —
@@ -108,6 +116,7 @@ class UltrasonicDemodulator(
         }
         prevPhase = phase
         val unwrapped = phase + unwrapOffset
+        lastUnwrappedPhase = unwrapped
 
         decimationCounter++
         if (decimationCounter >= breathDecimationFactor) {
@@ -126,6 +135,7 @@ class UltrasonicDemodulator(
         prevPhase = 0.0
         unwrapOffset = 0.0
         lastCarrierAmplitude = 0.0
+        lastUnwrappedPhase = 0.0
         decimationCounter = 0
         lastBreathOutput = 0.0
         for (f in listOf(lpI1, lpI2, lpQ1, lpQ2, breathHp1, breathHp2, breathLp1, breathLp2)) f.reset()
@@ -145,6 +155,7 @@ class Biquad private constructor(
     private var y1 = 0.0
     private var y2 = 0.0
 
+    /** 표본 하나를 필터에 통과시킨 출력. */
     fun process(x: Double): Double {
         val y = b0 * x + b1 * x1 + b2 * x2 - a1 * y1 - a2 * y2
         x2 = x1; x1 = x
@@ -152,6 +163,7 @@ class Biquad private constructor(
         return y
     }
 
+    /** 필터 내부 상태(지난 입력·출력)를 비운다. */
     fun reset() {
         x1 = 0.0; x2 = 0.0; y1 = 0.0; y2 = 0.0
     }
@@ -159,6 +171,7 @@ class Biquad private constructor(
     companion object {
         private const val Q = 0.7071067811865476 // 1/sqrt(2)
 
+        /** Q=1/√2(Butterworth) 2차 저역 통과 필터 계수(RBJ 오디오 EQ 쿡북 식). */
         fun lowpass(sampleRateHz: Double, cutoffHz: Double): Biquad {
             val w0 = 2.0 * PI * cutoffHz / sampleRateHz
             val cosw0 = cos(w0)
@@ -172,6 +185,7 @@ class Biquad private constructor(
             return Biquad(b0 / a0, b1 / a0, b2 / a0, a1 / a0, a2 / a0)
         }
 
+        /** Q=1/√2(Butterworth) 2차 고역 통과 필터 계수(RBJ 오디오 EQ 쿡북 식). */
         fun highpass(sampleRateHz: Double, cutoffHz: Double): Biquad {
             val w0 = 2.0 * PI * cutoffHz / sampleRateHz
             val cosw0 = cos(w0)

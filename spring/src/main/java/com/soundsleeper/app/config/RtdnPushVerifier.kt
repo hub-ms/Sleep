@@ -22,6 +22,7 @@ class RtdnPushVerifier(
             .build()
     }
 
+    /** Pub/Sub 푸시의 OIDC 토큰을 검증한다. audience 미설정, 토큰 없음, 서명·만료 실패, 발신 계정 불일치면 false. */
     fun verify(authorizationHeader: String?): Boolean {
         val currentVerifier = verifier ?: run {
             log.warn("app.google-play.rtdn-audience 가 설정되어 있지 않아 RTDN 요청을 거부합니다.")

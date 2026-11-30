@@ -13,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController
 import org.springframework.web.server.ResponseStatusException
 import java.util.concurrent.TimeUnit
 
+/** 이용약관·개인정보처리방침 문서 API(`GET /legal/{type}`, 인증 불필요). 앱은 실패 시 번들본을 쓴다. */
 @RestController
 @RequestMapping("/legal")
 class LegalController(

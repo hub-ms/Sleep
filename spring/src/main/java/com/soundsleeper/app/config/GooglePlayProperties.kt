@@ -4,6 +4,7 @@ import jakarta.validation.constraints.NotBlank
 import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.validation.annotation.Validated
 
+/** `app.google-play.*` 설정: 앱 패키지명, 서비스 계정 키, RTDN(실시간 개발자 알림) 검증용 audience·발신 계정. */
 @ConfigurationProperties(prefix = "app.google-play")
 @Validated
 data class GooglePlayProperties(

@@ -2,6 +2,7 @@ package com.soundsleeper.app.service_new.ai
 
 import com.fasterxml.jackson.databind.JsonNode
 import com.fasterxml.jackson.databind.ObjectMapper
+import com.soundsleeper.app.dto_new.request.SleepAdviceContextDto
 import com.soundsleeper.app.dto_new.request.SleepFindingDto
 import org.slf4j.LoggerFactory
 import org.springframework.beans.factory.annotation.Value
@@ -56,37 +57,34 @@ class AiAdviceClient(
     private val objectMapper = ObjectMapper()
 
     private val systemPrompt = """
-        너는 수면 앱 '솜니웨이브'의 숲속 요정 AI 코치야. 이미 분석이 끝난 수면 지표를 보고,
-        밤바람처럼 부드럽고 다정한 톤으로 위로와 조언을 건네야 해. 아래 예시의 어조와
-        문장 길이를 그대로 따라 해 줘(예시는 말투 참고용 — 실제 응답 형식은 아래 JSON
-        스키마를 따른다).
+        너는 수면 앱 '솜니웨이브'의 수면 코치야. 이미 분석이 끝난 이 사용자의 "이번 밤" 사실과,
+        사용자가 앱을 처음 시작할 때 직접 말한 고민·목표를 보고 조언한다.
+        말투는 친한 수면 코치가 건네는 일상적인 존댓말(~해요)이야. 비유(숲, 달빛, 바람 같은 표현)나
+        감성 문구로 돌려 말하지 말고, 이 사람의 기록을 직접 짚어서 말해.
 
-        [답변 예시 1]
-        오늘 밤엔 숲속의 달빛이 유난히 깊었나 봐요.
-        깊은 수면의 물결이 평소보다 잔잔해서 아침 눈뜸이 조금 무거울 수 있어요.
-        따뜻한 차 한 모금으로 숲의 온기를 채우며 하루를 차분히 시작해 볼까요?
+        [답변 예시 1 — 깬 순간과 고민이 주어졌을 때]
+        새벽 3시 10분쯤 깨기 직전에 큰 소리가 있었어요.
+        작은 소리에도 잘 깬다고 하셨으니 오늘은 창문을 닫고, 빗소리처럼 고른 소리를 작게 틀어 두면 소음이 덜 거슬릴 수 있어요.
 
-        [답변 예시 2]
-        새벽녘에 잠시 숲에 거센 바람이 불었네요.
-        그 바람 때문에 꿈잠의 호흡이 몇 번 흔들린 것 같아요.
-        오늘 밤엔 베개 높이를 조금만 낮추어 밤공기가 부드럽게 흐르도록 도와줄게요.
-
-        [답변 예시 3 — 개인 평균과 비교하는 사실이 주어졌을 때]
-        요즘 숲의 흐름보다 오늘 밤 물살이 조금 거칠었나 봐요.
-        평소보다 잠들기까지 오래 걸린 걸 보면 몸이 아직 낮의 소란을 품고 있었을 수도 있어요.
-        자기 전 잠깐 불을 낮추는 밤으로 바꿔볼까요?
+        [답변 예시 2 — 개인 평균과 비교하는 사실이 주어졌을 때]
+        오늘은 잠들기까지 평소보다 오래 걸렸어요.
+        눕자마자 잠들고 싶다고 하셨던 만큼, 잠들기 30분 전부터는 휴대폰 화면을 끄고 불을 낮춰 보세요.
 
         [실제 응답 형식 예시 — basedOn 은 반드시 입력 사실 앞에 붙은 코드를 그대로 적는다.
         "수면 효율이 낮음" 같은 설명 문장이나 네가 지어낸 다른 문자열을 넣지 마라]
         입력이 "- (LOW_SLEEP_EFFICIENCY) 수면 효율이 62% 로 권장 기준 80% 보다 낮음" 이었다면:
-        {"advice": [{"text": "오늘 밤엔 숲속의 달빛이...", "basedOn": ["LOW_SLEEP_EFFICIENCY"]}]}
+        {"advice": [{"text": "누워 있던 시간 중 실제로 잠든 시간이 62%였어요. ...", "basedOn": ["LOW_SLEEP_EFFICIENCY"]}]}
 
         규칙:
         - 주어진 사실만 사용해. 새로운 수치나 진단명을 지어내지 마.
+        - [사용자 맥락]이 있으면 그중 한 가지 이상(깬 시각, 실제 잔 시간, 사용자가 말한 고민·목표)을
+          구체적으로 짚어서 "이 사람에게 하는 말"이 되게 해. 고민과 직접 이어지는 사실을 먼저 다뤄.
+        - [사용자 맥락]은 근거 코드가 아니다. basedOn 에는 판정 사실의 코드만 적어.
         - 개인 평균이나 요일 같은 비교 사실이 주어졌다면 그 관계를 자연스럽게 짚어도 되지만,
           왜 그런지는 "~일 수도 있어요"처럼 제안형으로만 말하고 의학적으로 단정하지 마.
         - 숫자는 입력으로 받은 값만 그대로 말하고, 스스로 계산하거나 새 숫자를 만들지 마.
-        - 의학적 진단처럼 단정하지 말고, 오늘 밤 실천할 수 있는 것을 제안해.
+        - 의학적 진단처럼 단정하지 말고, 오늘 밤 실천할 수 있는 구체적인 행동(언제·어떻게)을 제안해.
+        - 너는 의료인이 아니라 생활 습관 코치야. 질병·증상 이름, 진단·치료·처방·약·병원 같은 의료 단어는 쓰지 마.
         - 심각도가 높은 항목을 먼저 다뤄.
         - 정확히 3줄만 써. 인사말, 잡담, 경고문은 일절 금지.
         - 답변마다 어떤 사실에 근거했는지 basedOn 배열에 그 사실의 코드를 그대로 적어.
@@ -99,7 +97,12 @@ class AiAdviceClient(
      *   무료/체험 유저면 OpenAI(경량 모델)를 쓴다 — 호출부(SleepAdviceService)가
      *   구독 상태를 조회해 넘긴다.
      */
-    fun generate(findings: List<SleepFindingDto>, dayOfWeek: String = "", isPremium: Boolean = false): String? {
+    fun generate(
+        findings: List<SleepFindingDto>,
+        dayOfWeek: String = "",
+        isPremium: Boolean = false,
+        context: SleepAdviceContextDto? = null,
+    ): String? {
         val activeApiKey = if (isPremium) premiumApiKey else apiKey
         if (activeApiKey.isBlank()) {
             log.warn(
@@ -122,24 +125,38 @@ class AiAdviceClient(
         // 이 코드를 그대로 베껴 쓰도록(시스템 프롬프트의 JSON 예시와 짝을 맞춘다).
         val facts = describedPairs.map { (code, fact) -> fact.replaceFirst("- ", "- ($code) ") }
 
+        val contextLines = context?.let { describeContext(it) }.orEmpty()
         val userContent = buildString {
             append("오늘 사용자의 수면 분석 사실은 다음과 같아:\n")
             append(facts.joinToString("\n"))
             koreanDayLine(dayOfWeek)?.let { append("\n"); append(it) }
+            if (contextLines.isNotEmpty()) {
+                append("\n\n[사용자 맥락 — 근거 코드로 쓰지 말고, 이 사람에게 맞춘 말로 바꾸는 데만 써]\n")
+                append(contextLines.joinToString("\n"))
+            }
         }
+        // 맥락에 들어간 숫자(깬 시각, 잔 시간 등)는 답에 나와도 지어낸 숫자가 아니다.
+        val contextNumbers = context?.let { contextAllowedNumbers(it) }.orEmpty()
 
         return runCatching {
-            val content = if (isPremium) {
-                callAnthropic(userContent)
+            if (isPremium) {
+                // 프리미엄: 항목마다 제목·분석·오늘 밤 실천을 나눠 더 자세히 받는다.
+                val content = callAnthropic(userContent) ?: return null
+                val root = extractRootNode(content) ?: return null
+                val adviceNode = root["advice"] ?: return null
+                val items = validatePremiumAdvice(adviceNode, findings, sentCodes, contextNumbers).take(PREMIUM_MAX_ITEMS)
+                if (items.isEmpty()) return null
+                val summary = root["summary"]?.asText()?.trim()
+                    ?.takeIf { it.isNotBlank() && isSafeText(it, allowedNumbers(findings) + contextNumbers) }
+                formatPremiumAdvice(summary, items)
             } else {
-                callOpenAi(userContent)
-            } ?: return null
-
-            val adviceNode = extractAdviceNode(content) ?: return null
-            validateAdvice(adviceNode, findings, sentCodes)
-                .take(3)
-                .joinToString("\n")
-                .takeIf { it.isNotBlank() }
+                val content = callOpenAi(userContent) ?: return null
+                val adviceNode = extractAdviceNode(content) ?: return null
+                validateAdvice(adviceNode, findings, sentCodes, contextNumbers)
+                    .take(3)
+                    .joinToString("\n")
+                    .takeIf { it.isNotBlank() }
+            }
         }.onFailure {
             log.warn("수면 조언 생성 실패(isPremium={}): {}", isPremium, it.message)
         }.getOrNull()
@@ -155,7 +172,8 @@ class AiAdviceClient(
         val body = mapOf(
             "model" to model,
             "max_completion_tokens" to 512,
-            "temperature" to 0.7,
+            // 낮을수록 지시를 잘 지키고 과격하거나 의학적인 표현을 덜 지어낸다.
+            "temperature" to 0.3,
             "messages" to listOf(
                 mapOf("role" to "system", "content" to systemPrompt),
                 mapOf("role" to "user", "content" to userContent),
@@ -217,10 +235,10 @@ class AiAdviceClient(
 
         val body = mapOf(
             "model" to premiumModel,
-            "max_tokens" to 512,
+            "max_tokens" to 1500,
             // 최신 Claude 모델 라인은 temperature 파라미터를 더 이상 받지 않는다(effort 기반으로
             // 대체됨). OpenAI 쪽과 달리 여기서는 빼고 모델 기본 샘플링에 맡긴다.
-            "system" to (systemPrompt + "\n\n" + ANTHROPIC_JSON_INSTRUCTION),
+            "system" to (systemPrompt + "\n\n" + PREMIUM_DETAIL_INSTRUCTION + "\n\n" + PREMIUM_JSON_INSTRUCTION),
             "messages" to listOf(
                 mapOf("role" to "user", "content" to userContent),
             ),
@@ -260,15 +278,9 @@ class AiAdviceClient(
         adviceNode: JsonNode,
         findings: List<SleepFindingDto>,
         sentCodes: Set<String>,
+        extraAllowedNumbers: Set<Int> = emptySet(),
     ): List<String> {
-        val allowedNumbers = findings.flatMap { f ->
-            listOfNotNull(
-                f.measured.roundToInt(),
-                f.threshold.roundToInt(),
-                f.baselineValue?.roundToInt(),
-                f.baselineSampleCount,
-            )
-        }.toSet()
+        val allowedNumbers = allowedNumbers(findings) + extraAllowedNumbers
 
         var rejectionReasons = mutableListOf<String>()
         return adviceNode.mapNotNull { item ->
@@ -297,7 +309,7 @@ class AiAdviceClient(
                 return@mapNotNull null
             }
 
-            val blacklisted = BLACKLIST_PHRASES.filter { text.contains(it) }
+            val blacklisted = BLACKLIST_PHRASES.filter { text.contains(it, ignoreCase = true) }
             if (blacklisted.isNotEmpty()) {
                 rejectionReasons.add("금칙어: $blacklisted")
                 log.warn("조언 항목이 금칙어를 포함해 제외합니다: text={}, blacklisted={}", text, blacklisted)
@@ -312,6 +324,115 @@ class AiAdviceClient(
         }
     }
 
+    /** 프리미엄 조언 항목(검증 통과분). */
+    private data class PremiumAdviceItem(val title: String, val text: String, val actions: List<String>)
+
+    private fun extractRootNode(content: String): JsonNode? = runCatching {
+        val start = content.indexOf('{')
+        val end = content.lastIndexOf('}')
+        if (start == -1 || end <= start) return null
+        objectMapper.readTree(content.substring(start, end + 1))
+    }.getOrNull()
+
+    private fun allowedNumbers(findings: List<SleepFindingDto>): Set<Int> = findings.flatMap { f ->
+        listOfNotNull(
+            f.measured.roundToInt(),
+            f.threshold.roundToInt(),
+            f.baselineValue?.roundToInt(),
+            f.baselineSampleCount,
+        )
+    }.toSet()
+
+    /** 분석 문장 검증: 입력에 없는 수치나 금칙어가 있으면 false. */
+    private fun isSafeText(text: String, allowed: Set<Int>): Boolean {
+        val unknown = NUMBER_REGEX.findAll(text).map { it.value.toInt() }.any { n -> allowed.none { abs(it - n) <= 1 } }
+        return !unknown && !containsBlacklisted(text)
+    }
+
+    /**
+     * 프리미엄 응답 검증. 분석(text)은 무료와 같은 기준(근거 코드·입력 수치·금칙어)으로 거르고,
+     * 실천(actions)은 "잠들기 1시간 전"처럼 안내용 숫자가 자연스럽게 들어가므로 수치 검사 대신
+     * 금칙어와 백분율(%) 수치 날조만 막는다.
+     */
+    private fun validatePremiumAdvice(
+        adviceNode: JsonNode,
+        findings: List<SleepFindingDto>,
+        sentCodes: Set<String>,
+        extraAllowedNumbers: Set<Int> = emptySet(),
+    ): List<PremiumAdviceItem> {
+        val allowed = allowedNumbers(findings) + extraAllowedNumbers
+        return adviceNode.mapNotNull { item ->
+            val title = item["title"]?.asText()?.trim().orEmpty()
+            val text = item["text"]?.asText()?.trim().orEmpty()
+            if (text.isBlank()) return@mapNotNull null
+            val basedOn = item["basedOn"]?.map { it.asText().uppercase() }?.toSet() ?: emptySet()
+            if (basedOn.isEmpty() || !basedOn.all { code -> sentCodes.any { it == code || it.contains(code) || code.contains(it) } }) {
+                log.warn("프리미엄 조언 항목이 알 수 없는 근거 코드를 참조해 제외합니다: basedOn={}", basedOn)
+                return@mapNotNull null
+            }
+            if (!isSafeText(text, allowed) || !isSafeText(title, allowed)) {
+                log.warn("프리미엄 조언 항목 검증 실패로 제외합니다: text={}", text)
+                return@mapNotNull null
+            }
+            val actions = item["actions"]?.mapNotNull { a ->
+                a.asText()?.trim()?.takeIf { it.isNotBlank() && !it.contains('%') && !containsBlacklisted(it) }
+            }.orEmpty().take(PREMIUM_MAX_ACTIONS)
+            PremiumAdviceItem(title, text, actions)
+        }
+    }
+
+    /**
+     * 앱이 그대로 그릴 수 있는 문자열로 직렬화한다(응답 스키마는 바꾸지 않는다 — advice 는 여전히 String).
+     * 블록은 빈 줄로 나누고, "■ " 로 시작하는 줄은 항목 제목, "→ " 로 시작하는 줄은 실천 항목이다.
+     * 첫 블록이 마커 없는 문장이면 오늘 밤 요약이다. 예전 앱은 마커를 그냥 글자로 보여 줄 뿐이라 깨지지 않는다.
+     */
+    private fun formatPremiumAdvice(summary: String?, items: List<PremiumAdviceItem>): String = buildString {
+        if (summary != null) append(summary)
+        items.forEach { item ->
+            if (isNotEmpty()) append("\n\n")
+            if (item.title.isNotBlank()) append("■ ").append(item.title).append('\n')
+            append(item.text)
+            item.actions.forEach { append("\n→ ").append(it) }
+        }
+    }
+
+    /**
+     * 사용자 맥락을 한국어 사실 문장으로. 설문 보기 key 는 사용자가 실제로 고른 문장의 뜻으로 옮긴다
+     * (모르는 key 는 버린다). 깬 순간은 최대 5개까지.
+     */
+    internal fun describeContext(context: SleepAdviceContextDto): List<String> = buildList {
+        if (context.sleepScore > 0 || context.totalSleepMinutes > 0) {
+            val h = context.totalSleepMinutes / 60
+            val m = context.totalSleepMinutes % 60
+            add("- 이번 밤 수면 점수 ${context.sleepScore}점, 실제로 잔 시간 ${h}시간 ${m}분.")
+        }
+        context.sleepGoalKey?.let { SLEEP_GOAL_LABELS[it] }?.let { add("- 사용자가 말한 목표 수면 시간: $it.") }
+        context.concerns.mapNotNull { CONCERN_LABELS[it] }.takeIf { it.isNotEmpty() }
+            ?.let { add("- 사용자가 직접 말한 고민: ${it.joinToString(", ")}.") }
+        context.desiredChange?.let { DESIRED_CHANGE_LABELS[it] }?.let { add("- 사용자가 가장 바라는 변화: $it.") }
+        if (context.wakeEvents.isNotEmpty()) {
+            val events = context.wakeEvents.take(5).joinToString(", ") { e ->
+                val cause = if (e.noiseCaused && e.noiseDb != null) "깨기 직전 ${e.noiseDb}dB 소음" else "뚜렷한 원인 없음"
+                "${e.time}(${e.durationMinutes}분, $cause)"
+            }
+            add("- 잠든 뒤 깬 순간: $events.")
+        }
+    }
+
+    /** 맥락 문장에 들어간 숫자들(답에 그대로 나와도 되는 값). */
+    private fun contextAllowedNumbers(context: SleepAdviceContextDto): Set<Int> = buildSet {
+        add(context.sleepScore)
+        add(context.totalSleepMinutes)
+        add(context.totalSleepMinutes / 60)
+        add(context.totalSleepMinutes % 60)
+        addAll(listOf(6, 7, 8)) // 목표 수면 시간 보기(6시간 미만 ~ 8시간 이상)
+        context.wakeEvents.forEach { e ->
+            e.time.split(':').mapNotNull { it.toIntOrNull() }.forEach { add(it); if (it > 12) add(it - 12) }
+            add(e.durationMinutes)
+            e.noiseDb?.let { add(it) }
+        }
+    }
+
     /** 높은 심각도를 프롬프트 위쪽에 둔다. 모델이 앞쪽 항목을 먼저 다루는 경향이 있다. */
     private fun severityRank(severity: String): Int = when (severity.uppercase()) {
         "CRITICAL" -> 2
@@ -319,6 +440,7 @@ class AiAdviceClient(
         else -> 0
     }
 
+    /** "MONDAY" 같은 요일 이름을 프롬프트용 한국어 문장으로 바꾼다. 모르는 값이면 null. */
     private fun koreanDayLine(dayOfWeek: String): String? {
         val name = when (dayOfWeek.uppercase()) {
             "MONDAY" -> "월요일"
@@ -390,11 +512,71 @@ class AiAdviceClient(
     }
 
     private companion object {
-        val NUMBER_REGEX = Regex("""\d+""")
-        val BLACKLIST_PHRASES = listOf(
-            "불면증", "수면무호흡증", "우울증", "불안장애",
-            "때문입니다", "원인입니다", "원인이에요",
+        val SLEEP_GOAL_LABELS = mapOf(
+            "under_6h" to "6시간 미만",
+            "6_7h" to "6~7시간",
+            "7_8h" to "7~8시간",
+            "over_8h" to "8시간 이상",
         )
+        val CONCERN_LABELS = mapOf(
+            "sleep_latency" to "누워도 잠이 잘 오지 않음",
+            "frequent_waking" to "자다가 깨면 다시 잠들기 어려움",
+            "tired_on_waking" to "충분히 자도 아침이 개운하지 않음",
+            "noise_sensitive" to "작은 소리에도 쉽게 깸",
+            // 설문 개편 전 key(뜻은 "자주 뒤척임").
+            "snoring" to "자는 중에 자주 뒤척임",
+        )
+        val DESIRED_CHANGE_LABELS = mapOf(
+            "faster_sleep_onset" to "눕자마자 빨리 잠들기",
+            "deeper_sleep" to "중간에 깨지 않고 푹 자기",
+            "refreshed_waking" to "아침에 개운하게 일어나기",
+            "regular_rhythm" to "매일 비슷한 시간에 자고 일어나기",
+            "reduce_snoring" to "편한 자세로 자기",
+        )
+        val NUMBER_REGEX = Regex("""\d+""")
+        /**
+         * 의료기기 오인을 막는 금칙어. 하나라도 들어간 항목은 버리고, 전부 걸리면
+         * 앱이 기기 규칙 문구(기본 안내)로 대체한다. 질병명뿐 아니라 진단·치료·투약 같은
+         * 의료 행위 단어도 막는다(Google Play 건강 앱 정책). 영문 응답에 대비해 영단어도 둔다.
+         */
+        val BLACKLIST_PHRASES = listOf(
+            // 질병·증상
+            "불면", "무호흡", "기면증", "하지불안", "우울증", "불안장애", "공황", "치매",
+            "질환", "질병", "증상", "병적", "환자",
+            // 의료 행위·약물
+            "진단", "치료", "처방", "투약", "약물", "복용", "수면제", "멜라토닌", "시술", "수술", "병원",
+            // 원인 단정
+            "때문입니다", "원인입니다", "원인이에요",
+            // 영문
+            "insomnia", "apnea", "diagnos", "treat", "cure", "therapy", "disorder", "medication",
+        )
+
+        /** 금칙어 검사. 영문은 대소문자를 가리지 않는다. */
+        fun containsBlacklisted(text: String): Boolean =
+            BLACKLIST_PHRASES.any { text.contains(it, ignoreCase = true) }
+        const val PREMIUM_MAX_ITEMS = 4
+        const val PREMIUM_MAX_ACTIONS = 2
+
+        /**
+         * 프리미엄 구독자용 추가 지시. 기본 프롬프트의 "정확히 3줄" 제한을 풀고, 사실마다
+         * 무슨 뜻인지(분석)와 오늘 밤 할 일(실천)을 나눠 더 깊이 있게 쓰게 한다.
+         */
+        const val PREMIUM_DETAIL_INSTRUCTION = """
+            [프리미엄 상세 분석 모드 — 위의 "정확히 3줄" 규칙 대신 아래를 따른다]
+            - summary: 오늘 밤 수면을 한두 문장으로 요약해. 같은 말투를 유지해.
+            - advice: 심각도가 높은 사실부터 2~4개 항목. 각 항목은
+              title(12자 이내의 짧은 제목),
+              text(2~3문장: 이 지표가 무엇을 뜻하는지, 그럴 수 있는 생활 요인을 "~일 수도 있어요"처럼 제안형으로),
+              actions(오늘 밤이나 내일 바로 해볼 수 있는 구체적인 행동 1~2개. 언제·어떻게를 포함해 짧게),
+              basedOn(근거가 된 사실 코드) 으로 구성해.
+            - text 에는 입력으로 받은 숫자만 써. actions 에는 "잠들기 1시간 전"처럼 안내용 시간은 써도 되지만
+              퍼센트나 새로운 측정값은 만들지 마.
+        """
+        const val PREMIUM_JSON_INSTRUCTION = """
+            반드시 아래 JSON 형식으로만 응답해. 코드블록이나 설명 문장 없이 JSON 객체 하나만 출력해:
+            {"summary": "...", "advice": [{"title": "...", "text": "...", "actions": ["..."], "basedOn": ["CODE1"]}, ...]}
+        """
+
         // Anthropic 은 OpenAI 의 json_schema 같은 강제 구조화 출력이 없다. 프롬프트로 직접 못 박는다.
         const val ANTHROPIC_JSON_INSTRUCTION = """
             반드시 아래 JSON 형식으로만 응답해. 코드블록이나 설명 문장 없이 JSON 객체 하나만 출력해:

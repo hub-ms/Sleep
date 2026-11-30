@@ -32,6 +32,7 @@ class GooglePlayApiConfig {
 
     private val log = LoggerFactory.getLogger(GooglePlayApiConfig::class.java)
 
+    /** Google Play Developer API 클라이언트. 서비스 계정 키로 인증하며, 처음 쓰일 때 만들어진다(@Lazy). */
     @Bean
     @Lazy
     fun androidPublisher(props: GooglePlayProperties): AndroidPublisher {

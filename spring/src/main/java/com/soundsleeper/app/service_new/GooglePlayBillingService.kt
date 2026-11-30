@@ -30,6 +30,7 @@ class GooglePlayBillingService(
     private val androidPublisher: AndroidPublisher
         get() = androidPublisherProvider.getObject()
 
+    /** 구매 토큰의 구독 정보를 Play Developer API(v2)에서 조회한다. 일시적 오류는 재시도한다. */
     fun getSubscriptionPurchase(purchaseToken: String): SubscriptionPurchaseV2 =
         withRetry("getSubscriptionPurchase") {
             androidPublisher.purchases()
@@ -38,6 +39,7 @@ class GooglePlayBillingService(
                 .execute()
         }
 
+    /** 구매를 확인(acknowledge)한다. 3일 안에 하지 않으면 Play가 자동 환불하므로 검증 직후 호출한다. */
     fun acknowledgePurchase(productId: String, purchaseToken: String) {
         withRetry("acknowledgePurchase") {
             androidPublisher.purchases()
@@ -75,6 +77,7 @@ class GooglePlayBillingService(
         }
     }
 
+    /** 재시도할 만한 오류인지(429, 5xx, 네트워크 I/O). */
     private fun isRetryable(e: Exception): Boolean = when (e) {
         is GoogleJsonResponseException -> e.statusCode == 429 || e.statusCode >= 500
         is IOException -> true

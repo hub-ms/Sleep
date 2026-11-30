@@ -5,6 +5,7 @@ import com.soundsleeper.app.config.RtdnPushVerifier
 import com.soundsleeper.app.dto_new.request.DeveloperNotification
 import com.soundsleeper.app.dto_new.request.PubSubPushEnvelope
 import com.soundsleeper.app.service_new.SubscriptionService
+import com.soundsleeper.app.service_new.maskToken
 import org.slf4j.LoggerFactory
 import org.springframework.http.HttpStatus
 import org.springframework.http.ResponseEntity
@@ -27,6 +28,10 @@ class RtdnWebhookController(
     private val log = LoggerFactory.getLogger(RtdnWebhookController::class.java)
     private val objectMapper = jacksonObjectMapper()
 
+    /**
+     * Google Play RTDN(Pub/Sub 푸시)을 받는다. OIDC 토큰을 검증한 뒤 구독 상태 변경·환불 알림을
+     * SubscriptionService로 넘긴다. Pub/Sub이 재전송하지 않도록 처리할 수 없는 메시지도 2xx로 응답한다.
+     */
     @PostMapping("/google-play")
     fun receive(
         @RequestHeader("Authorization") authorization: String?,
@@ -48,13 +53,13 @@ class RtdnWebhookController(
 
         notification.subscriptionNotification?.let {
             runCatching { subscriptionService.handleRtdn(it.purchaseToken, it.notificationType) }
-                .onFailure { e -> log.error("RTDN 처리 실패 (purchaseToken=${it.purchaseToken}): ${e.message}", e) }
+                .onFailure { e -> log.error("RTDN 처리 실패 (purchaseToken=${maskToken(it.purchaseToken)}): ${e.message}", e) }
         }
 
         notification.voidedPurchaseNotification?.let {
             runCatching {
                 subscriptionService.logVoidedPurchase(it.purchaseToken, it.orderId, it.productType, it.refundType)
-            }.onFailure { e -> log.error("RTDN 환불 알림 로깅 실패 (purchaseToken=${it.purchaseToken}): ${e.message}", e) }
+            }.onFailure { e -> log.error("RTDN 환불 알림 로깅 실패 (purchaseToken=${maskToken(it.purchaseToken)}): ${e.message}", e) }
         }
 
         return ResponseEntity.ok().build()

@@ -19,6 +19,7 @@ import java.time.Instant
         )
     ]
 )
+/** 앱이 백업한 수면 리포트 한 건(`sleep_session_syncs`). 본문은 앱이 보낸 JSON을 그대로 저장한다. */
 class SleepSessionSyncEntity(
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     val id: Long = 0L,

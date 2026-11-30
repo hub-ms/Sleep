@@ -10,6 +10,7 @@ import jakarta.persistence.*
         UniqueConstraint(columnNames = ["social_id", "provider"])
     ]
 )
+/** 사용자에게 연결된 소셜 로그인 수단 하나(`social_info`). (social_id, provider)는 전체에서 유일하다. */
 class AuthInfoEntity(
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     val id: Long = 0L,

@@ -12,6 +12,7 @@ import java.time.LocalDateTime
     name = "users",
     indexes = [Index(name = "email_idx", columnList = "email", unique = true)]
 )
+/** 사용자 계정(`users`). 탈퇴하면 바로 지우지 않고 isDeleted/deleteAfter로 유예 기간을 둔다. */
 class UserEntity(
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     val userId: Long = 0L,

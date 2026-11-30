@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Query
 import org.springframework.data.repository.query.Param
 
+/** 소셜 로그인 연결([AuthInfoEntity]) 저장소. */
 interface AuthInfoJpaRepository : JpaRepository<AuthInfoEntity, Long> {
 
     // 1. socialLogin #1에서 사용 (authId 기반 조회)

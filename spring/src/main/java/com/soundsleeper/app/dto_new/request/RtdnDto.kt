@@ -2,11 +2,13 @@ package com.soundsleeper.app.dto_new.request
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties
 
+/** Pub/Sub 푸시 요청 본문의 바깥 봉투. */
 data class PubSubPushEnvelope(
     val message: PubSubMessage,
     val subscription: String? = null,
 )
 
+/** Pub/Sub 메시지. [data]는 Base64로 인코딩된 DeveloperNotification JSON이다. */
 data class PubSubMessage(
     val data: String,
     val messageId: String? = null,
@@ -30,6 +32,7 @@ data class DeveloperNotification(
     val voidedPurchaseNotification: VoidedPurchaseNotification? = null,
 )
 
+/** 구독 상태 변경 알림(갱신·취소·만료 등). [notificationType]은 Play 문서의 정수 코드다. */
 data class SubscriptionNotification(
     val version: String? = null,
     val notificationType: Int,

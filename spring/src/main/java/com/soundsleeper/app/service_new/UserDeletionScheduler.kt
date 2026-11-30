@@ -1,17 +1,19 @@
 package com.soundsleeper.app.service_new
 
 import com.soundsleeper.app.repository_new.UserJpaRepository
-import com.soundsleeper.app.repository_new.SleepSessionJpaRepository
+import com.soundsleeper.app.repository_new.SleepSessionSyncJpaRepository
 import org.slf4j.LoggerFactory
 import org.springframework.scheduling.annotation.Scheduled
 import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDateTime
 
+/** 탈퇴 유예 기간(deleteAfter)이 지난 계정을 매일 새벽 3시에 영구 삭제한다. 서버에 백업된 수면 기록도 함께 지운다. */
 @Component
 class UserDeletionScheduler(
     private val userJpaRepository: UserJpaRepository,
-    private val sleepSessionRepository: SleepSessionJpaRepository,
+    private val sleepSessionSyncRepository: SleepSessionSyncJpaRepository,
+    private val timeProvider: () -> LocalDateTime = { LocalDateTime.now() },
 ) {
     private val log = LoggerFactory.getLogger(UserDeletionScheduler::class.java)
 
@@ -20,7 +22,7 @@ class UserDeletionScheduler(
     @Transactional // 대량의 삭제 작업이 일어나므로 전체 과정을 하나의 트랜잭션으로 묶습니다.
     fun deleteExpiredUsers() {
         log.info("[Scheduler] 만료된 유저 영구 삭제 작업 시작")
-        val now = LocalDateTime.now()
+        val now = timeProvider()
 
         // 1. 삭제 대상 유저 일괄 조회
         val targets = userJpaRepository.findAllByIsDeletedTrueAndDeleteAfterBefore(now)
@@ -36,7 +38,7 @@ class UserDeletionScheduler(
         targets.forEach { user ->
             try {
                 // 연관 데이터(수면 세션) 삭제
-                sleepSessionRepository.deleteByUserId(user.userId)
+                sleepSessionSyncRepository.deleteAllByUserId(user.userId)
 
                 // 유저 본인 삭제
                 userJpaRepository.delete(user)

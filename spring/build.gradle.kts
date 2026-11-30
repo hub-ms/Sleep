@@ -10,18 +10,8 @@ plugins {
 }
 
 dependencies {
-    implementation(project(":shared")) {
-        exclude(group = "org.jetbrains.kotlinx", module = "kotlinx-coroutines-android")
-        exclude(group = "io.insert-koin", module = "koin-android")
-        exclude(group = "androidx.media3", module = "media3-exoplayer")
-        exclude(group = "androidx.media3", module = "media3-ui")
-        exclude(group = "androidx.media3", module = "media3-session")
-        exclude(group = "androidx.media3", module = "media3-common")
-        exclude(group = "io.coil-kt.coil3", module = "coil-network-ktor")
-        exclude(group = "io.coil-kt.coil3", module = "coil-compose")
-        exclude(group= "benasher44", module = "uuid")
-    }
-
+    // shared 의 JVM 변형만 받으므로 androidMain 의존성(media3, koin-android 등)은 원래 딸려 오지 않는다.
+    implementation(project(":shared"))
 
     implementation(libs.jackson.module.kotlin)
     implementation(libs.jjwt.api)
@@ -43,6 +33,16 @@ dependencies {
     implementation(libs.google.api.client)
 
     runtimeOnly(libs.postgresql)
+
+    testImplementation(libs.spring.boot.starter.test) {
+        exclude(group = "org.junit.vintage", module = "junit-vintage-engine")
+    }
+    testImplementation(libs.spring.boot.starter.webmvc.test)
+    testImplementation(libs.mockito.kotlin)
+}
+
+tasks.withType<Test>().configureEach {
+    useJUnitPlatform()
 }
 
 // 약관·개인정보처리방침 JSON 은 앱 번들본이 유일한 원본이다.

@@ -12,6 +12,7 @@ import com.soundsleeper.app.data.remote.dto.response.AuthInfoResponse
 import com.soundsleeper.app.domain.model.User
 import com.soundsleeper.app.enum_.AuthProvider
 import com.soundsleeper.app.util.NicknameGenerator
+import com.soundsleeper.app.util.AuthScenarioLogger
 import org.slf4j.LoggerFactory
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.stereotype.Service
@@ -19,6 +20,10 @@ import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDateTime
 import java.util.concurrent.TimeUnit
 
+/**
+ * 로그인·계정 연결·토큰·탈퇴를 담당하는 서비스. 소셜 토큰은 SocialVerifier로 검증하고,
+ * 로그아웃·탈퇴한 토큰은 Redis 블랙리스트에 남은 수명만큼 올려 다시 쓰지 못하게 한다.
+ */
 @Service
 class AuthService(
     private val redisTemplate: RedisTemplate<String, String>,
@@ -54,6 +59,10 @@ class AuthService(
         user.deleteAfter = null
     }
 
+    /**
+     * 소셜 토큰으로 로그인한다. 처음 보는 소셜 계정이면 가입시키고(isNewUser=true), 탈퇴 유예 중인
+     * 계정이면 [restore]가 true일 때만 되살리고 아니면 WithdrawnAccountException(410)을 던진다.
+     */
     @Transactional
     fun socialLogin(
         provider: AuthProvider,
@@ -62,6 +71,7 @@ class AuthService(
     ): AuthInfoResponse {
         val verifier = socialVerifierFactory.get(provider)
         val socialInfo = verifier.verify(accessToken)
+        AuthScenarioLogger.auth02_05()
 
         // 1. socialId + provider로 기존 소셜 계정 조회
         val existingSocialEntity = authInfoJpaRepository.findByAuthIdAndProvider(
@@ -82,6 +92,7 @@ class AuthService(
 
             val userAccessToken = jwtTokenProvider.getAccessToken(updatedUser.userId)
             val userRefreshToken = jwtTokenProvider.getRefreshToken(updatedUser.userId)
+            AuthScenarioLogger.auth02_06(updatedUser.userId)
 
             return existingSocialEntity.toResponse(
                 accessToken = userAccessToken,
@@ -146,6 +157,7 @@ class AuthService(
         )
     }
 
+    /** 로그인한 계정에 다른 소셜 로그인 수단을 추가로 연결한다. 그 소셜 계정이 다른 사용자에 묶여 있으면 이 계정으로 옮긴다. */
     @Transactional
     fun connectSocial(userId: Long, provider: AuthProvider, accessToken: String) {
         val verifier = socialVerifierFactory.get(provider)
@@ -184,6 +196,10 @@ class AuthService(
         )
     }
 
+    /**
+     * 이미 존재하는 소셜 연결을 [targetUserId] 계정으로 옮긴다.
+     * @return 옮겼거나 이미 그 계정에 있으면 true, 옮길 연결이 없으면 false
+     */
     @Transactional
     fun mergeSocialToNewUser(
         socialId: String,
@@ -224,12 +240,20 @@ class AuthService(
         return true
     }
 
+    // 🐛 버그 수정: @Transactional이 빠져 있어 open-in-view=false 환경에서 findById()가 리턴한
+    // 엔티티의 Hibernate 세션이 즉시 닫혔다. 아래 user.connectedProviders(LAZY 컬렉션) 접근이
+    // 트랜잭션 밖에서 이뤄져 매 호출 LazyInitializationException으로 500이 났다 — 액세스 토큰
+    // 만료(5분)마다 클라이언트가 자동으로 부르는 바로 이 엔드포인트가 항상 실패해, 로그인한
+    // 사용자도 5분 뒤부터는 보호된 API를 계속 쓰지 못했다.
+    @Transactional
     fun refreshToken(refreshToken: String): AuthInfoResponse {
         val isBlacklisted = redisTemplate.hasKey("BLACKLIST:$refreshToken")
         if (isBlacklisted) {
+            AuthScenarioLogger.auth06_03()
             throw IllegalArgumentException("블랙리스트된 토큰입니다.")
         }
         if (!jwtTokenProvider.validateToken(refreshToken)) {
+            AuthScenarioLogger.auth06_02()
             throw IllegalArgumentException("유효하지 않은 토큰입니다.")
         }
         val userId = jwtTokenProvider.extractUserId(refreshToken)
@@ -239,6 +263,7 @@ class AuthService(
 
         val accessToken = jwtTokenProvider.getAccessToken(user.userId)
         val newRefreshToken = jwtTokenProvider.getRefreshToken(user.userId)
+        AuthScenarioLogger.auth05_03(userId)
 
         val userAuthInfo = User.AuthInfo.Member(
             memberEmail = user.email,
@@ -257,6 +282,7 @@ class AuthService(
 
     /** 변경: (Authentication, String?) -> (Long, String?) */
     fun logout(userId: Long, accessToken: String?) {
+        AuthScenarioLogger.auth04_05(userId)
         redisTemplate.delete("REFRESH_TOKEN:$userId")
         accessToken?.let { token ->
             val expiration = jwtTokenProvider.getRemainingTime(token)
@@ -277,6 +303,7 @@ class AuthService(
         user.deletedAt = LocalDateTime.now()
         user.deleteAfter = LocalDateTime.now().plusDays(7)
         userJpaRepository.save(user)
+        AuthScenarioLogger.auth11_04(userId)
 
         redisTemplate.delete("REFRESH_TOKEN:$userId")   // ← 탈퇴 후 재발급으로 계속 쓰던 구멍 차단
         accessToken?.let { token ->
@@ -286,14 +313,6 @@ class AuthService(
                     .set("BLACKLIST:$token", "withdraw", expiration, TimeUnit.MILLISECONDS)
             }
         }
-    }
-
-    @Transactional
-    fun changePrimaryProvider(userId: Long, provider: AuthProvider) {
-        val user = userJpaRepository.findById(userId)
-            .orElseThrow { IllegalArgumentException("User not found") }
-        require(provider in user.connectedProviders) { "연결되지 않은 로그인 수단입니다: $provider" }
-        userJpaRepository.save(user)
     }
 
     /**
@@ -309,9 +328,11 @@ class AuthService(
     fun connectedAuthMethods(user: UserEntity): Set<AuthProvider> =
         authInfoJpaRepository.findAllByUser_UserId(user.userId).map { it.provider }.toSet() +
             (if (user.email != null) setOf(AuthProvider.GOOGLE) else emptySet())
+    /** 해제 가드용으로 남은 로그인 수단 개수를 센다. */
     private fun authMethodCount(user: UserEntity): Long =
         connectedAuthMethods(user).size.toLong()
 
+    /** 소셜 로그인 수단 하나를 해제한다. 마지막 남은 수단이면 LastAuthMethodException(409). */
     @Transactional
     fun disconnectSocial(userId: Long, provider: AuthProvider) {
         val user = userJpaRepository.findByIdForUpdate(userId)   // 동시 해제 직렬화
@@ -330,22 +351,6 @@ class AuthService(
         authInfoJpaRepository.delete(target)     // 실제 레코드 삭제 (재로그인 시 부활 방지)
 
         user.connectedProviders.remove(provider)
-        userJpaRepository.save(user)
-    }
-
-    /** 변경: (token: String) -> (userId: Long) */
-    @Transactional
-    fun disconnectEmail(userId: Long) {
-        val user = userJpaRepository.findByIdForUpdate(userId)   // 동시 해제 직렬화
-            ?: throw IllegalArgumentException("User not found")
-
-        if (user.email == null) {
-            throw IllegalArgumentException("연결된 이메일이 없습니다.")
-        }
-
-        if (authMethodCount(user) - 1 < 1) throw LastAuthMethodException()
-
-        user.email = null
         userJpaRepository.save(user)
     }
 }

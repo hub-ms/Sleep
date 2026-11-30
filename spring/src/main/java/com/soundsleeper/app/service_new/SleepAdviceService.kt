@@ -1,5 +1,6 @@
 package com.soundsleeper.app.service_new
 
+import com.soundsleeper.app.dto_new.request.SleepAdviceContextDto
 import com.soundsleeper.app.dto_new.request.SleepAdviceRequest
 import com.soundsleeper.app.dto_new.response.SleepAdviceResponse
 import com.soundsleeper.app.dto_new.request.SleepFindingDto
@@ -37,7 +38,7 @@ class SleepAdviceService(
         require(request.sessionId.isNotBlank()) { "sessionId 는 비어 있을 수 없습니다" }
         require(request.findings.isNotEmpty()) { "findings 는 비어 있을 수 없습니다" }
 
-        val key = cacheKey(request.sessionId, request.findings, request.dayOfWeek, isPremium)
+        val key = cacheKey(request.sessionId, request.findings, request.dayOfWeek, isPremium, request.context)
 
         runCatching { redisTemplate.opsForValue().get(key) }
             .onFailure { log.warn("조언 캐시 조회 실패(무시하고 생성으로 진행): {}", it.message) }
@@ -47,7 +48,7 @@ class SleepAdviceService(
                 return SleepAdviceResponse(request.sessionId, cached, source = "CACHE")
             }
 
-        val generated = aiAdviceClient.generate(request.findings, request.dayOfWeek, isPremium)
+        val generated = aiAdviceClient.generate(request.findings, request.dayOfWeek, isPremium, request.context)
             ?: throw IllegalStateException("조언 생성에 실패했습니다")
 
         runCatching { redisTemplate.opsForValue().set(key, generated, CACHE_TTL) }
@@ -56,11 +57,13 @@ class SleepAdviceService(
         return SleepAdviceResponse(request.sessionId, generated, source = "LLM")
     }
 
+    /** 세션·판정 내용·요일·등급으로 만든 Redis 캐시 키. 판정은 정렬·버킷화해 사소한 차이로 캐시가 쪼개지지 않게 한다. */
     private fun cacheKey(
         sessionId: String,
         findings: List<SleepFindingDto>,
         dayOfWeek: String,
         isPremium: Boolean,
+        context: SleepAdviceContextDto? = null,
     ): String {
         // 판정 목록을 문자열로 정규화해 해시한다. 순서가 달라도 같은 내용이면 같은 키가 되도록 정렬한다.
         //
@@ -74,7 +77,8 @@ class SleepAdviceService(
             }
             .sorted()
             .joinToString("|")
-        return "$KEY_PREFIX$sessionId:${("$normalized|day=$dayOfWeek|premium=$isPremium").hashCode()}"
+        // 맥락(설문 답·깬 순간)이 바뀌면 다른 문장이 나와야 하므로 키에 함께 넣는다.
+        return "$KEY_PREFIX$sessionId:${("$normalized|day=$dayOfWeek|premium=$isPremium|ctx=${context?.hashCode()}").hashCode()}"
     }
 
     private companion object {

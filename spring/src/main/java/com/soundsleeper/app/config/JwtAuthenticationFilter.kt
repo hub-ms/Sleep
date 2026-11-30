@@ -10,6 +10,11 @@ import org.springframework.security.core.userdetails.User
 import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
 
+/**
+ * 요청마다 `Authorization: Bearer <JWT>`를 확인해, 유효하면 userId를 사용자 이름으로 하는 인증 정보를
+ * SecurityContext에 넣는 필터. 토큰이 없거나 잘못되면 익명으로 그대로 통과시키고, 접근 허용 여부는
+ * SecurityConfig의 경로 규칙이 정한다.
+ */
 @Component
 class JwtAuthenticationFilter(
     private val jwtTokenProvider: JwtTokenProvider

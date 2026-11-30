@@ -9,10 +9,13 @@ import org.springframework.data.repository.query.Param
 import org.springframework.stereotype.Repository
 import java.time.LocalDateTime
 
+/** 사용자 계정([UserEntity]) 저장소. */
 @Repository
 interface UserJpaRepository : JpaRepository<UserEntity, Long> {
+    /** 이메일로 사용자를 찾는다(소셜 로그인 시 같은 이메일의 기존 계정 연결 판단). */
     fun findByEmail(email: String): UserEntity?
-    fun existsByEmail(email: String): Boolean
+
+    /** 닉네임 중복 여부. 닉네임 변경 시 검사한다. */
     fun existsByNickname(nickName: String): Boolean
 
     /**
@@ -24,6 +27,7 @@ interface UserJpaRepository : JpaRepository<UserEntity, Long> {
     @Query("select u from UserEntity u where u.userId = :userId")
     fun findByIdForUpdate(@Param("userId") userId: Long): UserEntity?
 
+    /** 탈퇴 유예 기간([UserEntity.deleteAfter])이 [time] 이전에 끝난 탈퇴 사용자 목록. 영구 삭제 스케줄러가 쓴다. */
     fun findAllByIsDeletedTrueAndDeleteAfterBefore(
         time: LocalDateTime
     ): List<UserEntity>

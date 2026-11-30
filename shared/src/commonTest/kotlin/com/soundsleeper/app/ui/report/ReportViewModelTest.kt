@@ -6,7 +6,6 @@ import com.soundsleeper.app.domain.model.AuthStatus
 import com.soundsleeper.app.domain.model.BillingPurchaseResult
 import com.soundsleeper.app.domain.model.EnvironmentFeature
 import com.soundsleeper.app.domain.model.PricingTier
-import com.soundsleeper.app.domain.model.SleepAdvice
 import com.soundsleeper.app.domain.model.SleepAnalysis
 import com.soundsleeper.app.domain.model.SleepSession
 import com.soundsleeper.app.domain.model.SubscriptionStatus
@@ -14,10 +13,8 @@ import com.soundsleeper.app.domain.model.User
 import com.soundsleeper.app.domain.premium.PremiumGate
 import com.soundsleeper.app.domain.repository.AuthRepository
 import com.soundsleeper.app.domain.repository.BillingRepository
-import com.soundsleeper.app.domain.repository.SleepAdviceRepository
 import com.soundsleeper.app.domain.repository.SleepSessionRepository
 import com.soundsleeper.app.enum_.AuthProvider
-import com.soundsleeper.app.util.SleepAdviceAnalyzer
 import io.ktor.client.statement.HttpResponse
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -59,7 +56,6 @@ class ReportViewModelTest {
     private fun viewModel(
         sleepSessionRepository: SleepSessionRepository = FakeSleepSessionRepository(),
         authRepository: AuthRepository = FakeAuthRepository(),
-        sleepAdviceRepository: SleepAdviceRepository = FakeSleepAdviceRepository(),
         billingRepository: BillingRepository = FakeBillingRepository(),
         scope: kotlinx.coroutines.CoroutineScope,
     ): ReportViewModel {
@@ -67,7 +63,6 @@ class ReportViewModelTest {
         return ReportViewModel(
             sleepSessionRepository = sleepSessionRepository,
             authRepository = authRepository,
-            sleepAdviceRepository = sleepAdviceRepository,
             billingRepository = billingRepository,
             premiumGate = premiumGate,
             settings = MapSettings(),
@@ -214,17 +209,6 @@ class ReportViewModelTest {
 
         override suspend fun updateNickname(nickname: String): Result<User> =
             Result.failure(UnsupportedOperationException("not used in this test"))
-    }
-
-    private class FakeSleepAdviceRepository : SleepAdviceRepository {
-        override suspend fun getAdvice(
-            sessionId: String,
-            findings: List<SleepAdviceAnalyzer.Finding>,
-            dayOfWeek: String,
-            context: com.soundsleeper.app.domain.model.SleepAdviceContext?,
-        ): SleepAdvice = SleepAdvice(text = "Fake advice", isFromServer = false)
-
-        override suspend fun getBriefing(): String? = null
     }
 
     private class FakeBillingRepository : BillingRepository {

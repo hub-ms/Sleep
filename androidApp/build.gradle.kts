@@ -44,11 +44,10 @@ val allowMockModelRelease = resolveKey("allow.mock.model.release", "ALLOW_MOCK_M
     .trim()
     .equals("true", ignoreCase = true)
 
-// 12/10 출시 범위에서 숨긴 기능. 기본은 꺼짐(debug/release 동일)이고, local.properties 의
-// feature.ai.advice=true 처럼 켜야만 노출된다. 코드는 남겨 두고 진입점만 막는다.
-fun featureFlag(key: String, env: String): Boolean =
-    resolveKey(key, env, "false").trim().equals("true", ignoreCase = true)
-val featureAiAdvice = featureFlag("feature.ai.advice", "FEATURE_AI_ADVICE")
+// 출시 기능 킬 스위치. 기본은 켜짐(debug/release 동일)이고, QA·운영 중 문제가 생기면
+// local.properties 의 feature.smart.alarm=false 처럼 끄고 다시 빌드한다(코드 수정 불필요).
+fun featureFlag(key: String, env: String, default: Boolean = true): Boolean =
+    resolveKey(key, env, default.toString()).trim().equals("true", ignoreCase = true)
 val featureAdaptiveWave = featureFlag("feature.adaptive.wave", "FEATURE_ADAPTIVE_WAVE")
 val featureSmartAlarm = featureFlag("feature.smart.alarm", "FEATURE_SMART_ALARM")
 val featureTrialReminder = featureFlag("feature.trial.reminder", "FEATURE_TRIAL_REMINDER")
@@ -98,7 +97,6 @@ extensions.configure<ApplicationExtension> {
         buildConfigField("boolean", "ALLOW_MOCK_MODEL_RELEASE", "false")
         buildConfigField("String", "REVIEWER_EMAIL", "\"${reviewerEmail.asJavaStringBody()}\"")
         buildConfigField("String", "REVIEWER_PASSWORD", "\"${reviewerPassword.asJavaStringBody()}\"")
-        buildConfigField("boolean", "FEATURE_AI_ADVICE", featureAiAdvice.toString())
         buildConfigField("boolean", "FEATURE_ADAPTIVE_WAVE", featureAdaptiveWave.toString())
         buildConfigField("boolean", "FEATURE_SMART_ALARM", featureSmartAlarm.toString())
         buildConfigField("boolean", "FEATURE_TRIAL_REMINDER", featureTrialReminder.toString())

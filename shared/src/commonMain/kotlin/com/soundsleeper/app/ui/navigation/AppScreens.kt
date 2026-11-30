@@ -72,7 +72,6 @@ import org.koin.compose.koinInject
 import com.soundsleeper.app.AppConfig
 import com.soundsleeper.app.platform.AnalyticsEvent
 import com.soundsleeper.app.platform.AnalyticsTracker
-import com.soundsleeper.app.platform.ChatSupportManager
 import com.soundsleeper.app.ui.paywall.PaywallContract
 import com.soundsleeper.app.ui.paywall.PaywallTrigger
 import com.soundsleeper.app.ui.paywall.PaywallContent
@@ -369,7 +368,6 @@ data class HomeScreen(
         val authState by authViewModel.state.collectAsState()
         val premiumGate = koinInject<PremiumGate>()
         val isUserPremium by premiumGate.isPremium.collectAsState()
-        val chatSupportManager = koinInject<ChatSupportManager>()
         val settings = koinInject<ObservableSettings>()
         val homeViewModel = koinScreenModel<HomeViewModel>()
         val alarmViewModel = koinScreenModel<AlarmViewModel>()
@@ -609,12 +607,10 @@ data class HomeScreen(
                                 reportViewModel.sendIntent(ReportContract.Intent.DismissDeleteDialog)
                             },
                             onUpgradeClicked = { navigator.push(PaywallScreen(trigger = PaywallTrigger.REPORT_UPGRADE)) },
-                            // 조언은 세션이 정해진 뒤에 부른다. 프리미엄이 아니면
-                            // ViewModel 쪽에서 호출 자체를 건너뛴다(LLM 비용).
+                            // 조언은 세션이 정해진 뒤에 만든다. 프리미엄이 아니면 ViewModel 이 건너뛴다.
                             onRequestAdvice = {
                                 reportViewModel.loadSleepAdvice()
                             },
-                            onReportAdvice = { chatSupportManager.openChannelChat() },
                         )
                     }
 

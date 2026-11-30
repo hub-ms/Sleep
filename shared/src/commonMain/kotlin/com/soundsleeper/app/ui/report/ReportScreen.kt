@@ -96,7 +96,6 @@ import com.soundsleeper.app.resources.ic_lock
 import com.soundsleeper.app.resources.report_ai_advice_loading
 import com.soundsleeper.app.resources.report_ai_advice_title
 import com.soundsleeper.app.resources.report_ai_advice_disclaimer
-import com.soundsleeper.app.resources.report_ai_advice_report
 import com.soundsleeper.app.resources.report_medical_disclaimer
 import com.soundsleeper.app.resources.report_calendar_collapse
 import com.soundsleeper.app.resources.report_calendar_expand
@@ -319,8 +318,6 @@ fun ReportContent(
     onDismissDeleteDialog: () -> Unit,
     onUpgradeClicked: () -> Unit = {},
     onRequestAdvice: () -> Unit = {},
-    /** AI 조언 카드의 "조언 신고하기". 1:1 문의 채널을 연다(Google Play 생성형 AI 콘텐츠 정책). */
-    onReportAdvice: () -> Unit = {},
 ) {
 
     // 보고 있는 세션이 바뀔 때만 다시 부른다. 매 리컴포지션마다 부르면 캐시가 있어도
@@ -666,13 +663,11 @@ fun ReportContent(
                             adviceState = when {
                                 todayDemo == null -> reportState.sleepAdvice
                                 demoAdviceText == null -> ReportContract.SleepAdviceUiState.Loading
-                                else -> ReportContract.SleepAdviceUiState.Fallback(demoAdviceText.orEmpty())
+                                else -> ReportContract.SleepAdviceUiState.Ready(demoAdviceText.orEmpty())
                             },
                             isUserPremium = isUserPremium,
                             isGuest = false,
                             onUpgradeClicked = onUpgradeClicked,
-                            onAdviceRetry = onRequestAdvice,
-                            onAdviceReport = onReportAdvice,
                             wakeTimeline = todayDemo?.wakeTimeline ?: reportState.wakeTimeline,
                             selectedWakeEvent = selectedWakeEvent,
                             onWakeEventClick = { event ->
@@ -2095,66 +2090,19 @@ private fun AdviceDisclaimer() {
     )
 }
 
-/** AI 수면 조언 섹션. [ReportViewModel.loadSleepAdvice]가 갱신하는 Idle/Loading/Fallback/Loaded 상태를 각각 다르게 그린다. */
+/** 수면 개선 조언 섹션. [ReportViewModel.loadSleepAdvice]가 갱신하는 Idle/Loading/Ready 상태를 각각 다르게 그린다. */
 @Composable
 private fun SleepAdviceSection(
     adviceState: ReportContract.SleepAdviceUiState,
-    onRetry: () -> Unit = {},
-    onReport: () -> Unit = {},
 ) {
     ReportInfoCard(title = stringResource(Res.string.report_ai_advice_title)) {
         when (adviceState) {
-            is ReportContract.SleepAdviceUiState.Loaded -> {
-                AdviceRichText(adviceState.text)
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "✨ AI 기반 조언",
-                        style = MaterialTheme.typography.caption,
-                        color = primary
-                    )
-                    Spacer(Modifier.weight(1f))
-                    Text(
-                        text = stringResource(Res.string.report_ai_advice_report),
-                        style = MaterialTheme.typography.caption,
-                        color = onBackground.copy(alpha = 0.6f),
-                        textDecoration = TextDecoration.Underline,
-                        modifier = Modifier
-                            .heightIn(min = 48.dp)
-                            .clickable { onReport() }
-                            .padding(horizontal = 4.dp, vertical = 14.dp),
-                    )
-                }
-                AdviceDisclaimer()
-            }
-            is ReportContract.SleepAdviceUiState.Fallback -> {
+            is ReportContract.SleepAdviceUiState.Ready -> {
                 Text(
                     text = adviceState.text,
                     style = MaterialTheme.typography.bodyText,
                     color = onBackground,
                 )
-                if (adviceState.canRetry) {
-                Spacer(Modifier.height(8.dp))
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = "기본 안내",
-                        style = MaterialTheme.typography.caption,
-                        color = onBackground.copy(alpha = 0.5f)
-                    )
-                    Text(
-                        text = "다시 시도",
-                        style = MaterialTheme.typography.caption,
-                        color = primary,
-                        modifier = Modifier.clickable { onRetry() }
-                    )
-                }
-                }
                 AdviceDisclaimer()
             }
             ReportContract.SleepAdviceUiState.Loading -> {
@@ -2318,8 +2266,6 @@ internal fun PremiumReportSections(
     isUserPremium: Boolean,
     isGuest: Boolean = true,
     onUpgradeClicked: () -> Unit,
-    onAdviceRetry: () -> Unit = {},
-    onAdviceReport: () -> Unit = {},
     wakeTimeline: WakeCauseAnalyzer.Timeline? = null,
     /** 소음 그래프에 표시 중인 깬 순간. */
     selectedWakeEvent: WakeCauseAnalyzer.WakeEvent? = null,
@@ -2342,7 +2288,7 @@ internal fun PremiumReportSections(
                     onEventClick = onWakeEventClick,
                 )
             }
-            SleepAdviceSection(adviceState, onAdviceRetry, onAdviceReport)
+            SleepAdviceSection(adviceState)
             RecommendationFeedbackCaption(reportData, previousDay, recentAverage)
         } else {
             // 무엇이 잠겨 있는지 제목으로 먼저 알려 준다(예전엔 "탭하여 더 많은 기능을 이용하기"뿐이었다).
@@ -2394,39 +2340,3 @@ private fun SleepStatusSummaryRow(reportData: ReportContract.ReportData) {
     }
 }
 
-/**
- * 프리미엄 AI 조언 본문. 서버는 빈 줄로 블록을 나누고, "■ "로 시작하는 줄을 항목 제목,
- * "→ "로 시작하는 줄을 오늘 밤 실천 항목으로 보낸다. 마커가 없는 예전 형식은 그냥 문단으로 그린다.
- */
-@Composable
-private fun AdviceRichText(text: String) {
-    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        text.split("\n\n").map { it.trim() }.filter { it.isNotEmpty() }.forEach { block ->
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                block.lines().forEach { line ->
-                    when {
-                        line.startsWith("■ ") -> Text(
-                            text = line.removePrefix("■ "),
-                            style = MaterialTheme.typography.bodyText,
-                            fontWeight = FontWeight.Bold,
-                            color = primary,
-                        )
-                        line.startsWith("→ ") -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(text = "✓", style = MaterialTheme.typography.bodyText, color = primary)
-                            Text(
-                                text = line.removePrefix("→ "),
-                                style = MaterialTheme.typography.bodyText,
-                                color = onBackground,
-                            )
-                        }
-                        else -> Text(
-                            text = line,
-                            style = MaterialTheme.typography.bodyText,
-                            color = onBackground,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}

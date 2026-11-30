@@ -290,14 +290,13 @@
     <string name="report_ai_advice_title">맞춤 수면 개선 조언</string>
     <string name="report_ai_advice_loading">조언을 준비하고 있어요.</string>
     <string name="report_ai_advice_disclaimer">이 조언은 일반적인 수면 습관 관리를 위한 웰니스 참고 정보예요.</string>
-    <string name="report_ai_advice_report">조언 신고하기</string>
     <string name="report_medical_disclaimer">솜니웨이브는 의료기기가 아니며 질병의 진단·치료·예방을 목적으로 하지 않아요. 수면 점수와 분석은 측정 환경에 따라 실제와 다를 수 있는 참고 정보예요.</string>
     <string name="report_long_term_trend_title">최근 6개월 추세</string>
     <string name="report_recommendation_feedback_better">어제 추천한 \'%1$s\'을 들은 오늘, 수면 점수가 평균보다 %2$d점 높았어요.</string>
     <string name="report_recommendation_feedback_worse">어제 추천한 \'%1$s\'을 들었지만, 오늘 수면 점수는 평균보다 %2$d점 낮았어요.</string>
     <string name="report_total_sleep">총 수면 시간</string>
 
-    <!-- ===== AI 수면 조언 ===== -->
+    <!-- ===== 수면 개선 조언(규칙 기반) ===== -->
     <string name="advice_efficiency_below_personal_baseline">오늘 수면 효율은 대략 %1$d%%로, 최근 평균(%2$d%%)보다 낮은 편으로 보여요. 평소와 다른 일이 있었는지 돌이켜보면 도움이 될 거예요.</string>
     <string name="advice_latency_worsening_trend">오늘은 잠드는 데 대략 %1$d분 정도 걸린 것으로 보여요. 최근 평균(%2$d분)보다 오래 걸린 편이에요.</string>
     <string name="advice_low_sleep_efficiency">침대에 누워 있던 시간 중 실제로 잠든 비율이 대략 %1$d%% 정도로 보여요. 85%% 이상이 권장 범위입니다. 잠이 오지 않을 때는 잠시 침대에서 벗어났다가 졸릴 때 다시 눕는 편이 도움이 됩니다.</string>

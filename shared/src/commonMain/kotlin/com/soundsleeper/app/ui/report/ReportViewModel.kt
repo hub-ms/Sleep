@@ -1,7 +1,6 @@
 
 package com.soundsleeper.app.ui.report
 
-import com.soundsleeper.app.domain.model.SleepAdviceContext
 import kotlinx.datetime.daysUntil
 import com.soundsleeper.app.domain.insight.MusicEffectAnalyzer
 import com.soundsleeper.app.domain.insight.NoiseShieldStore
@@ -11,7 +10,6 @@ import com.soundsleeper.app.ui.common.AppScopedScreenModel
 import com.soundsleeper.app.domain.model.SleepSession
 import com.soundsleeper.app.domain.model.User
 import com.soundsleeper.app.util.SleepAdviceAnalyzer
-import com.soundsleeper.app.domain.repository.SleepAdviceRepository
 import com.soundsleeper.app.domain.repository.AuthRepository
 import com.soundsleeper.app.domain.repository.BillingRepository
 import com.soundsleeper.app.domain.repository.SleepSessionRepository
@@ -50,13 +48,12 @@ import com.soundsleeper.app.util.qa.QaLog
 /**
  * 리포트 화면(수면 사이클의 마지막 화면)의 ViewModel. 측정이 끝나면 [loadSession]으로
  * 그 세션을 바로 열거나, 일반 진입 시 [refreshToLatestSession]으로 최신 세션을 불러오며,
- * 날짜 이동/삭제/AI 조언 요청 등 리포트 화면의 모든 상호작용을 처리한다.
+ * 날짜 이동/삭제/수면 개선 조언 등 리포트 화면의 모든 상호작용을 처리한다.
  */
 @ExperimentalTime
 class ReportViewModel(
     private val sleepSessionRepository: SleepSessionRepository,
     private val authRepository: AuthRepository,
-    private val sleepAdviceRepository: SleepAdviceRepository,
     private val billingRepository: BillingRepository,
     private val premiumGate: PremiumGate,
     private val settings: ObservableSettings,
@@ -601,23 +598,20 @@ class ReportViewModel(
     }
 
     /**
-     * AI 수면 개선 조언을 불러온다.
+     * 수면 개선 조언을 채운다. 기기 규칙 엔진([SleepAdviceAnalyzer]) 판정 문구를 그대로 쓰며
+     * 서버를 부르지 않는다(2026-11-30: AI 조언을 규칙 기반 조언으로 대체).
      *
-     * 판정(규칙 엔진)은 기기에서 즉시 끝나므로 먼저 그 문구로 채워 두고, 서버가 다듬은
-     * 문장이 오면 갈아 끼운다. 이렇게 하면 네트워크가 느리거나 끊겨도 빈 화면이 남지 않는다.
-     *
-     * 프리미엄이 아니면 호출하지 않는다. 화면에서 잠금 카드로 가려 놓고 요청만 계속 나가면
-     * 보이지도 않는 응답에 LLM 비용이 든다.
+     * 프리미엄이 아니면 계산하지 않는다. 화면에서는 잠금 카드로 가린다.
      */
     fun loadSleepAdvice() {
-        val data = _state.value.reportData
-        if (!premiumGate.isPremium.value || data == null || _state.value.isPreview) {
+        val currentState = _state.value
+        val data = currentState.reportData
+        if (!premiumGate.isPremium.value || data == null || currentState.isPreview) {
             _state.update { it.copy(sleepAdvice = ReportContract.SleepAdviceUiState.Idle) }
             return
         }
 
         modelScope.launch {
-            val currentState = _state.value
             // 어제 가장 심각했던 문제가 오늘은 어땠는지 짚으려면 어제 데이터를 같은 함수로
             // 다시 돌려야 한다 — 저장해 둔 적이 없으니 그때그때 다시 계산한다.
             val yesterdayFindings = currentState.prevDayReportData?.let { SleepAdviceAnalyzer.analyze(it) }
@@ -628,57 +622,10 @@ class ReportViewModel(
                 monthlyContext = currentState.monthlyPatternContext,
                 yesterdayFindings = yesterdayFindings,
             )
-            val localText = findings.map { it.localizedFallbackText() }.joinToString(separator = "\n\n")
-            _state.update {
-                it.copy(sleepAdvice = ReportContract.SleepAdviceUiState.Fallback(localText, sleepAdviceRepository.isAiAdviceEnabled))
-            }
-
-            val dayOfWeek = Clock.System.todayIn(TimeZone.currentSystemDefault()).dayOfWeek.name
-            val advice = sleepAdviceRepository.getAdvice(
-                sessionId = data.sessionId,
-                findings = findings,
-                dayOfWeek = dayOfWeek,
-                context = buildAdviceContext(data, currentState.wakeTimeline),
-            )
-            _state.update {
-                it.copy(
-                    sleepAdvice = if (advice.isFromServer) {
-                        ReportContract.SleepAdviceUiState.Loaded(advice.text)
-                    } else {
-                        ReportContract.SleepAdviceUiState.Fallback(advice.text, sleepAdviceRepository.isAiAdviceEnabled)
-                    }
-                )
-            }
+            // 문구는 리소스 로딩이 필요해 코루틴에서 만든다.
+            val text = findings.map { it.localizedFallbackText() }.joinToString(separator = "\n\n")
+            _state.update { it.copy(sleepAdvice = ReportContract.SleepAdviceUiState.Ready(text)) }
         }
-    }
-
-    /**
-     * AI 조언용 사용자 맥락: 이번 밤 점수·실제 잔 시간·깬 시각과 원인 + 온보딩 고민·목표.
-     * 깬 순간은 인사이트 계산이 아직 안 끝났으면 여기서 바로 분석한다(조언 요청이 더 빨리 나갈 수 있다).
-     */
-    private fun buildAdviceContext(
-        data: ReportContract.ReportData,
-        timeline: WakeCauseAnalyzer.Timeline?,
-    ): SleepAdviceContext {
-        fun answer(key: String): List<String> =
-            settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey(key))
-                ?.split(",")?.filter { it.isNotBlank() }.orEmpty()
-        val events = (timeline ?: WakeCauseAnalyzer.analyze(data)).events
-        return SleepAdviceContext(
-            sleepScore = data.sleepScore,
-            totalSleepMinutes = data.sleepMinutes.toInt(),
-            sleepGoalKey = answer("sleep_goal").firstOrNull(),
-            concerns = answer("sleep_concern"),
-            desiredChange = answer("desired_change").firstOrNull(),
-            wakeEvents = events.take(MAX_ADVICE_WAKE_EVENTS).map { e ->
-                SleepAdviceContext.WakeEvent(
-                    time = "${e.start.hour.toString().padStart(2, '0')}:${e.start.minute.toString().padStart(2, '0')}",
-                    durationMinutes = e.durationMinutes,
-                    noiseCaused = e.cause == WakeCauseAnalyzer.Cause.NOISE,
-                    noiseDb = e.noiseDb,
-                )
-            },
-        )
     }
 
     /**
@@ -855,4 +802,3 @@ class ReportViewModel(
 }
 
 /** AI 조언 맥락에 담는 깬 순간 최대 개수(프롬프트가 길어지지 않게). */
-private const val MAX_ADVICE_WAKE_EVENTS = 5

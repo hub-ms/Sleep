@@ -28,15 +28,15 @@ data class AppConfig(
 }
 
 /**
- * 12/10 출시에서 숨긴 기능들. 기본값 false = 숨김.
- * - [aiAdvice]: 리포트 조언을 서버 LLM(국외 AI 사업자)에 요청. 끄면 기기 규칙 문구만 쓴다.
+ * 출시 기능 킬 스위치. 기본값 true = 켜짐. 문제가 생기면 빌드 플래그(feature.*=false)로 끈다.
  * - [adaptiveBrainwave]: 실시간 수면 단계에 맞춰 뇌파를 자동으로 바꾸는 기능. 끄면 고정 프리셋만 제공한다.
  * - [smartAlarm]: 기상 전 창에서 얕은 잠일 때 알람을 미리 울리는 기능. 끄면 정시 알람만 울린다.
  * - [trialReminder]: 체험 종료 2일 전 로컬 알림.
+ *
+ * 리포트 조언은 플래그 없이 항상 기기 규칙 문구다(2026-11-30, AI 조언 제거).
  */
 data class LaunchFeatures(
-    val aiAdvice: Boolean = false,
-    val adaptiveBrainwave: Boolean = false,
-    val smartAlarm: Boolean = false,
-    val trialReminder: Boolean = false,
+    val adaptiveBrainwave: Boolean = true,
+    val smartAlarm: Boolean = true,
+    val trialReminder: Boolean = true,
 )

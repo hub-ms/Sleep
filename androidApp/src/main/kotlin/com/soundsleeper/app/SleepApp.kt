@@ -34,7 +34,6 @@ class SleepApp : Application() {
             reviewerEmail = BuildConfig.REVIEWER_EMAIL,
             reviewerPassword = BuildConfig.REVIEWER_PASSWORD,
             features = LaunchFeatures(
-                aiAdvice = BuildConfig.FEATURE_AI_ADVICE,
                 adaptiveBrainwave = BuildConfig.FEATURE_ADAPTIVE_WAVE,
                 smartAlarm = BuildConfig.FEATURE_SMART_ALARM,
                 trialReminder = BuildConfig.FEATURE_TRIAL_REMINDER,

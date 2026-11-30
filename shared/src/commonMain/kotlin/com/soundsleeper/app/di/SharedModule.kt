@@ -90,7 +90,7 @@ val sharedModule = module {
     single { NoiseShieldStore(get()) }
     single { NoiseShieldController(get(), get(), get(), get(), get()) }
     single { TrackingViewModel(get(), get(), get(), get(), noiseShield = get()) }
-    single { ReportViewModel(get(), get(), get(), get(), get(), get()) }
+    single { ReportViewModel(get(), get(), get(), get(), get()) }
     single { ChatViewModel(get()) }
     single { PaywallViewModel(get(), get(), get(), analytics = get(), trialReminder = getOrNull()) }
     single { SettingViewModel(get(), get(), get(), get()) }

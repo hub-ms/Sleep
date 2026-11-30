@@ -249,9 +249,7 @@ fun androidModule(appConfig: AppConfig) = module {
         single { TrialReminderCoordinator(get<ObservableSettings>(), get()) }
     }
     single<BillingRepository> { BillingRepositoryImpl(get(), get(), trialReminder = getOrNull()) }
-    single<SleepAdviceRepository> {
-        SleepAdviceRepositoryImpl(get(), get(), isAiAdviceEnabled = appConfig.features.aiAdvice)
-    }
+    single<SleepAdviceRepository> { SleepAdviceRepositoryImpl(get(), get()) }
 
     single<TokenRepository> {
         TokenRepositoryImpl(get(), get(), get())

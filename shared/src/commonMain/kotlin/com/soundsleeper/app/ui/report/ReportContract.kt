@@ -101,22 +101,15 @@ object ReportContract {
     )
 
     /**
-     * AI 수면 개선 조언의 표시 상태.
-     *
-     * Fallback 은 실패가 아니라 "규칙 엔진 문구를 쓰는 중"이라는 뜻이다. 판정 자체는 이미
-     * 기기에서 끝나 있으므로 서버를 못 불러도 보여줄 내용은 있다. 조언 영역이 통째로
-     * 사라지거나 무한 로딩에 머무는 상태는 만들지 않는다.
+     * 수면 개선 조언의 표시 상태. 조언은 기기 규칙 엔진 문구이며 서버를 거치지 않는다.
      */
     sealed interface SleepAdviceUiState {
-        /** 아직 조언을 요청하지 않았다. */
+        /** 아직 조언을 만들지 않았다(무료 사용자·미리보기 포함). */
         object Idle : SleepAdviceUiState
-        /** 조언을 받는 중. */
+        /** 데모 리포트 문구를 준비하는 중. */
         object Loading : SleepAdviceUiState
-        /** 서버(LLM) 조언을 받았다. */
-        data class Loaded(val text: String) : SleepAdviceUiState
-        /** 서버를 못 써서 기기 규칙 문구를 보여준다. */
-        /** [canRetry]가 false면(AI 조언 꺼짐) "기본 안내 · 다시 시도" 줄을 그리지 않는다. */
-        data class Fallback(val text: String, val canRetry: Boolean = true) : SleepAdviceUiState
+        /** 규칙 엔진 판정 문구. */
+        data class Ready(val text: String) : SleepAdviceUiState
     }
 
     /** 리포트 화면이 그리는 하룻밤(또는 기간 평균) 데이터. */

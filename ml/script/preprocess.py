@@ -49,7 +49,13 @@ C18_SUBJECTS = DATA_DIR / "challenge2018" / "subjects"
 PSG_COHORTS = (PSG_SUBJECTS, BOAS_SUBJECTS, C18_SUBJECTS)
 # 정규화 통계는 데이터셋 번들과 함께 보관한다. APSAA 는 오디오 전용이라
 # 현재 가속도/PSG 정규화 파이프라인에는 포함하지 않는다.
-DATASET_SOURCES = ("apsaa", "bidsleep", "sleep_accel", "sleep_edf", "wisdm")
+# ⚠️ 새 소스를 추가할 때 **여기도** 넣어야 한다. 2026-11-14 실측 사고: newcastle 을
+# `stats` 의 소스 표에만 넣고 이 목록에서 빠뜨려, ④셀이 sleep_accel/bidsleep/wisdm 을
+# 다 끝낸 뒤 `norm_stats_path("newcastle")` 에서 "알 수 없는 데이터셋 소스" 로 죽었다.
+# boas/challenge2018 은 합동 통계를 sleep_edf 경로에 쓰므로 자기 파일이 생기지는
+# 않지만, 목록에 있어야 같은 종류의 사고가 나지 않는다.
+DATASET_SOURCES = ("apsaa", "bidsleep", "sleep_accel", "sleep_edf", "wisdm",
+                   "boas", "challenge2018", "newcastle")
 LEGACY_ACCEL_NORM_STATS_PATH = DATA_DIR / "bidsleep" / "norm_stats_aggregate.npy"
 
 
@@ -85,7 +91,7 @@ CLASS_NAMES = ["Wake", "Light", "Deep", "REM"]
 # 4: 호흡 6열을 **별 입력 텐서**(breath_input)로 분리 — 입력이 3개가 됐다.
 #    스칼라 19열은 그대로다(breath_regularity 는 자리만 남아 0 이다. 지우면 Kotlin
 #    상수·fixture·정규화 통계가 전부 다시 바뀌므로, 호흡을 쓰는 쪽은 breath_input 이다).
-CONTRACT_VERSION = 4
+CONTRACT_VERSION = 5
 
 RAW_CHANNELS = 4
 RAW_CHANNEL_NAMES = ["accel_x", "accel_y", "accel_z", "tilt"]
@@ -94,7 +100,7 @@ RAW_CHANNEL_NAMES = ["accel_x", "accel_y", "accel_z", "tilt"]
 SCALAR_NAMES = [
     "act_var_3min", "act_trend_3min",    # 최근 6 에포크(3분) 변동성/추세
     "act_var_5min", "act_trend_5min",    # 최근 10 에포크(5분) — 논문 3 의 3·5분 창 근거
-    "act_mean_log",                      # 에포크 활동량 평균(log1p)
+    "act_mean_log",                      # 에포크 tilt 의 p95(log1p) — 이름은 계약상 유지
     "time_feature",                      # 세션 경과시간 / 8시간
     "cycle_sin", "cycle_cos",            # 수면주기(90분) 위상
     "gravity_x", "gravity_y", "gravity_z",  # 에포크 평균 가속도 = 폰 자세
@@ -308,6 +314,31 @@ def build_breath_features(breath_signal, fs, n_epochs, epoch_sec=EPOCH_SEC):
     return out
 
 
+# 가속도 원신호(X, 에포크 × WINDOW × 4)에서 호흡 6열을 만든다 — 매트리스 폰·손목 공통.
+#
+# 정지 구간의 가속도는 흉곽 변위에서 오는 0.1–0.6Hz 미세움직임을 담는다. x/y/z 각 축에
+# build_breath_features 를 돌리고 **에포크마다 quality 가 가장 높은 축**의 6열을 고른다
+# (폰이 놓인 방향에 따라 호흡이 실리는 축이 다르다). 6열이 전부 스케일·오프셋 불변이라
+# PSG 호흡벨트와 같은 td_breath 투영을 공유할 수 있다.
+#
+# 실측(2026-11-24, sleep_accel 4-fold = train.py fold 0/2/3/4, GBDT 게이트
+# ml/experiments/accel_breath_gate.py): 심박 없는 macro F1 0.470 → 0.503,
+# REM 0.280 → 0.371. 대역 스펙트럼 엔트로피를 7번째로 더하면 0.510 이지만 6열과 정보가
+# 겹쳐(+0.007) 입력 계약은 6열로 유지한다.
+def accel_breath_features(X, fs=None):
+    X = np.asarray(X)
+    n = len(X)
+    if n == 0:
+        return np.zeros((0, N_BREATH), dtype=np.float32)
+    fs = float(fs) if fs else X.shape[1] / float(EPOCH_SEC)
+    per_axis = np.stack([
+        build_breath_features(np.asarray(X[:, :, ax], dtype=np.float64).ravel(), fs, n)
+        for ax in range(3)
+    ])                                                    # (3, n, N_BREATH)
+    best = per_axis[:, :, BREATH_QUALITY_IDX].argmax(axis=0)
+    return per_axis[best, np.arange(n)].astype(np.float32)
+
+
 # ── PSG 분기 전용 스칼라 ────────────────────────────────────────────────────
 #
 # 왜 따로 두는가: PSG 분기의 스칼라 자리에는 그동안 **가속도용 특징을 흉내 낸 값**이
@@ -371,6 +402,22 @@ def compute_tilt(x, y, z):
     return np.abs(x - x.mean()) + np.abs(y - y.mean()) + np.abs(z - z.mean())
 
 
+# 에포크 활동량 **반송파**. idx 0~3(3·5분 창 std/기울기)과 idx 4 가 모두 이 값에서 나온다.
+#
+# ⚠️ 2026-11-16: `activity_magnitude`(= sqrt(x^2+y^2+z^2)) 에서 **tilt 평균**으로 바꿨다.
+# 전자는 중력에 지배돼 사실상 상수였다 — 배포 상수가 그 증거다(`act_mean_log` 평균
+# 0.692425 = log1p(1.0), 표준편차 0.003325). 정규화하면 상수를 0.0033 으로 나눈
+# 증폭된 노이즈 채널이 된다.
+#
+# 실측(피험자 단위, Wake vs 수면 AUC / 단계간 동적범위):
+#     mean(|a|)  newcastle 0.357 / bidsleep 0.565   동적범위 0.011 / 0.003
+#     mean(tilt) newcastle 0.768 / bidsleep 0.730   동적범위 1.30  / 2.13
+# tilt 는 **에포크 평균을 뺀 L1 편차**(compute_tilt)라 중력 DC 가 정의상 제거되고,
+# 원시 4번째 채널로 이미 저장돼 있으며 Kotlin 쪽 구현·parity 테스트도 이미 있다.
+def epoch_activity(raw_epoch):
+    return float(np.mean(np.asarray(raw_epoch, dtype=np.float64)[:, 3]))
+
+
 # 세션 시작 이후 경과 초를 8시간 기준 0~1 램프로 만든다(미래 정보를 쓰지 않는다).
 def causal_time_feature(elapsed_sec):
     # 0~1 램프. 8시간을 넘으면 1.0 에서 포화한다.
@@ -423,7 +470,13 @@ def build_epoch_scalars(raw_epoch, recent_means, act_mean, onset_sec):
     gravity = np.asarray(raw_epoch[:, :3], dtype=np.float64).mean(axis=0)
     return np.array([
         var3, trend3, var5, trend5,
-        float(np.log1p(max(act_mean, 0.0))),
+        # ⚠️ idx 4 는 반송파의 log1p 가 아니다. 반송파가 tilt 평균이 되면서
+        # idx 11 `tilt_mean` 과 **완전히 중복**되기 때문이다. 대신 에포크 안의
+        # **p95 tilt** 를 쓴다 — 평균이 지워 버리는 짧은 체동을 잡고, 임계값 같은
+        # 파라미터가 없어 기기별로 깨지지 않는다(실측 Wake AUC 0.766/0.728 로
+        # mean(tilt) 와 사실상 동급, 동적범위 1.33/2.05).
+        float(np.log1p(max(float(np.percentile(
+            np.asarray(raw_epoch, dtype=np.float64)[:, 3], 95)), 0.0))),
         tf_val, cyc_sin, cyc_cos,
         gravity[0], gravity[1], gravity[2],
         float(np.asarray(raw_epoch[:, 3], dtype=np.float64).mean()),
@@ -616,7 +669,7 @@ def canonicalize_orientation(X):
 # ============================================================
 # 여러 소스의 X_*.npy / S_*.npy 를 한 모집단으로 보고 Welford 병합으로 mean/std 를 구한다.
 def compute_norm_stats(directories, canonicalize=True, save_path=None,
-                       n_scalars=N_SCALARS, scalar_names=None):
+                       n_scalars=N_SCALARS, scalar_names=None, label=None):
     # PSG 도메인은 스칼라 폭이 다르다(가속도 15 / PSG 11). 같은 함수를 쓰되 폭만 바꾼다.
     scalar_names = scalar_names or SCALAR_NAMES
     # 심박 열은 가속도 도메인에만 있다. PSG 에는 없으므로 마스킹 집계를 건너뛴다.
@@ -684,15 +737,23 @@ def compute_norm_stats(directories, canonicalize=True, save_path=None,
         used += 1
         del X, Xa, S
 
+    # ⚠️ "파일이 한 개도 없다" 와 "파일은 있는데 폭이 다르다" 는 **다른 사고**다.
+    # 전자는 빌드/전개가 안 된 것이고 후자는 migrate 가 안 돈 것이다. 구분해 말한다.
+    _who = f" [{label}]" if label else ""
     if nx == 0:
-        raise ValueError("통계를 계산할 원시 샘플이 없습니다.")
+        if not x_files:
+            raise ValueError(
+                f"통계를 계산할 X_*.npy 가 없습니다{_who} — 그 소스는 **빌드/전개되지 "
+                f"않았습니다**. 디렉터리만 있고 비어 있는 상태라면 통계 소스 목록에서 "
+                f"빼거나 빌드를 먼저 끝내세요.")
+        raise ValueError(f"통계를 계산할 원시 샘플이 없습니다{_who}.")
     # ⚠️ `ns`(스칼라 에포크)를 따로 검사한다. 예전에는 `nx`(원시 샘플)만 봤는데,
     # 스칼라 폭이 전부 어긋나 한 파일도 통과하지 못하면 ns=0 이 되어
     # `sqrt(s_m2 / 0)` → **NaN 통계가 "성공"으로 저장**됐다(실측: bidsleep 18열 S 를
     # 19열 기대로 돌렸을 때 s_std 에 NaN 13개). 그 통계로 학습하면 입력이 전부 NaN 이다.
     if ns == 0:
         raise ValueError(
-            f"스칼라 통계를 계산할 에포크가 없습니다 — 모든 S_*.npy 의 열 수가 "
+            f"스칼라 통계를 계산할 에포크가 없습니다{_who} — 모든 S_*.npy 의 열 수가 "
             f"기대({n_scalars})와 다릅니다. 위 '스칼라 N개(기대 M개), 제외' 경고를 "
             f"확인하고 해당 소스를 다시 빌드하세요.")
 
@@ -922,7 +983,7 @@ def export_parity_fixture(n_epochs=4):
     from collections import deque
 
     rng = np.random.default_rng(20260101)
-    raw_epochs, scalars = [], []
+    raw_epochs, scalars, act_means = [], [], []
     recent_means = deque(maxlen=LOOKBACK_5MIN)
     t = np.linspace(0, EPOCH_SEC, WINDOW, endpoint=False)
     for e in range(n_epochs):
@@ -932,8 +993,9 @@ def export_parity_fixture(n_epochs=4):
         y = (base * 0.5 - 0.2 + 0.002 * rng.standard_normal(WINDOW)).astype(np.float32)
         z = (base * 0.3 - 0.95 + 0.002 * rng.standard_normal(WINDOW)).astype(np.float32)
         raw = np.column_stack([x, y, z, compute_tilt(x, y, z)]).astype(np.float32)
-        act_mean = float(activity_magnitude(x, y, z).mean())
+        act_mean = epoch_activity(raw)
         raw_epochs.append(raw)
+        act_means.append(act_mean)
         scalars.append(build_epoch_scalars(raw, recent_means, act_mean, e * EPOCH_SEC))
         recent_means.append(act_mean)
 
@@ -952,6 +1014,9 @@ def export_parity_fixture(n_epochs=4):
         "        arrayOf(\n" + kt_rows(ep, "            ") + "\n        )" for ep in head
     )
     scalars_literal = kt_rows(np.array(scalars))
+    # ⚠️ 반송파를 **명시적으로** 싣는다. 예전에는 Kotlin 테스트가 act_mean_log 열을
+    # exp(x)-1 로 역산했는데, idx 4 가 p95(tilt) 로 바뀌면서 그 역산이 성립하지 않는다.
+    act_means_literal = "        " + ", ".join(f"{v:.8f}f" for v in act_means)
 
     # 디코딩 파리티 — 확률·시간·기대 경로와 **그걸 만든 상수들**을 함께 싣는다.
     dec_probs_arr, dec_tf_arr, dec_expected_arr = build_decode_fixture()
@@ -988,6 +1053,11 @@ object ParityFixture {{
 
     val SCALARS: Array<FloatArray> = arrayOf(
 {scalars_literal}
+    )
+
+    /** 에포크별 활동량 반송파(= tilt 평균). 3·5분 창 특징의 입력입니다. */
+    val ACT_MEANS = floatArrayOf(
+{act_means_literal}
     )
 
     // ── 디코딩 파리티 ──────────────────────────────────────────────
@@ -1082,11 +1152,24 @@ def main():
                 dirs, canonicalize=False,
                 save_path=norm_stats_path("sleep_edf"),
                 n_scalars=N_PSG_SCALARS, scalar_names=PSG_SCALAR_NAMES,
+                label="PSG 합동: " + ", ".join(source_names),
             )
             if stats is None:
                 raise SystemExit("PSG 통계를 만들지 못했습니다 — 빌드된 데이터가 없습니다.")
             print(f"  스칼라 {len(stats['s_mean'])}열 → {norm_stats_path('sleep_edf')}")
             return
+
+        # ⚠️ 디렉터리만 있고 S_*.npy 가 없는 소스를 그대로 넣으면 ValueError 로
+        # 전체가 죽는다(실측: ③-c 가 중단돼 /content/data/newcastle 만 남은 상태에서
+        # ④셀이 그걸 소스에 넣어 통계가 통째로 실패했다). 먼저 걸러 내고 알린다.
+        empty = [s for s in source_names
+                 if not list(table[s].glob("S_*.npy"))] if args.domain == "accel" else []
+        if empty:
+            print(f"⚠️ S_*.npy 가 없어 통계에서 제외: {', '.join(empty)} "
+                  f"(빌드/전개가 끝나지 않은 소스다)")
+            source_names = [s for s in source_names if s not in empty]
+            if not source_names:
+                raise SystemExit("통계를 낼 소스가 하나도 없습니다 — 빌드를 먼저 끝내세요.")
 
         for source in source_names:
             is_psg = False
@@ -1096,6 +1179,7 @@ def main():
                 save_path=norm_stats_path(source),
                 n_scalars=N_SCALARS,
                 scalar_names=SCALAR_NAMES,
+                label=source,
             )
             if stats is None:
                 continue
@@ -1123,7 +1207,8 @@ def main():
             st = compute_norm_stats(
                 [table[n] for n in pool], canonicalize=not args.no_canonicalize,
                 save_path=norm_stats_path("bidsleep"),
-                n_scalars=N_SCALARS, scalar_names=SCALAR_NAMES)
+                n_scalars=N_SCALARS, scalar_names=SCALAR_NAMES,
+                label="사전학습 풀: " + ", ".join(pool))
             if st is not None:
                 print(f"  ⚠️ {norm_stats_path('bidsleep')} 에 **합동** 통계를 저장했다 "
                       f"(bidsleep 단독이 아니다). run_pretrain 이 이걸 읽는다.")

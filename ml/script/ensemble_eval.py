@@ -15,6 +15,7 @@ postprocess.py 의 함수(collect_nights/decode_full/tune_class_bias/compute_met
 사용법:
     python ensemble_eval.py
 """
+import argparse
 import json
 from pathlib import Path
 
@@ -29,15 +30,38 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 OUTPUT_DIR = BASE_DIR / "output"
 DATA_DIR = BASE_DIR / "data"
 
-RUN_NAMES = [
-    "20261112_050556_hr15_fold0of5",
-    "20261112_052210_hr15_fold2of5",
-    "20261112_054052_hr15_fold3of5",
-    "20261112_055647_hr15_fold4of5",
-]
+# ⚠️ 예전에는 run 이름 4개가 여기 하드코딩돼 있어 **매번 손으로 고쳐야** 했고,
+# 그래서 실제로 한 번도 돌지 않았다(레포 전수 검색 결과 호출처 0건). 인자로 받는다.
+def parse_args():
+    ap = argparse.ArgumentParser(
+        description="fold 모델들을 사후확률 평균으로 앙상블해 bidsleep 홀드아웃에서 평가한다")
+    ap.add_argument("--pattern", default="*hr15*",
+                    help="output/ 아래에서 고를 run 디렉터리 glob. "
+                         "infer_model.keras 가 있는 것만 쓴다")
+    ap.add_argument("--runs", nargs="*", default=None,
+                    help="run 디렉터리 이름을 직접 나열한다(--pattern 보다 우선)")
+    ap.add_argument("--context", type=int, default=20,
+                    help="창 길이. run 의 config.json 과 같아야 한다")
+    ap.add_argument("--with-hr", action="store_true",
+                    help="심박을 켜고 평가한다. 기본은 끔 — 폰에는 심박 소스가 없다")
+    return ap.parse_args()
 
-CONTEXT_LEN = 20
-DROP_HR = True  # 폰 조건(심박 없음) — 이 프로젝트 전체의 배포 판정 기준과 같다.
+
+def resolve_runs(args):
+    if args.runs:
+        names = list(args.runs)
+    else:
+        names = [d.name for d in sorted(OUTPUT_DIR.glob(args.pattern))
+                 if (d / "infer_model.keras").exists()]
+    if len(names) < 2:
+        raise SystemExit(
+            f"앙상블하려면 run 이 2개 이상 필요합니다 — 찾은 것 {len(names)}개 "
+            f"(패턴 {args.pattern!r}). --runs 로 직접 지정하거나 ⑥셀을 먼저 돌리세요.")
+    missing = [n for n in names if not (OUTPUT_DIR / n / "infer_model.keras").exists()]
+    if missing:
+        raise SystemExit("infer_model.keras 가 없는 run: " + ", ".join(missing))
+    print(f"앙상블 대상 {len(names)}개: {names}")
+    return names
 
 
 def load_holdout_split():
@@ -64,6 +88,10 @@ def load_run(run_name):
 
 
 def main():
+    args = parse_args()
+    RUN_NAMES = resolve_runs(args)
+    CONTEXT_LEN = args.context
+    DROP_HR = not args.with_hr
     test_ids, val_ids = load_holdout_split()
     subjects_dir = DATA_DIR / "bidsleep" / "subjects"
     print(f"테스트 {len(test_ids)}명 / 검증 {len(val_ids)}명 (bidsleep 홀드아웃, 심박 없음)")

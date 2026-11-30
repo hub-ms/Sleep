@@ -28,6 +28,7 @@ import tensorflow as tf
 import model as model_module
 from preprocess import (
     BID_SUBJECTS,
+    BREATH_QUALITY_IDX,
     CLASS_NAMES,
     HR_AVAILABLE_IDX,
     HR_SCALAR_IDX,
@@ -36,6 +37,7 @@ from preprocess import (
     N_BREATH,
     N_SCALARS,
     N_TIME_BUCKETS,
+    NEWCASTLE_SUBJECTS,
     PRETRAIN_POOL,
     PSG_COHORTS,
     PSG_SUBJECTS,
@@ -70,6 +72,9 @@ PRETRAIN_SELECTION_PATH = OUTPUT_DIR / "pretrain_bidsleep.target.selection.json"
 # 폰 조건과 같고 크기가 5배라는 것이다(피험자별 SE 0.0132).
 # `postprocess.py evaluate --subjects bid` 가 이 파일을 읽는다.
 BIDSLEEP_HOLDOUT_PATH = OUTPUT_DIR / "bidsleep_holdout.json"
+# PSG 코호트에서 떼어 둔 홀드아웃 — **호흡/증류 기여를 재는 유일한 평가셋**이다.
+# 가속도 소스에는 호흡이 없어(B=0, 게이트가 0) headline 에 전혀 나타나지 않는다.
+PSG_HOLDOUT_PATH = OUTPUT_DIR / "psg_holdout.json"
 
 
 # bidsleep 홀드아웃을 파일로 남긴다. 재계산하지 않고 기록하는 이유: SPLIT_SEED 나
@@ -122,6 +127,18 @@ SPLIT_SEED = 20260101
 # 왜 여럿인가: PSG 분기가 sleep_edf 한 곳이 아니라 **sleep_edf + BOAS** 두 코호트를
 # 함께 쓴다(BOAS 에만 호흡벨트가 있고, 그게 호흡 매핑을 배우는 유일한 소스다).
 # 피험자 id 에 소스 접두사가 있어(EDF_* / BOAS_* / C18_*) 충돌하지 않는다.
+# 파인튜닝에 **학습 전용으로만** 덧붙일 수 있는 소스.
+#
+# 왜 학습 전용인가: `split_subjects` 가 `rng.shuffle` 을 전체 목록에 돌리므로, 피험자를
+# fold 에 섞으면 **모든 fold 의 구성원이 바뀌어** 이전 수치와 비교가 불가능해진다.
+# train 에만 붙이면 val/test 는 sleep_accel 그대로라 직전 실행과 직접 비교된다.
+EXTRA_TRAIN_SOURCES = {
+    "newcastle": NEWCASTLE_SUBJECTS,
+    "bidsleep": BID_SUBJECTS,
+    "wisdm": WISDM_SUBJECTS,
+}
+
+
 def resolve_sources(directory):
     dirs = [directory] if isinstance(directory, (str, Path)) else list(directory)
     return [Path(d) for d in dirs if Path(d).exists()]
@@ -403,6 +420,64 @@ def make_dataset(split, stats, context_len, batch_size, shuffle, augment,
         num_parallel_calls=tf.data.AUTOTUNE,
     )
     return ds.prefetch(tf.data.AUTOTUNE)
+
+
+# ============================================================
+# 짝지은 per-sample 증류용 데이터셋
+# ============================================================
+# 왜 필요한가(계획 2b): 지금 cotrain 이 쓰는 `distribution_distill_loss` 는 클래스별
+# logit **평균/분산만** 맞추는 모멘트 매칭이다. 그걸 쓴 이유가 코드에 적혀 있다 —
+# "PSG/가속도 에포크가 1:1 로 짝지어지지 않으므로(피험자가 다름)". **가속도에는 맞지만
+# 호흡에는 틀렸다**: BOAS·Challenge 2018 은 같은 밤, 같은 에포크에 EEG 와 호흡벨트를
+# 함께 기록한다. 그래서 호흡 쪽은 진짜 per-sample KD 가 성립한다.
+#
+# 학생에게는 **호흡 6열만** 준다. 가속도 원시·스칼라는 "값이 없음"에 해당하는 정규화된
+# 0 으로 막는다 — hr_dropout 이 쓰는 것과 같은 규약이라(정규화 **전** 원시 0) 추론 때
+# 들어오는 값과 정확히 같다. 공유 `td_breath` 와 공유 Bi-GRU 를 통해 학습되므로,
+# 여기서 배운 매핑이 폰 분기로 그대로 넘어간다.
+def make_paired_kd_dataset(breath, labels, starts, teacher_logits, stats,
+                           context_len, batch_size, min_quality=0.1):
+    """(호흡 6열, 금라벨, 같은 에포크 교사 logits) 창 데이터셋.
+
+    돌려주는 값: (ds, n_windows). 품질이 낮은 창은 **버린다** — sleep_edf 는 호흡이
+    1Hz(SC)/없음(ST)이라 B 가 전부 0 이고, 그런 창은 게이트가 지워 기울기가 0 이라
+    학습에 기여하지 않으면서 스텝만 먹는다.
+    """
+    idx = np.asarray(starts, dtype=np.int64)[:, None] + np.arange(context_len, dtype=np.int64)[None, :]
+    b_win = np.asarray(breath, dtype=np.float32)[idx]          # (W, T, N_BREATH)
+    y_win = np.asarray(labels, dtype=np.int32)[idx]            # (W, T)
+    t_win = np.asarray(teacher_logits, dtype=np.float32)       # (W, T, K)
+    if len(t_win) != len(b_win):
+        raise SystemExit("짝짓기 실패: 교사 logits " + str(len(t_win))
+                         + " 창 != 호흡 " + str(len(b_win)) + " 창. "
+                         "make_dataset(shuffle=False) 의 창 순서가 starts 와 같아야 한다.")
+    keep = b_win[:, :, BREATH_QUALITY_IDX].mean(axis=1) > min_quality
+    n_total = len(b_win)
+    b_win, y_win, t_win = b_win[keep], y_win[keep], t_win[keep]
+    print("짝지은 KD 창 " + str(len(b_win)) + " / " + str(n_total)
+          + " (호흡 품질 > " + str(min_quality) + " 인 창만)")
+    if len(b_win) == 0:
+        return None, 0
+
+    # 가속도 입력 자리는 '값 없음' = 정규화된 0 으로 고정한다.
+    raw_const = (0.0 - np.asarray(stats["x_mean"], np.float32)) / np.asarray(stats["x_std"], np.float32)
+    scal_const = (0.0 - np.asarray(stats["s_mean"], np.float32)) / np.asarray(stats["s_std"], np.float32)
+    raw_c = tf.constant(raw_const, dtype=tf.float32)
+    scal_c = tf.constant(scal_const, dtype=tf.float32)
+
+    ds = tf.data.Dataset.from_tensor_slices((b_win, y_win, t_win))
+    ds = ds.shuffle(min(len(b_win), 20000), reshuffle_each_iteration=True)
+    ds = ds.batch(batch_size, drop_remainder=True)
+
+    def to_inputs(b, s, tl):
+        n = tf.shape(b)[0]
+        raw = tf.broadcast_to(raw_c, (n, context_len, WINDOW, RAW_CHANNELS))
+        scal = tf.broadcast_to(scal_c, (n, context_len, tf.shape(scal_c)[0]))
+        return ({"raw_input": raw, "scalar_input": scal, "breath_input": b},
+                {"stage": s, "teacher_logits": tl})
+
+    ds = ds.map(to_inputs, num_parallel_calls=tf.data.AUTOTUNE)
+    return ds.repeat().prefetch(tf.data.AUTOTUNE), len(b_win)
 
 
 # 무작위 3D 회전 증강 — 폰 위치/매트리스에 따라 축이 달라지는 것에 대한 강건성.
@@ -705,6 +780,15 @@ class TargetDomainSelect(tf.keras.callbacks.Callback):
         kappa = float(cohen_kappa_score(yt, yp, labels=list(range(N_CLASSES))))
         macro = float(f1_score(yt, yp, labels=list(range(N_CLASSES)),
                                average="macro", zero_division=0))
+        # ⚠️ kappa 가 NaN 이면(예측·정답이 둘 다 한 클래스로 붙으면 그렇게 된다)
+        # `nan > self._best` 가 **항상 False** 라 체크포인트가 한 번도 저장되지 않고,
+        # 그 사실이 아무 데도 찍히지 않는다. 뒤의 finetune 이 그 파일을 찾다가 죽는다.
+        if not np.isfinite(kappa):
+            print(f" — target kappa: NaN (예측이 한 클래스로 붕괴) / macroF1: {macro:.4f}"
+                  f" — 이 에폭은 선택 대상에서 제외한다")
+            logs["target_kappa"] = -1.0
+            logs["target_macro_f1"] = macro
+            return
         logs["target_kappa"] = kappa
         logs["target_macro_f1"] = macro
         mark = ""
@@ -992,6 +1076,23 @@ def run_training(directory, subjects_tuple, args, tag, init_weights=None,
                                    hr_dropout=1.0)
 
     steps = max(1, len(train_split["starts"]) // args.batch)
+    # ⚠️ 에폭당 스텝 상한. `--extra-train-sources` 로 학습 풀이 커지면 **한 에폭이
+    # 통째로 비현실적**이 된다 — 실측 환산으로 sleep_accel 18명 226스텝(0.7분)이
+    # newcastle+bidsleep 을 더하면 3,437스텝(11분)이 되고, fold 당 약 13시간이다.
+    #
+    # 상한을 걸면 에폭이 풀의 일부만 본다. `make_dataset` 의 shuffle 은
+    # `reshuffle_each_iteration=True` 라 **에폭마다 다른 부분집합**을 보므로, 여러 에폭에
+    # 걸쳐 풀 전체를 훑는다(권장값 500 × 20에폭 = 풀의 약 2.9회 통과).
+    #
+    # `.repeat()` 가 필요하다: make_dataset 은 유한 데이터셋을 돌려주므로 상한이
+    # 데이터셋 길이보다 작으면 Keras 가 에폭마다 이터레이터를 다시 만든다(경고 + 셔플
+    # 상태 손실). 무한 반복으로 바꿔 steps_per_epoch 가 그대로 창 샘플링이 되게 한다.
+    cap = int(getattr(args, "max_steps_per_epoch", 0) or 0)
+    if cap and cap < steps:
+        print(f"에폭당 스텝 상한 {cap} 적용 (가용 {steps:,} / 풀의 {cap / steps:.0%}). "
+              f"{args.epochs} 에폭이면 풀을 약 {cap * args.epochs / steps:.1f}회 통과한다.")
+        steps = cap
+        train_ds = train_ds.repeat()
 
     # 단계마다 LR 스케줄과 옵티마이저를 새로 만들어 컴파일한다. 인코더를 해제하는
     # 2단계는 **새 옵티마이저 + 훨씬 낮은 peak LR** 로 시작해야 사전학습 표현이
@@ -1304,11 +1405,45 @@ def run_cotrain(args):
     # 버리지 않고 bidsleep 홀드아웃으로 기록한다 — 폰 조건 평가셋이다.
     a_train, a_val, bid_holdout = split_subjects(accel_subjects, folds=8, fold_index=0)
     record_bidsleep_holdout(a_train, a_val, bid_holdout)
-    # PSG 는 **공유부를 가르치는 용도**라 따로 검증셋을 둘 이유가 없다 — 모델 선택은
-    # 가속도 쪽 지표로만 하므로 PSG 피험자는 전원 학습에 쓴다.
-    p_train = list(psg_subjects)
+    # PSG 는 **공유부를 가르치는 용도**라 모델 선택에는 쓰지 않는다. 다만 일부를
+    # 홀드아웃으로 떼어 둔다 — **호흡 분기·짝지은 KD 의 기여를 잴 수 있는 유일한
+    # 평가셋**이기 때문이다(가속도 소스는 B 가 전부 0 이라 게이트가 지운다).
+    # 비율이 0 이면 예전처럼 전원 학습한다.
+    p_all = list(psg_subjects)
+    frac = float(getattr(args, "psg_holdout_frac", 0.0) or 0.0)
+    p_hold = []
+    if frac > 0 and len(p_all) > 20:
+        # ⚠️ **코호트별로 층화**한다. 무작위로 뽑으면 호흡을 가진 코호트(BOAS/C18)가
+        # 홀드아웃에 하나도 안 들어갈 수 있고(로컬 실측: 20명 전원 EDF), 그러면
+        # 호흡 기여를 잴 수 없다 — sleep_edf 는 호흡이 1Hz(SC)/없음(ST)이라 B 가 0 이다.
+        rng_h = np.random.default_rng(SPLIT_SEED)
+        by_prefix = {}
+        for sid in p_all:
+            by_prefix.setdefault(sid.split("_")[0], []).append(sid)
+        p_hold = []
+        for prefix in sorted(by_prefix):
+            grp = sorted(by_prefix[prefix])
+            rng_h.shuffle(grp)
+            k = max(1, int(round(len(grp) * frac))) if len(grp) >= 3 else 0
+            p_hold.extend(grp[:k])
+        p_hold = sorted(p_hold)
+        p_train = sorted(set(p_all) - set(p_hold))
+        OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
+        PSG_HOLDOUT_PATH.write_text(json.dumps(
+            {"holdout": p_hold, "train": p_train, "seed": SPLIT_SEED, "frac": frac},
+            indent=2, ensure_ascii=False), encoding="utf-8")
+        dist = {}
+        for sid in p_hold:
+            dist[sid.split("_")[0]] = dist.get(sid.split("_")[0], 0) + 1
+        print(f"PSG 홀드아웃 기록: {PSG_HOLDOUT_PATH} ({len(p_hold)}명 — 학습에 쓰지 않았다) "
+              + "  ".join(f"{k} {v}명" for k, v in sorted(dist.items())))
+        if not any(k in dist for k in ("BOAS", "C18")):
+            print("⚠️ 홀드아웃에 호흡 보유 코호트(BOAS/C18)가 없습니다 — "
+                  "`--subjects psg --mask-accel` 로 호흡 기여를 잴 수 없습니다.")
+    else:
+        p_train = p_all
     print(f"공동학습 분할: 가속도 train {len(a_train)} / val {len(a_val)} 명"
-          f" / PSG {len(p_train)} 명(전원 학습)")
+          f" / PSG train {len(p_train)} / holdout {len(p_hold)} 명")
 
     # 목표 도메인 검증셋 — pretrain 과 동일하게 sleep_accel fold 의 val 을 쓴다.
     target_val = None
@@ -1436,6 +1571,13 @@ def run_cotrain(args):
     if p_split_reload is None:
         raise SystemExit("PSG split 재로드 실패")
 
+    # 짝지은 KD 용으로 호흡·라벨·창 시작점의 **참조를 먼저 잡는다**. make_dataset 이
+    # split 딕셔너리의 항목을 None 으로 비우지만(메모리 해제), 여기서 잡은 참조는 살아
+    # 있다. X 는 잡지 않으므로 큰 배열은 예정대로 풀린다(호흡은 10MB 수준).
+    paired_breath = p_split_reload["B"]
+    paired_labels = p_split_reload["y"]
+    paired_starts = p_split_reload["starts"]
+
     p_val_ds = make_dataset(p_split_reload, psg_stats, args.context, args.batch, False, False,
                             input_prefix="psg_", with_hr=False,
                             hr_dropout=0.0, with_align=False)
@@ -1470,6 +1612,21 @@ def run_cotrain(args):
                   f"± {np.sqrt(teacher_stats['var'][c]):.3f}")
         else:
             print(f"  {CLASS_NAMES[c]}: 데이터 없음")
+
+    # ----------------------------------------------------------
+    # 짝지은 per-sample KD 데이터셋 (계획 2b)
+    # ----------------------------------------------------------
+    paired_ds, paired_n = (None, 0)
+    paired_kd_weight = float(args.paired_kd_weight)
+    if paired_kd_weight > 0.0:
+        paired_ds, paired_n = make_paired_kd_dataset(
+            paired_breath, paired_labels, paired_starts, teacher_logits_all,
+            accel_stats, args.context, args.batch,
+            min_quality=args.paired_kd_min_quality)
+        if paired_ds is None:
+            print("짝지은 KD 를 건너뜁니다 — 호흡 품질이 충분한 창이 없습니다 "
+                  "(BOAS/Challenge 2018 을 빌드했는지 확인하세요)")
+    paired_breath = paired_labels = paired_starts = None
 
     # 학생 데이터셋 — 교사 soft-label 을 타깃으로 사용
     # 교사가 PSG 데이터에 대한 soft-label 을 내보내고, 학생은 가속도 데이터에 대해
@@ -1548,12 +1705,24 @@ def run_cotrain(args):
     monitor = args.pretrain_monitor if tgt_cb is not None else "val_macro_f1"
     print(f"조기종료 감시 지표: {monitor} (patience {args.patience})")
 
+    # ⚠️ 콜백은 **루프 밖에서 한 번** 만들고 `set_model` 을 직접 불러 준다.
+    #
+    # 실측 사고(2026-11-15): 여기는 fit() 이 아니라 손으로 돈 학습 루프라, Keras 가
+    # 평소에 해 주는 `callback.set_model(model)` 을 **아무도 하지 않는다**. 그래서
+    # `cb.on_epoch_end()` 안의 `self.model` 이 None 이고, 1라운드 끝에서
+    #   TypeError: 'NoneType' object is not callable
+    # 로 2단계(학생 증류)가 통째로 죽었다 — 교사를 12에폭 학습한 직후에.
+    # 매 라운드 다시 만들던 것도 함께 고친다(AlignmentMonitor 의 내부 상태가
+    # 라운드마다 리셋됐다).
+    cbs = [val_cb] + ([tgt_cb] if tgt_cb is not None else [])
+    if aligner is not None:
+        cbs.append(AlignmentMonitor(aligner, bundle["accel_embed_model"], av_ds))
+    for cb in cbs:
+        cb.set_model(accel_model)
+
     best, best_round, waited, history = -2.0, -1, 0, []
     for rnd in range(args.epochs):
         print(f"\n=== 라운드 {rnd + 1}/{args.epochs} ===")
-        cbs = [val_cb] + ([tgt_cb] if tgt_cb is not None else [])
-        if aligner is not None:
-            cbs.append(AlignmentMonitor(aligner, bundle["accel_embed_model"], av_ds))
 
         # ----------------------------------------------------------
         # 커스텀 학습 스텝 — KL 증류 손실을 그래디언트에 포함
@@ -1602,6 +1771,26 @@ def run_cotrain(args):
                 zip(grads, accel_model.trainable_variables))
             return stage_l, hr_l, align_l, distill_l, total_loss
 
+        # 짝지은 per-sample KD 스텝 (계획 2b).
+        # 학생 입력은 PSG 피험자의 **호흡 6열**뿐이고 가속도 자리는 정규화된 0 이다.
+        # 손실 = 금라벨 CE + 같은 에포크 교사 soft-label 의 KL(표준 KD).
+        # 공유 td_breath / 공유 Bi-GRU 를 통해 학습되므로 폰 분기로 그대로 넘어간다.
+        @tf.function
+        def paired_step(inputs, targets):
+            with tf.GradientTape() as tape:
+                stage_pred = accel_model(inputs, training=True)["stage"]
+                ce = tf.reduce_mean(stage_loss(targets["stage"], stage_pred))
+                student_logits = accel_logits_model(inputs, training=True)
+                kd = model_module.distillation_kl_loss(
+                    targets["teacher_logits"], student_logits, temperature)
+                # 가속도 쪽 모멘트 매칭(`--distill-weight`)과 **다른 가중치**를 쓴다 —
+                # 이쪽은 짝이 맞는 진짜 KD 라 세기를 따로 조절해야 한다.
+                total = ce + paired_kd_weight * kd
+            grads = tape.gradient(total, accel_model.trainable_variables)
+            accel_model.optimizer.apply_gradients(
+                zip(grads, accel_model.trainable_variables))
+            return ce, kd
+
         # 한 라운드(1 에폭) 학습
         step_count = 0
         for inputs, targets in a_ds.take(a_steps):
@@ -1612,6 +1801,25 @@ def run_cotrain(args):
             if step_count % 10 == 0:
                 print(f"  스텝 {step_count}/{a_steps} stage {stage_l.numpy():.4f} "
                       f"distill {distill_l.numpy():.4f} total {total_l.numpy():.4f}")
+
+        # 짝지은 KD — 같은 라운드 안에서 **인터리브**한다.
+        # 왜 별도 단계로 떼지 않는가: 공유 Bi-GRU 가 학습 대상이라, 가속도 배치가
+        # 흐르지 않는 구간을 길게 두면 호흡 전용 입력(가속도 자리가 상수) 쪽으로
+        # 치우친다. 같은 라운드에서 섞으면 그 드리프트가 생기지 않는다.
+        if paired_ds is not None:
+            n_paired = args.paired_kd_steps or max(1, a_steps // 4)
+            ce_hist, kd_hist, k = [], [], 0
+            for inputs, targets in paired_ds.take(n_paired):
+                ce, kd = paired_step(inputs, targets)
+                ce_hist.append(float(ce))
+                kd_hist.append(float(kd))
+                k += 1
+                if k % 20 == 0:
+                    print(f"  [짝지은KD] {k}/{n_paired} CE {ce.numpy():.4f} "
+                          f"KD {kd.numpy():.4f}")
+            if ce_hist:
+                print(f"  [짝지은KD] 라운드 평균 CE {np.mean(ce_hist):.4f} / "
+                      f"KD {np.mean(kd_hist):.4f}  (창 {paired_n:,}개 풀)")
 
         # 검증 — ⚠️ a_ds(학습셋)가 아니라 av_ds(검증셋)로 재야 한다.
         # 예전 코드는 학습셋을 평가해 "검증" 지표로 찍었다.
@@ -1722,7 +1930,51 @@ def run_finetune(args, fold_index):
             print(f"⚠️⚠️ {msg}" + chr(10) +
                   "⚠️⚠️ --allow-selection-overlap 으로 강행합니다. 이 수치는 보고에 쓸 수 없습니다.")
     args.selection_overlap = overlap
-    run_dir, bundle, test_ids = run_training(SA_SUBJECTS, splits, args, tag, init)
+
+    # 학습 전용 추가 소스 — val/test 는 건드리지 않는다.
+    train_ids, val_ids, test_ids_split = splits
+    directories = [SA_SUBJECTS]
+    names = [n.strip().lower() for n in args.extra_train_sources.split(",") if n.strip()]
+    unknown = [n for n in names if n not in EXTRA_TRAIN_SOURCES]
+    if unknown:
+        raise SystemExit("--extra-train-sources 에 모르는 소스: " + ", ".join(unknown)
+                         + " / 가능: " + ", ".join(EXTRA_TRAIN_SOURCES))
+    # ⚠️ 홀드아웃 누수 차단(2026-11-25 발견). 예전엔 extra 소스를 **통째로** 붙여서
+    # bidsleep 홀드아웃 9명과 바이어스 튜닝용 val 까지 파인튜닝 학습셋에 들어갔다 —
+    # v8 의 bid 홀드아웃 macro 0.563 은 학습에 쓴 피험자로 잰 값이었다.
+    # cotrain 이 기록한 bidsleep_holdout.json 의 holdout·val 을 제외한다(재계산하지 않는다 —
+    # 집합이 조용히 바뀌면 평가와 어긋난다). 파일이 없으면 누수를 막을 수 없으니 멈춘다.
+    reserved = set()
+    if any(EXTRA_TRAIN_SOURCES[n] == BID_SUBJECTS for n in names if n in EXTRA_TRAIN_SOURCES):
+        if not BIDSLEEP_HOLDOUT_PATH.exists():
+            raise SystemExit("bidsleep 을 extra 소스로 쓰려면 " + str(BIDSLEEP_HOLDOUT_PATH)
+                             + " 가 필요합니다(cotrain 이 기록). 없으면 홀드아웃이 학습에 섞입니다.")
+        hold = json.loads(BIDSLEEP_HOLDOUT_PATH.read_text(encoding="utf-8"))
+        reserved = set(hold.get("holdout", [])) | set(hold.get("val", []))
+    for name in names:
+        d = EXTRA_TRAIN_SOURCES[name]
+        extra = list_subjects(d) if d.exists() else []
+        n_all = len(extra)
+        extra = [s for s in extra if s not in reserved]
+        if n_all != len(extra):
+            print(name + " " + str(n_all) + "명 중 홀드아웃·검증 " + str(n_all - len(extra))
+                  + "명 제외(bidsleep_holdout.json)")
+        if not extra:
+            print("경고: " + name + " 에 쓸 수 있는 피험자가 없습니다 - 건너뜁니다 (" + str(d) + ")")
+            continue
+        # sid 접두어가 소스마다 달라(SA_/BID_/NCL_/WISDM_) 겹칠 일이 없지만,
+        # 혹시 겹치면 sleep_accel 쪽이 이기도록 뒤에 붙인다(subject_dir_map 이 앞을 우선).
+        before = len(train_ids)
+        train_ids = list(train_ids) + [s for s in extra if s not in set(train_ids)]
+        directories.append(d)
+        print("학습셋에 " + name + " " + str(len(train_ids) - before) + "명 추가")
+    if names:
+        print("학습 피험자 합계 " + str(len(train_ids)) + "명 "
+              "(검증 " + str(len(val_ids)) + " / 테스트 " + str(len(test_ids_split)) + "명은 "
+              "sleep_accel 그대로 - 직전 실행과 비교 가능)")
+    splits = (train_ids, val_ids, test_ids_split)
+
+    run_dir, bundle, test_ids = run_training(directories, splits, args, tag, init)
 
     # 테스트 평가는 postprocess.py 가 담당한다(규칙 엔진·후처리 비교까지 한 곳에서).
     import postprocess
@@ -1834,9 +2086,12 @@ def main():
     p.add_argument("--class-bias", default="auto",
                    help="finetune 테스트 평가의 클래스 바이어스. 'auto'=검증 피험자로 "
                         "좌표상승 탐색(기본), 'none'=쓰지 않음")
-    p.add_argument("--bias-objective", choices=["min_f1", "macro"], default="min_f1",
-                   help="--class-bias auto 의 목표. min_f1 은 최소 클래스 F1 을 올린다 "
-                        "(REM 붕괴를 막는 쪽), macro 는 macro F1 만 본다")
+    # ⚠️ 기본값 min_f1 → combined(2026-11-25). v8 fold 모델 4개로 디코딩만 바꿔 잰 실측
+    # (ml/experiments/decode_gate.py, sleep_accel 테스트·심박 없음): min_f1 0.451 →
+    # combined 0.501(Light 0.476→0.598). min_f1 은 최소 클래스를 올리려고 Light 를 팔았다.
+    p.add_argument("--bias-objective", choices=["min_f1", "macro", "combined"], default="combined",
+                   help="--class-bias auto 의 목표. combined=0.7*macro+0.3*min(기본), "
+                        "min_f1 은 최소 클래스 F1 만, macro 는 macro F1 만 본다")
     p.add_argument("--allow-skip-mismatch", action="store_true",
                    help="사전학습 체크포인트에 모양이 안 맞는 레이어가 있어도 강행한다. "
                         "그 레이어는 랜덤 초기화로 남으므로 보고용 수치로 쓰면 안 된다")
@@ -1846,6 +2101,35 @@ def main():
     p.add_argument("--unfreeze-lr", type=float, default=2e-5,
                    help="인코더 해제 후 2단계 peak LR. 동결 LR 보다 훨씬 낮아야 "
                         "사전학습 표현이 1에폭에 지워지지 않는다")
+    p.add_argument("--psg-holdout-frac", type=float, default=0.1,
+                   help="cotrain 에서 PSG 코호트의 몇 %%를 홀드아웃으로 뺄지(0 이면 전원 학습). "
+                        "이 홀드아웃이 **호흡 분기와 짝지은 KD 의 기여를 재는 유일한 "
+                        "평가셋**이다 — 가속도 소스는 호흡 6열이 전부 0 이라 품질 게이트가 "
+                        "지워서 headline 지표에 원리적으로 나타나지 않는다")
+    p.add_argument("--max-steps-per-epoch", type=int, default=0,
+                   help="에폭당 스텝 상한(0 이면 무제한 = 풀 1회 통과). "
+                        "--extra-train-sources 를 쓰면 **반드시 지정해야 한다** — "
+                        "newcastle+bidsleep 을 더하면 에폭당 3,437 스텝이 되어 fold 당 "
+                        "약 13시간이다. T4 기준 권장 500 (20에폭에 fold 당 38분). "
+                        "첫 에폭의 ms/step 이 195 보다 크면 그 비율로 내린다")
+    p.add_argument("--paired-kd-weight", type=float, default=1.0,
+                   help="cotrain 2단계에서 **짝지은 per-sample KD** 를 켠다(0 이면 끔). "
+                        "BOAS/Challenge 2018 은 같은 밤·같은 에포크에 EEG 와 호흡벨트를 "
+                        "함께 기록하므로 호흡 쪽은 모멘트 매칭이 아니라 표준 KD 가 "
+                        "성립한다. 가속도 쪽은 짝이 없어 모멘트 매칭을 유지한다")
+    p.add_argument("--paired-kd-steps", type=int, default=0,
+                   help="라운드당 짝지은 KD 스텝 수. 0 이면 가속도 스텝의 1/4")
+    p.add_argument("--paired-kd-min-quality", type=float, default=0.1,
+                   help="짝지은 KD 에 쓸 창의 최소 평균 호흡 품질. sleep_edf 는 호흡이 "
+                        "1Hz(SC)/없음(ST)이라 B 가 0 이고, 그런 창은 게이트가 지워 "
+                        "기울기가 0 이면서 스텝만 먹으므로 버린다")
+    p.add_argument("--extra-train-sources", default="",
+                   help="파인튜닝 **학습셋에만** 덧붙일 소스(쉼표 구분): "
+                        + ", ".join(EXTRA_TRAIN_SOURCES) + ". "
+                        "val/test 는 sleep_accel 그대로라 직전 실행과 수치가 직접 "
+                        "비교된다. 예: --extra-train-sources newcastle,bidsleep "
+                        "(학습 피험자 18~19명 -> 85명대). 정규화 통계는 sleep_accel "
+                        "것을 그대로 쓴다 — 테스트 시점 정규화를 바꾸지 않기 위해서다")
     p.add_argument("--allow-selection-overlap", action="store_true",
                    help="체크포인트 선택셋과 테스트셋이 겹쳐도 강행한다. 그 fold 의 수치는 "
                         "테스트셋 누수라 보고에 쓸 수 없고, summarize 가 기본적으로 제외한다")

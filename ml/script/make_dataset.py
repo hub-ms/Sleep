@@ -53,6 +53,11 @@ from preprocess import (
     TIME_FEATURE_SPAN_SEC,
     WINDOW,
     activity_magnitude,
+    causal_trend_variability,
+    epoch_activity,
+    LOOKBACK_3MIN,
+    LOOKBACK_5MIN,
+    accel_breath_features,
     build_breath_features,
     build_epoch_scalars,
     build_hr_scalars,
@@ -158,13 +163,15 @@ def heart_rate_for_epoch(t_hr, bpm, t_start):
 
 
 # 한 에포크의 (1500, 4) 원시 채널과 활동량 평균을 만든다. 모든 로더가 공유하는 조립부.
-def build_epoch_raw(t_seg, x_seg, y_seg, z_seg, t_grid, activity_mag_seg):
+def build_epoch_raw(t_seg, x_seg, y_seg, z_seg, t_grid):
     xg = resample_to_grid(t_seg, x_seg, t_grid)
     yg = resample_to_grid(t_seg, y_seg, t_grid)
     zg = resample_to_grid(t_seg, z_seg, t_grid)
     # (1500, 4) = x, y, z, tilt. tilt 는 에포크 평균 대비 편차라 자세와 무관하다.
     raw = np.column_stack([xg, yg, zg, compute_tilt(xg, yg, zg)]).astype(np.float32)
-    return raw, float(np.mean(activity_mag_seg))
+    # 반송파는 **리샘플된 격자의 tilt** 에서 뽑는다(preprocess.epoch_activity).
+    # 예전에는 원시 구간의 mean(|a|) 였는데 중력에 지배돼 사실상 상수였다.
+    return raw, epoch_activity(raw)
 
 
 # Apple Watch Sleep-Accel 한 명을 읽어 (X, S, y, h) 를 만든다. 주 데이터셋.
@@ -180,12 +187,17 @@ def load_sleep_accel_subject(subject_id):
     if motion.shape[0] < 2 or len(raw_labels) == 0:
         return None
 
-    # 가속도의 마지막 타임스탬프를 라벨의 마지막 onset 에 맞춰 평행이동(원본 규약).
-    last_label_time = raw_labels[-1, 0]
-    t_acc_raw = motion[:, 0]
-    t_acc = t_acc_raw - (t_acc_raw[-1] - last_label_time)
+    # 가속도 타임스탬프는 라벨과 **같은 기준(PSG 시작 = 0초)** 이다. 평행이동하지 않는다.
+    #
+    # ⚠️ 실측 사고(2026-11-23): 예전엔 가속도 마지막 시각을 라벨 마지막 onset 에 맞춰
+    # 평행이동했다. 워치는 PSG 가 끝난 뒤에도 기록하므로 이동량이 피험자마다 0.3~134분
+    # (중앙값 약 18분)이었고, 모든 에포크가 그만큼 라벨과 어긋났다. 30초 움직임 표준편차의
+    # 피험자별 Wake AUC 가 이동 시 0.52(찬스) → 이동 없음 0.756 이고, ±15초~±600초 지연
+    # 스캔에서도 0초가 최대였다. sleep_accel 에서 가속도 분기가 아무것도 배우지 못하고
+    # 심박에만 기대던(심박 유/무 0.52/0.42) 원인이 이것이다. 심박은 원래부터 이동 없이
+    # onset 으로 매칭해 정렬이 맞았다.
+    t_acc = motion[:, 0]
     ax, ay, az = motion[:, 1], motion[:, 2], motion[:, 3]
-    activity_mag = activity_magnitude(ax, ay, az)
 
     t_hr, bpm = np.empty(0), np.empty(0)
     if hr_path.exists():
@@ -208,7 +220,7 @@ def load_sleep_accel_subject(subject_id):
             continue
 
         raw, act_mean = build_epoch_raw(
-            t_acc[mask], ax[mask], ay[mask], az[mask], t_grid, activity_mag[mask]
+            t_acc[mask], ax[mask], ay[mask], az[mask], t_grid
         )
         X.append(raw)
         S.append(build_epoch_scalars(raw, recent_means, act_mean, onset))
@@ -256,7 +268,6 @@ def load_bidsleep_subject(subject_id):
             print(f"  스킵: {night_dir} motion.csv 유효 데이터 부족")
             continue
         t_acc, ax, ay, az = motion[:, 0], motion[:, 1], motion[:, 2], motion[:, 3]
-        activity_mag = activity_magnitude(ax, ay, az)
 
         mat = loadmat(label_path)
         rec_start = parse_rec_start(mat)
@@ -282,7 +293,7 @@ def load_bidsleep_subject(subject_id):
                 continue
 
             raw, act_mean = build_epoch_raw(
-                t_acc[mask], ax[mask], ay[mask], az[mask], t_grid, activity_mag[mask]
+                t_acc[mask], ax[mask], ay[mask], az[mask], t_grid
             )
             X.append(raw)
             S.append(build_epoch_scalars(raw, recent_means, act_mean, t_start - rec_start))
@@ -333,7 +344,6 @@ def parse_wisdm_raw(path):
 
 # WISDM 한 사용자를 라벨 없는 에포크로 자른다. 인코더 자기지도 사전학습 전용.
 def load_wisdm_subject(t, x, y, z):
-    activity_mag = activity_magnitude(x, y, z)
     recent_means = deque(maxlen=10)
     t0 = t[0]
     n_epochs = int((t[-1] - t0) // EPOCH_SEC)
@@ -356,7 +366,7 @@ def load_wisdm_subject(t, x, y, z):
 
         t_grid = np.linspace(t_start, t_start + EPOCH_SEC, WINDOW, endpoint=False)
         raw, act_mean = build_epoch_raw(
-            t[lo:hi], x[lo:hi], y[lo:hi], z[lo:hi], t_grid, activity_mag[lo:hi]
+            t[lo:hi], x[lo:hi], y[lo:hi], z[lo:hi], t_grid
         )
         X.append(raw)
         # WISDM 은 수면 녹화가 아니므로 "세션 경과시간"이 의미 없다 → 중립값 0.5.
@@ -390,20 +400,15 @@ def migrate_legacy_subject(x_path, hr_series=None, epoch_onsets=None, scale_acce
         legacy[:, :, :6] *= scale_accel
     X = np.ascontiguousarray(legacy[:, :, :4])
 
-    act_means = activity_magnitude(
-        legacy[:, :, 0], legacy[:, :, 1], legacy[:, :, 2]
-    ).mean(axis=1)
 
     recent = deque(maxlen=10)
     S, H = [], []
     for i in range(len(X)):
-        act_mean = float(act_means[i])
+        act_mean = epoch_activity(X[i])
         tf_val = float(legacy[i, 0, 6])
         scal = build_epoch_scalars(X[i], recent, act_mean, tf_val * TIME_FEATURE_SPAN_SEC)
-        # 3분 창 특징은 구버전 채널에 이미 들어 있다 — 재계산 대신 그 값을 그대로 쓴다
-        # (당시 버퍼 상태를 완벽히 재현할 수 없어, 저장된 값이 더 정확하다).
-        scal[SCALAR_NAMES.index("act_var_3min")] = float(legacy[i, 0, 4])
-        scal[SCALAR_NAMES.index("act_trend_3min")] = float(legacy[i, 0, 5])
+        # ⚠️ 구버전 채널 4·5 의 3분 창 값을 **더 이상 덮어쓰지 않는다**. 그 값들은
+        # 옛 반송파(mean(|a|)) 단위라 tilt 반송파로 바꾼 지금은 단위가 맞지 않는다.
         S.append(scal)
         recent.append(act_mean)
         if hr_series is not None and epoch_onsets is not None and i < len(epoch_onsets):
@@ -590,6 +595,100 @@ def fill_hr_scalars(S, h=None):
 # X_EDF_*.npy 에 원파형이 그대로 있으므로 EDF 를 다시 읽을 필요가 없다 —
 # 전면 재빌드(EDF 197개 파싱)가 수십 분인데 이 경로는 몇 분이면 끝난다.
 # 멱등하다: 이미 11열이면 건너뛴다.
+# 이미 빌드된 S_*.npy 의 **활동량 5열(idx 0~4)** 을 X_*.npy 에서 다시 계산한다.
+#
+# ⚠️ 왜 필요한가: 반송파를 `mean(|a|)`(중력 지배, 단계간 동적범위 0.003~0.011) 에서
+# **tilt 평균**(1.30~2.13) 으로 바꿨다. 기존에 빌드된 S 는 옛 정의로 계산돼 있다.
+#
+# **원본 재다운로드가 필요 없다** — tilt 는 X_*.npy 의 4번째 채널로 이미 저장돼 있고,
+# time_feature 는 S 의 5번 열에 들어 있어 거기서 되돌린다(가속도 소스는 빌드 시
+# 커버리지 부족 에포크를 버리므로 `k * EPOCH_SEC` 로 재구성하면 어긋난다).
+#
+# 멱등하다 — 입력(X, S[:,5])이 바뀌지 않으므로 몇 번 돌려도 같은 값이 나온다.
+#
+# ⚠️ 한계: wisdm 빌더는 에포크가 불연속이면 `recent_means` 를 비우는데, 그 불연속
+# 정보는 저장돼 있지 않아 재현할 수 없다. wisdm 의 3·5분 창 값은 빌더와 미세하게
+# 달라질 수 있다(수면 라벨이 없는 소스라 학습 영향은 없다).
+def migrate_activity_scalars(save_dir, source_name):
+    if not save_dir.exists():
+        print(f"{chr(10)}건너뜀: {save_dir} 없음")
+        return
+    files = sorted(save_dir.glob("X_*.npy"))
+    if not files:
+        print(f"{chr(10)}건너뜀: {save_dir} 에 X_*.npy 없음")
+        return
+    i_tf = SCALAR_NAMES.index("time_feature")
+    done = skipped = 0
+    for xf in files:
+        sid = xf.name[2:-4]
+        sf = save_dir / f"S_{sid}.npy"
+        if not sf.exists():
+            skipped += 1
+            continue
+        S = np.load(sf)
+        if S.ndim != 2 or S.shape[-1] != N_SCALARS:
+            # PSG 전용 11열 등은 건드리지 않는다.
+            skipped += 1
+            continue
+        X = np.load(xf, mmap_mode="r")
+        if X.ndim != 3 or X.shape[-1] != RAW_CHANNELS:
+            skipped += 1
+            continue
+        n = min(len(X), len(S))
+        # tilt 채널만 꺼내 한 번에 계산한다(에포크당 루프보다 훨씬 빠르다).
+        tilt = np.asarray(X[:n, :, 3], dtype=np.float64)
+        act = tilt.mean(axis=1)
+        p95 = np.percentile(tilt, 95, axis=1)
+        del tilt
+        recent = deque(maxlen=10)
+        out = S[:n].copy()
+        for i in range(n):
+            a = float(act[i])
+            trend3, var3 = causal_trend_variability(recent, a, LOOKBACK_3MIN)
+            trend5, var5 = causal_trend_variability(recent, a, LOOKBACK_5MIN)
+            out[i, 0] = var3
+            out[i, 1] = trend3
+            out[i, 2] = var5
+            out[i, 3] = trend5
+            out[i, 4] = float(np.log1p(max(float(p95[i]), 0.0)))
+            recent.append(a)
+        if n < len(S):
+            out = np.concatenate([out, S[n:]], axis=0)
+        np.save(sf, out.astype(np.float32))
+        done += 1
+        if done % 40 == 0:
+            print(f"  {done}개 갱신...")
+    print(f"=== {source_name}: 활동량 5열 {done}개 갱신 / {skipped}개 스킵")
+
+
+# 가속도 소스의 B_*.npy(호흡 6열)를 X 원신호에서 만든다 — preprocess.accel_breath_features.
+#
+# 예전엔 가속도 소스에 B 가 없어 로더가 0 으로 채웠고, 호흡 분기는 PSG 벨트에서만 배웠다.
+# 이제 가속도 자체의 호흡 미세움직임을 같은 6열로 넣는다(실측 근거는 함수 주석 참조).
+# X 만으로 계산하므로 원본 재다운로드가 없다. 멱등 — 이미 있는 B 는 force 가 아니면 건너뛴다.
+def migrate_accel_breath(save_dir, source_name, force=False):
+    if not save_dir.exists():
+        print(f"{chr(10)}건너뜀: {save_dir} 없음")
+        return
+    done = skipped = 0
+    for xf in sorted(save_dir.glob("X_*.npy")):
+        sid = xf.name[2:-4]
+        bf = save_dir / f"B_{sid}.npy"
+        if bf.exists() and not force:
+            skipped += 1
+            continue
+        X = np.load(xf, mmap_mode="r")
+        if X.ndim != 3 or X.shape[-1] != RAW_CHANNELS:
+            skipped += 1
+            continue
+        B = accel_breath_features(X)
+        np.save(bf, B)
+        done += 1
+        good = int((B[:, BREATH_QUALITY_IDX] > 0.1).sum())
+        print(f"  {sid}: 에포크 {len(B)} / 호흡 품질>0.1 {good} ({good / max(len(B), 1):.0%})", flush=True)
+    print(f"=== {source_name}: 가속도 호흡 6열 {done}개 생성 / {skipped}개 스킵")
+
+
 def migrate_psg_scalars(save_dir, source_name):
     if not save_dir.exists():
         print(f"{chr(10)}건너뜀: {save_dir} 없음")
@@ -1398,7 +1497,6 @@ def load_newcastle_subject(bin_path, psg_path):
     labels = read_newcastle_labels(psg_path)
     if not labels:
         return None
-    act_all = activity_magnitude(xyz[:, 0], xyz[:, 1], xyz[:, 2])
     t_grid = np.arange(WINDOW, dtype=np.float64) / SAMPLE_RATE
 
     X, S, y, hist = [], [], [], deque(maxlen=10)
@@ -1420,7 +1518,7 @@ def load_newcastle_subject(bin_path, psg_path):
             continue
         t_seg = np.arange(len(seg), dtype=np.float64) / fs
         raw, act_mean = build_epoch_raw(t_seg, seg[:, 0], seg[:, 1], seg[:, 2],
-                                        t_grid, act_all[lo:hi])
+                                        t_grid)
         # ⚠️ 스칼라를 먼저 만들고 **그 뒤에** 이력에 넣는다 — 3·5분 창은 인과적이어야
         # 하므로 현재 에포크가 자기 이력에 들어가면 안 된다(다른 로더도 같은 순서다).
         X.append(raw)
@@ -1893,7 +1991,7 @@ def build_alignment_index(subjects_dir, source):
 SOURCE_CHOICES = [
     "all", "sleep_accel", "bidsleep", "wisdm",
     "edf_prior", "edf_psg", "hr_scalars", "psg_scalars",
-    "bidsleep_hr", "align_index",
+    "bidsleep_hr", "align_index", "activity_scalars", "accel_breath",
     "boas_download", "boas", "challenge2018",
     "newcastle_download", "newcastle",
 ]
@@ -1988,6 +2086,16 @@ def main():
             migrate_hr_scalars(DATA_DIR / "apsaa" / "subjects", "apsaa")
             # ⚠️ sleep_edf 는 제외한다 — PSG 분기는 **전용 스칼라 11열**을 쓰므로
             #    심박 6열을 덧붙이면 폭이 깨진다. `--source psg_scalars` 가 담당한다.
+        if args.source in ("all", "activity_scalars"):
+            # 활동량 5열(idx 0~4) 재계산. 가속도 소스만 — PSG 는 11열이라 자동 스킵된다.
+            for d, nm in ((SLEEP_ACCEL_DIR, "sleep_accel"), (BIDSLEEP_DIR, "bidsleep"),
+                          (WISDM_DIR, "wisdm"), (NEWCASTLE_DIR, "newcastle")):
+                migrate_activity_scalars(d / "subjects", nm)
+        if args.source in ("all", "accel_breath"):
+            # 가속도 소스만. PSG 의 B 는 호흡벨트에서 빌드 때 만들어지므로 건드리지 않는다.
+            for d, nm in ((SLEEP_ACCEL_DIR, "sleep_accel"), (BIDSLEEP_DIR, "bidsleep"),
+                          (WISDM_DIR, "wisdm"), (NEWCASTLE_DIR, "newcastle")):
+                migrate_accel_breath(d / "subjects", nm, force=args.force)
         if args.source in ("all", "psg_scalars"):
             migrate_psg_scalars(EDF_DIR / "subjects", "sleep_edf")
         if args.source in ("all", "bidsleep_hr"):

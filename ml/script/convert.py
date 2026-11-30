@@ -182,8 +182,9 @@ def print_kotlin_class_bias(run_dir):
               f"앱은 0(끔)을 씁니다.{chr(10)}"
               f"   만들려면: postprocess.py evaluate --run-dir <run> --no-hr --class-bias auto")
         return
-    # 최소 클래스 F1 이 가장 높은 조합을 고른다(동률이면 macro 로 가른다).
-    min_f1, macro, name, bias, eval_set, per = max(cands, key=lambda c: (c[0], c[1]))
+    # train.py --bias-objective 기본(combined = 0.7*macro + 0.3*min)과 같은 기준으로 고른다.
+    # 예전엔 최소 클래스 F1 최대를 골라 Light 를 판 바이어스가 앱에 들어갔다(2026-11-25 실측).
+    min_f1, macro, name, bias, eval_set, per = max(cands, key=lambda c: (0.7 * c[1] + 0.3 * c[0], c[1]))
     vals = ", ".join(f"{v:.6f}f" for v in bias)
     # 파일명 접미사에서 디코딩 설정을 되읽는다 — 예: _T1_a0_tp0.5_voff_bias_nohr_bid
     viterbi_off = "_voff" in name

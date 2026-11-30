@@ -33,6 +33,8 @@ from preprocess import (
     HR_SCALAR_IDX,
     N_CLASSES,
     LEGACY_ACCEL_NORM_STATS_PATH,
+    PSG_COHORTS,
+    PSG_SCALAR_NAMES,
     SA_SUBJECTS,
     SCALAR_NAMES,
     canonicalize_orientation,
@@ -46,6 +48,12 @@ from preprocess import (
 # 달라진다. 즉 `--no-hr` 는 '워치 없는 사용자'를 정확히 재현하는 경로다.
 HR_COLUMNS = list(HR_SCALAR_IDX) + [HR_AVAILABLE_IDX]
 
+# 가속도 파형에서 나온 스칼라 열(활동량 5 + 자세 3 + tilt). --mask-accel 이 함께 0 으로
+# 만든다 — 원시만 막고 이 열을 남기면 가속도 정보가 샌다.
+ACCEL_ONLY_COLUMNS = [SCALAR_NAMES.index(n) for n in
+                      ("act_var_3min", "act_trend_3min", "act_var_5min",
+                       "act_trend_5min", "act_mean_log", "gravity_x",
+                       "gravity_y", "gravity_z", "tilt_mean")]
 WAKE, LIGHT, DEEP, REM = 0, 1, 2, 3
 
 # 생리학적으로 성립하지 않는 전이 — 깊은수면과 REM 사이에는 반드시 얕은수면이 끼어든다.
@@ -582,8 +590,21 @@ _NIGHT_CACHE = {}
 _MODEL_CACHE = {}
 
 
+def _resolve_subject_dir(subjects_dir, sid):
+    """subjects_dir 가 여럿이면 그 피험자 파일이 실제로 있는 디렉터리를 고른다.
+
+    PSG 홀드아웃은 sleep_edf·boas·challenge2018 세 코호트에 걸쳐 있다.
+    """
+    if isinstance(subjects_dir, (str, Path)):
+        return Path(subjects_dir)
+    for d in subjects_dir:
+        if (Path(d) / f"X_{sid}.npy").exists():
+            return Path(d)
+    raise SystemExit(f"{sid} 의 X_*.npy 를 어느 디렉터리에서도 찾지 못했습니다.")
+
+
 def collect_nights(infer_model, subjects_dir, ids, stats, context_len, canonicalize,
-                   cache_key=None, drop_hr=False):
+                   cache_key=None, drop_hr=False, mask_accel=False, mask_breath=False):
     """drop_hr=True 면 심박 6열을 **원시 0** 으로 떨구고 추론한다 = 워치 없는 조건.
 
     왜 필요한가(실측): 배포 .tflite 를 sleep_accel 테스트셋(심박 보유율 99.9%)으로
@@ -600,14 +621,15 @@ def collect_nights(infer_model, subjects_dir, ids, stats, context_len, canonical
             return hit
     packs = []
     for sid in ids:
-        X = np.load(subjects_dir / f"X_{sid}.npy")
+        sdir = _resolve_subject_dir(subjects_dir, sid)
+        X = np.load(sdir / f"X_{sid}.npy")
         if canonicalize:
             X = canonicalize_orientation(X)
-        S = np.load(subjects_dir / f"S_{sid}.npy").astype(np.float32)
-        y = np.load(subjects_dir / f"y_{sid}.npy").astype(np.int32)
+        S = np.load(sdir / f"S_{sid}.npy").astype(np.float32)
+        y = np.load(sdir / f"y_{sid}.npy").astype(np.int32)
         # 호흡 6열. **없는 소스는 0** 이라 모델의 품질 게이트가 통째로 지운다 —
         # 가속도 평가셋(sleep_accel/bidsleep)에는 호흡이 없으므로 이게 정상 경로다.
-        bf = subjects_dir / f"B_{sid}.npy"
+        bf = sdir / f"B_{sid}.npy"
         B = (np.load(bf).astype(np.float32) if bf.exists()
              else np.zeros((len(X), N_BREATH), dtype=np.float32))
         n = min(len(X), len(S), len(y), len(B))
@@ -616,12 +638,52 @@ def collect_nights(infer_model, subjects_dir, ids, stats, context_len, canonical
             # copy 가 필요하다 — 아래 time_feature 추출과 캐시가 같은 배열을 본다.
             S = S.copy()
             S[:, HR_COLUMNS] = 0.0
+        if mask_breath:
+            # 호흡 6열을 통째로 0 으로 — 품질 열도 0 이 되어 게이트가 임베딩을 지운다.
+            # mask_accel 과 함께 쓰면 **시간·일주기 열만 남은 기준선**이 된다.
+            B = np.zeros_like(B[:n])
+        if mask_accel:
+            # ⚠️ PSG 코호트는 S 가 **PSG 전용 11열**이라 가속도 모델(19열)에 그대로 넣을 수
+            # 없다. 마스킹할 때는 19열 0 배열을 만들고 **시간·일주기 3열만** 옮겨 담는다
+            # (그 셋은 파형과 무관하게 항상 알 수 있는 값이라 배포에서도 채워진다).
+            # EEG 파생 8열은 절대 옮기지 않는다 — 가속도 모델이 본 적 없는 입력이다.
+            if S.shape[-1] != len(SCALAR_NAMES):
+                src = S
+                S = np.zeros((len(src), len(SCALAR_NAMES)), dtype=np.float32)
+                for nm in ("time_feature", "cycle_sin", "cycle_cos"):
+                    if nm in PSG_SCALAR_NAMES:
+                        S[:, SCALAR_NAMES.index(nm)] = src[:, PSG_SCALAR_NAMES.index(nm)]
+            # ⚠️ 가속도 분기를 **정규화 전 원시 0** 으로 막는다 — drop_hr 과 같은 규약이다.
+            # 왜 필요한가: 호흡 6열은 가속도 평가셋에서 전부 0 이라(게이트가 지운다)
+            # 호흡·증류의 기여가 headline 에 **원리적으로** 나타나지 않는다. 반대로
+            # 막아 놓고 재야 "호흡만으로 얼마나 가르나"를 알 수 있다.
+            X = np.zeros_like(X[:n])
+            S = S.copy()
+            S[:, ACCEL_ONLY_COLUMNS] = 0.0
         probs = predict_night(infer_model, X[:n], S[:n], B[:n], stats, context_len)[:n]
         # time_feature 는 **정규화 전** 스칼라에서 꺼낸다(0~1 경과시간 비율).
         packs.append((sid, y[:n], probs, S[:n, SCALAR_NAMES.index("time_feature")]))
     if cache_key is not None:
         _NIGHT_CACHE[cache_key] = packs
     return packs
+
+
+# 스태커(stacker.py)를 packs 의 사후확률에 얹는다. S·B 원값은 피험자 파일에서 다시 읽는다 —
+# collect_nights 는 확률만 들고 있고, 스태커는 활동 5열·호흡 3열의 trailing 평균이 필요하다.
+# ⚠️ 심박 마스킹(drop_hr)과 무관하다 — 스태커가 보는 열에는 심박이 없다.
+def stack_packs(packs, subjects_dir, stacker):
+    if stacker is None:
+        return packs
+    from stacker import apply_stacker
+    out = []
+    for sid, y, probs, tf_feat in packs:
+        d = _resolve_subject_dir(subjects_dir, sid)
+        S = np.load(d / f"S_{sid}.npy")
+        bf = d / f"B_{sid}.npy"
+        B = np.load(bf) if bf.exists() else np.zeros((len(S), N_BREATH), dtype=np.float32)
+        n = min(len(probs), len(S), len(B))
+        out.append((sid, y, apply_stacker(stacker, probs[:n], S[:n], B[:n]), tf_feat[:n]))
+    return out
 
 
 # 검증 피험자에서 클래스별 로그 바이어스를 좌표상승으로 찾는다.
@@ -696,7 +758,8 @@ def evaluate_run(run_dir, subjects_dir, test_ids, context_len, canonicalize=True
                  mic_signals=None, decode_temperature=1.0, label=None, prior_alpha=0.0,
                  use_viterbi=True, time_prior_strength=0.5,
                  class_bias=None, val_ids=None, drop_hr=False,
-                 bias_objective="min_f1"):
+                 bias_objective="combined", mask_accel=False, mask_breath=False,
+                 stacker=None):
     import tensorflow as tf
 
     import model as model_module
@@ -773,8 +836,10 @@ def evaluate_run(run_dir, subjects_dir, test_ids, context_len, canonicalize=True
             val_packs = collect_nights(
                 infer_model, subjects_dir, val_ids, stats, context_len, canonicalize,
                 cache_key=(str(run_dir), "val", tuple(val_ids), context_len,
-                           canonicalize, drop_hr),
-                drop_hr=drop_hr)
+                           canonicalize, drop_hr, mask_accel, mask_breath),
+                drop_hr=drop_hr, mask_accel=mask_accel,
+                           mask_breath=mask_breath)
+            val_packs = stack_packs(val_packs, subjects_dir, stacker)
             tuned_bias, tuned_val_f1 = tune_class_bias(
                 val_packs, decode_kwargs, mic_signals, objective=bias_objective)
             class_bias = tuned_bias
@@ -793,11 +858,12 @@ def evaluate_run(run_dir, subjects_dir, test_ids, context_len, canonicalize=True
               + " ".join(f"{n}={b:+.2f}" for n, b in zip(CLASS_NAMES, class_bias)))
     all_true, all_probs, variants = [], [], {}
     per_subject = []
-    for sid, y, probs, time_features in collect_nights(
+    for sid, y, probs, time_features in stack_packs(collect_nights(
             infer_model, subjects_dir, test_ids, stats, context_len, canonicalize,
             cache_key=(str(run_dir), "test", tuple(test_ids), context_len,
-                       canonicalize, drop_hr),
-            drop_hr=drop_hr):
+                       canonicalize, drop_hr, mask_accel, mask_breath),
+            drop_hr=drop_hr, mask_accel=mask_accel,
+                           mask_breath=mask_breath), subjects_dir, stacker):
         n = len(y)
         sig = (mic_signals or {}).get(sid, {})
         _, stage_variants = decode_full(
@@ -882,7 +948,12 @@ def evaluate_run(run_dir, subjects_dir, test_ids, context_len, canonicalize=True
     # ⚠️ 심박 조건을 **반드시** 기록한다. 이 한 줄이 없어서 "보고 0.5201" 과
     # "폰 0.4184" 가 같은 숫자처럼 섞여 있었다. 평가셋 이름도 함께 남긴다.
     results["drop_hr"] = bool(drop_hr)
-    results["eval_subjects_dir"] = Path(subjects_dir).parent.name
+    results["mask_accel"] = bool(mask_accel)
+    results["mask_breath"] = bool(mask_breath)
+    # 스태커를 얹은 결과는 convert.py 가 앱 바이어스를 고를 때 **스태커 유무를 맞춰** 골라야 한다.
+    results["stacker"] = stacker is not None
+    results["eval_subjects_dir"] = ("psg" if not isinstance(subjects_dir, (str, Path))
+                                    else Path(subjects_dir).parent.name)
     # 바이어스를 쓴 run 은 **어떤 값을 어디서 맞췄는지** 함께 남긴다. 나중에 집계가
     # "검증으로 맞춘 값"과 "테스트 점수"를 구분하지 못하면 누수 판정이 불가능해진다.
     if class_bias is not None and np.any(np.asarray(class_bias, dtype=np.float64)):
@@ -910,7 +981,7 @@ def evaluate_run(run_dir, subjects_dir, test_ids, context_len, canonicalize=True
 # 스윕(조합 2개 이상)은 접미사 붙은 파일만 남기고 `metrics.json` 을 만들지 않으므로,
 # 그런 디렉터리에서는 지정 단계·지표 기준 최고 파일 하나를 골라 쓰고 어느 것을 썼는지 찍는다.
 def summarize(pattern="*", stage="final", metric="cohen_kappa", include_leaked=False,
-              condition="nohr", eval_subjects=None):
+              condition="nohr", eval_subjects=None, masked="no"):
     """fold 집계. **condition 으로 심박 조건을 반드시 고정한다.**
 
     왜 필수인가: 한 run 디렉터리에 심박 있는 metrics 와 없는 metrics 가 같이 쌓인다.
@@ -929,6 +1000,8 @@ def summarize(pattern="*", stage="final", metric="cohen_kappa", include_leaked=F
             if bool(doc.get("drop_hr", False)) != want:
                 return False
         if eval_subjects and doc.get("eval_subjects_dir") != eval_subjects:
+            return False
+        if masked != "any" and bool(doc.get("mask_accel", False)) != (masked == "yes"):
             return False
         return True
 
@@ -1105,14 +1178,23 @@ def main():
                          "실측: 같은 .tflite 가 심박 있으면 macro F1 0.5201, 끄면 **0.4184** "
                          "(Light 0.592→0.472 / REM 0.492→0.343). "
                          "**배포 판정은 이 플래그로만 한다.**")
-    ev.add_argument("--subjects", default="accel", choices=["accel", "bid"],
+    ev.add_argument("--mask-breath", action="store_true",
+                    help="호흡 6열을 0 으로 막는다. --mask-accel 과 함께 쓰면 "
+                         "**시간·일주기 열만 남은 기준선**이 나온다 — 호흡 기여는 "
+                         "(mask-accel 단독) 빼기 (둘 다) 로 읽는다")
+    ev.add_argument("--mask-accel", action="store_true",
+                    help="가속도 분기를 **0 으로 막고** 평가한다(원시 + 가속도 파생 스칼라 9열). "
+                         "호흡 6열이 실제로 채워진 --subjects psg 와 함께 써서 "
+                         "'호흡만으로 얼마나 가르나'를 잰다. 가속도 평가셋에서는 "
+                         "입력이 거의 다 0 이 되므로 의미가 없다")
+    ev.add_argument("--subjects", default="accel", choices=["accel", "bid", "psg"],
                     help="평가셋. accel=sleep_accel(테스트 5명 4,450 에포크, 심박 99.9%%), "
                          "bid=bidsleep 홀드아웃(6명 22,117 에포크, **심박 원래 0%%**). "
                          "bid 가 5배 크고 폰 조건과 같아 추정이 훨씬 안정적이다"
                          "(피험자별 SE 0.0132). 둘의 격차는 실측 0.14 로, 같은 손목 "
                          "가속도끼리도 데이터셋이 바뀌면 그만큼 떨어진다")
-    ev.add_argument("--bias-objective", default="min_f1", choices=["min_f1", "macro"],
-                    help="--class-bias auto 가 최대화할 대상. 기본 min_f1 = **최소 클래스 F1**. "
+    ev.add_argument("--bias-objective", default="combined", choices=["min_f1", "macro", "combined"],
+                    help="--class-bias auto 가 최대화할 대상. 기본 combined(2026-11-25 실측 0.451→0.501, train.py 와 동일). min_f1 = **최소 클래스 F1**. "
                          "macro 로 맞추면 탐색이 Light 를 팔아 평균을 산다 — 배포된 "
                          "[1,0,0.25,0.75] 가 그 결과이고, 심박 없는 조건에서 Light F1 이 "
                          "0.602 → **0.004** 로 무너진다. '전 단계 F1' 이 목표면 min_f1 이다")
@@ -1121,6 +1203,9 @@ def main():
                          "(테스트로 맞추면 누수라 절대 안 된다). 또는 쉼표로 4개를 직접 준다"
                          "(예: 0,0,0,1.5 — REM 만 올린다). 실측 근거: REM 은 OvR AUC 0.660"
                          "인데 argmax F1 0.024, oracle 0.417 — 여지가 +0.393 이다")
+    ev.add_argument("--stacker", default=None,
+                    help="stacker.py fit 이 만든 JSON. 사후확률에 trailing 긴 문맥을 얹은 뒤 "
+                         "디코딩한다(결과 파일명에 _stk). 실측: sleep_accel 0.475 → 0.537")
     sm = sub.add_parser("summarize", help="fold 집계")
     sm.add_argument("--pattern", default="*")
     sm.add_argument("--stage", default="final",
@@ -1137,8 +1222,11 @@ def main():
                          "metrics 가 같이 쌓이는데, 예전처럼 '지표 최고 조합'을 고르면 "
                          "항상 심박 있는 쪽이 뽑혀(0.5201 vs 0.4184) 폰에서 나오지 않는 "
                          "숫자가 보고된다. any 는 비교용이고 평균은 해석하면 안 된다")
+    sm.add_argument("--masked", default="no", choices=["no", "yes", "any"],
+                    help="가속도 분기를 막은(--mask-accel) 수치를 집계할지. 기본 no — "
+                         "섞으면 평균이 의미를 잃는다")
     sm.add_argument("--eval-subjects", default=None,
-                    choices=["sleep_accel", "bidsleep"],
+                    choices=["sleep_accel", "bidsleep", "psg"],
                     help="평가셋으로도 걸러낸다. 서로 다른 테스트셋 수치를 한 평균에 "
                          "섞으면 안 된다 — 둘의 격차가 실측 0.14 다")
     args = p.parse_args()
@@ -1148,9 +1236,26 @@ def main():
         config = json.loads((run_dir / "config.json").read_text(encoding="utf-8"))
         # 평가셋을 고른다. 예전에는 sleep_accel 로 하드코딩돼 있어서 bidsleep 홀드아웃
         # (5배 크고 심박이 원래 없는 = 폰 조건)으로 잴 방법이 아예 없었다.
-        subjects_dir = SA_SUBJECTS if args.subjects == "accel" else BID_SUBJECTS
-        # 테스트 피험자. accel 은 run 의 config, bid 는 train.py 가 남긴 홀드아웃 파일.
-        if args.subjects == "accel":
+        subjects_dir = (SA_SUBJECTS if args.subjects == "accel"
+                        else list(PSG_COHORTS) if args.subjects == "psg"
+                        else BID_SUBJECTS)
+        # 테스트 피험자. accel 은 run 의 config, bid/psg 는 train.py 가 남긴 홀드아웃 파일.
+        if args.subjects == "psg":
+            # 호흡 6열이 **실제로 채워진** 유일한 평가셋. --mask-accel 과 함께 쓰면
+            # "호흡만으로 얼마나 가르나" 가 나온다.
+            holdout_path = run_dir.parent / "psg_holdout.json"
+            if not holdout_path.exists():
+                raise SystemExit(
+                    f"{holdout_path} 가 없습니다 — --subjects psg 로 평가할 수 없습니다." + chr(10)
+                    + "cotrain 을 --psg-holdout-frac 0.1 (기본값) 로 한 번 돌리면 기록됩니다.")
+            hold = json.loads(holdout_path.read_text(encoding="utf-8"))
+            test_subjects = list(hold["holdout"])
+            leak = sorted(set(test_subjects) & set(hold.get("train", [])))
+            if leak:
+                raise SystemExit(f"PSG 홀드아웃이 학습셋과 {len(leak)}명 겹칩니다: {leak[:5]}")
+            # 바이어스 탐색용 검증셋은 두지 않는다 — 홀드아웃을 쪼개면 둘 다 너무 작아진다.
+            val_subjects = None
+        elif args.subjects == "accel":
             test_subjects = config["test_subjects"]
             val_subjects = config.get("val_subjects")
         else:
@@ -1184,7 +1289,16 @@ def main():
         # 'auto' 는 문자열 그대로 넘겨 evaluate_run 이 검증셋으로 맞추게 한다.
         # 숫자를 직접 줬으면 여기서 길이 4 로 검증한다(조용히 잘못된 길이가 들어가면
         # 브로드캐스트가 엉뚱하게 성공해 버린다).
+        stacker = None
+        if args.stacker:
+            from stacker import load_stacker
+            stacker = load_stacker(args.stacker)
+            print(f"스태커: {args.stacker} (OOF {stacker['n_epochs']} 에포크로 학습)")
         class_bias = args.class_bias
+        # 'none' 은 플래그를 생략한 것과 같다(train.py 도 같은 규약). 예전엔 float('none') 으로
+        # 죽어 ⑦셀 센서 전용 평가가 통째로 실패했다(실측 2026-11-23).
+        if isinstance(class_bias, str) and class_bias.lower() == "none":
+            class_bias = None
         if class_bias is not None and class_bias != "auto":
             class_bias = [float(v) for v in class_bias.split(",")]
             if len(class_bias) != N_CLASSES:
@@ -1204,15 +1318,23 @@ def main():
                                class_bias=class_bias,
                                val_ids=val_subjects,
                                drop_hr=args.no_hr,
+                               mask_accel=args.mask_accel,
+                               mask_breath=args.mask_breath,
                                bias_objective=args.bias_objective,
+                               stacker=stacker,
                                label=(f"_T{temp:g}_a{alpha:g}_tp{tps:g}_v{vit}"
                                       + ("_bias" if class_bias is not None else "")
                                       # 심박 조건과 평가셋을 파일명에 박아 둔다 — 섞이면
                                       # 어느 조건의 수치인지 영원히 알 수 없다.
                                       + ("_nohr" if args.no_hr else "")
-                                      + ("_bid" if args.subjects == "bid" else ""))
+                                      + ("_bid" if args.subjects == "bid" else "")
+                                      + ("_psg" if args.subjects == "psg" else "")
+                                      + ("_noaccel" if args.mask_accel else "")
+                                      + ("_nobreath" if args.mask_breath else "")
+                                      + ("_stk" if stacker is not None else ""))
                                      if len(combos) > 1 or class_bias is not None
-                                     or args.no_hr or args.subjects == "bid" else None)
+                                     or args.no_hr or args.mask_accel or args.mask_breath
+                                     or args.subjects in ("bid", "psg") else None)
             if res:
                 # ⚠️ final 만 모으면 중간 단계가 더 좋은 경우를 놓친다 — 실측에서
                 # time_prior(kappa 0.1784)가 final(0.1372)보다 좋았는데 요약표가 가렸다.
@@ -1242,7 +1364,7 @@ def main():
             print("\nkappa 를 기준으로 고를 것 — 우연 일치를 보정하므로 더 정직하다.")
     else:
         summarize(args.pattern, args.stage, args.metric, args.include_leaked,
-                  condition=args.condition, eval_subjects=args.eval_subjects)
+                  condition=args.condition, eval_subjects=args.eval_subjects, masked=args.masked)
 
 
 if __name__ == "__main__":

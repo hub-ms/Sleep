@@ -7,7 +7,7 @@ package com.soundsleeper.app.platform
 actual class SleepStageClassifier {
     actual companion object {
         /** androidMain 과 같아야 한다(`feature_model.N_FM_FEATURES`). */
-        actual const val N_FEATURES = 252
+        actual const val N_FEATURES = 336
     }
 
     /** 모델이 없으므로 행마다 AWAKE 확률 1인 분포를 돌려준다(isReady가 false라 실제로는 호출되지 않는다). */

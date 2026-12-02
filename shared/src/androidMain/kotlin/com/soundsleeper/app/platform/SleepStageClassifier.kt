@@ -14,19 +14,19 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * TFLite 수면 단계 모델(`sleep_model.tflite` + `sleep_model.meta.json`, 입력 계약 6) 추론기.
+ * TFLite 수면 단계 모델(`sleep_model.tflite` + `sleep_model.meta.json`, 입력 계약 7) 추론기.
  *
- * 입력 features (1, 252) float32 → 출력 probs (1, 4). 메타데이터의 contract_version·입력 폭을 확인하고,
+ * 입력 features (1, 336) float32 → 출력 probs (1, 4). 메타데이터의 contract_version·입력 폭을 확인하고,
  * 모델이 없거나 계약이 맞지 않으면 허용된 빌드에서만 mock 모드로 넘어간다.
  * 모델 생성: `python ml/script/feature_model.py tflite --model <json> ...`.
  */
 actual class SleepStageClassifier {
     actual companion object {
         /** `ml/script/feature_model.py` 의 `N_FM_FEATURES` 와 같아야 한다. */
-        actual const val N_FEATURES = 252
+        actual const val N_FEATURES = 336
 
         /** 이 앱이 이해하는 입력 계약 버전(meta.json `contract_version`). */
-        private const val CONTRACT_VERSION = 6
+        private const val CONTRACT_VERSION = 7
 
         /**
          * 모델 파일 경로. Compose Multiplatform 의 `composeResources/files/` 는 Android 빌드에서
@@ -110,7 +110,7 @@ actual class SleepStageClassifier {
     }
 
     /**
-     * 모델을 로드하고 입력 계약을 검증한다 — 입력 1개, shape (1, [N_FEATURES]), meta contract_version 6.
+     * 모델을 로드하고 입력 계약을 검증한다 — 입력 1개, shape (1, [N_FEATURES]), meta contract_version 7.
      * 하나라도 다르면 초기화를 실패시킨다(허용 빌드에서는 mock 으로 넘어간다). 예전 딥모델(3입력)
      * .tflite 가 남아 있으면 여기서 걸린다.
      */

@@ -1,37 +1,45 @@
 package com.soundsleeper.app.util
 
 /**
- * `sleep_model.tflite`(밤 단위 피처 GBDT, 입력 계약 6)의 **입력 피처**를 만든다. 분류는 TFLite 가 한다.
+ * `sleep_model.tflite`(밤 단위 피처 GBDT + REM/Light 판별기, 입력 계약 7)의 **입력 피처**를 만든다. 분류는 TFLite 가 한다.
  *
- * `ml/script/feature_model.py` 의 `night_features` 와 **같은 열 순서·같은 수식**이어야 한다
- * (`SleepFeatureModelParityTest` 가 지킨다).
+ * `ml/script/feature_model7.py` 의 `night_features7` 과 **같은 열 순서·같은 수식**이어야 한다
+ * (`SleepFeatureModelParityTest` 가 `BcgFixture` 로 지킨다).
  *
  * 피처(에포크마다):
- *   x    = 스칼라 원값 12열(SCALAR_NAMES 0~11: 활동 5 · time · cycle sin/cos · gravity 3 · tilt) + 가속도 호흡 6열 = 18열
- *   z    = (x − 밤 중앙값) / (밤 IQR + 1e-6)                                      18열
- *   base = [x | z]                                                                36열
- *   out  = [base | trail11 | trail41 | trail121 | lead11 | lead41 | lead121](base)  252열
+ *   x    = 스칼라 원값 12열(SCALAR_NAMES 0~11: 활동 5 · time · cycle sin/cos · gravity 3 · tilt)
+ *          + 가속도 호흡 6열 + BCG 심박 6열([BcgExtractor.hrScalarsFromC]) = 24열
+ *   z    = (x − 밤 중앙값) / (밤 IQR + 1e-6)                                      24열
+ *   base = [x | z]                                                                48열
+ *   out  = [base | trail11 | trail41 | trail121 | lead11 | lead41 | lead121](base)  336열
  *   trail w = 현재 포함 과거 w 에포크 평균, lead w = 현재 포함 미래 w 에포크 평균(밤 끝에선 있는 만큼).
  *   분위수는 numpy 기본(linear 보간)과 같다.
  *
- * 밤 전체를 넣으면 최종 수면도용(bid 홀드아웃 macro 0.676), 지금까지의 이력만 넣으면 실시간 근사가 된다
- * (그때는 미래 창·밤 통계가 아직 불완전하다).
+ * 밤 전체를 넣으면 최종 수면도용(bid 홀드아웃 macro 0.696), 지금까지의 이력만 넣으면 실시간 근사가 된다
+ * (그때는 미래 창·밤 통계가 아직 불완전하고, 심박은 밤이 끝나야 계산되므로 0(가용 플래그 0)으로 넣는다).
  */
 object SleepFeatureModel {
     val SCALAR_IDX = IntArray(12) { it }
     val WINDOWS = intArrayOf(11, 41, 121)
     const val N_BREATH = 6
-    val N_BASE = SCALAR_IDX.size + N_BREATH
+    const val N_HR = BcgExtractor.N_HR
+    val N_BASE = SCALAR_IDX.size + N_BREATH + N_HR
     val N_FEATURES = 2 * N_BASE * (1 + 2 * WINDOWS.size)
 
-    /** 에포크 순서의 스칼라 원값(19열)·호흡 6열 → 에포크 × [N_FEATURES] 피처. */
-    fun nightFeatures(scalars: List<FloatArray>, breath: List<FloatArray>): List<DoubleArray> {
+    /**
+     * 에포크 순서의 스칼라 원값(19열)·호흡 6열·심박 6열 → 에포크 × [N_FEATURES] 피처.
+     * [hr] 가 null(실시간 근사)이거나 짧으면 그 에포크 심박은 0(가용 플래그 0 = "심박 없음")이다.
+     */
+    fun nightFeatures(scalars: List<FloatArray>, breath: List<FloatArray>, hr: List<FloatArray>? = null): List<DoubleArray> {
         val n = minOf(scalars.size, breath.size)
         if (n == 0) return emptyList()
         val x = Array(n) { t ->
             DoubleArray(N_BASE) { j ->
-                val v = if (j < SCALAR_IDX.size) scalars[t].getOrElse(SCALAR_IDX[j]) { 0f }
-                else breath[t].getOrElse(j - SCALAR_IDX.size) { 0f }
+                val v = when {
+                    j < SCALAR_IDX.size -> scalars[t].getOrElse(SCALAR_IDX[j]) { 0f }
+                    j < SCALAR_IDX.size + N_BREATH -> breath[t].getOrElse(j - SCALAR_IDX.size) { 0f }
+                    else -> hr?.getOrNull(t)?.getOrElse(j - SCALAR_IDX.size - N_BREATH) { 0f } ?: 0f
+                }
                 if (v.isFinite()) v.toDouble() else 0.0
             }
         }

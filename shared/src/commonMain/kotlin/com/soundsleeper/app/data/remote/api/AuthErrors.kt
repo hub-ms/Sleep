@@ -2,7 +2,7 @@ package com.soundsleeper.app.data.remote.api
 
 /** 연결된 로그인 수단이 하나뿐이라 해제를 거절당했을 때(서버 409). */
 class LastAuthMethodError(
-    message: String = "마지막 로그인 수단은 해제할 수 없습니다."
+    message: String = "마지막 로그인 수단은 해제할 수 없어요."
 ) : Exception(message)
 /**
  * 탈퇴 처리된 계정으로 로그인하려 했을 때(서버 410).
@@ -14,7 +14,7 @@ class LastAuthMethodError(
  * 문구를 구성하게 한다.
  */
 class WithdrawnAccountError(
-    message: String = "탈퇴한 계정입니다.",
+    message: String = "탈퇴한 계정이에요.",
     val isRestorable: Boolean = false,
     /** ISO-8601 형식의 유예 만료 시각(서버의 LocalDateTime 그대로, 타임존 정보 없음). */
     val restorableUntil: String? = null,
@@ -31,7 +31,3 @@ class NicknameRejectedError(message: String) : Exception(message)
  * 있도록 상태코드를 값으로 들고 다닌다([com.soundsleeper.app.util.classifyFailure]).
  */
 class ApiHttpException(val status: Int, message: String) : Exception(message)
-
-/** 심사 계정 로그인 거절(401: 이메일·비밀번호 불일치, 404: 서버에서 꺼져 있음). */
-class ReviewerLoginRejectedError(val disabled: Boolean) :
-    Exception(if (disabled) "reviewer login disabled" else "invalid reviewer credentials")

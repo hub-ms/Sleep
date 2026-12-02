@@ -1,5 +1,6 @@
 package com.soundsleeper.app.ui.report
 
+import kotlin.math.roundToInt
 import kotlinx.datetime.minus
 import kotlinx.datetime.DateTimeUnit
 import com.soundsleeper.app.domain.model.EnvironmentFeature
@@ -106,12 +107,18 @@ object DemoReportFactory {
         )
 
 
-        val sleepScore = when {
-            isNoiseDanger -> random.nextInt(50, 80)
-            rawMetrics.wakeCount >= 5 -> random.nextInt(55, 85)
-            rawMetrics.latency >= 45 -> random.nextInt(60, 90)
-            else -> random.nextInt(80, 100)
-        }
+        // 예시 점수는 그날 지표에서 낸다(침대에 있던 시간 대비 잠든 비율·잠들기까지·깊은 잠·깬 횟수).
+        // 🐛 바로 전에는 "수면 효율 = 잠든 시간 / 단계 합"으로 냈는데, 데모의 단계 시간이 잠든 시간에 맞춰
+        // 줄여져 있어 그 비율이 언제나 100이었다(캘린더 점이 전부 "훌륭함"). 지표와 맞물리면서 고르게 퍼지게 한다.
+        val sleepScore = demoScore(
+            sleepMinutes = sleepMinutes,
+            inBedMinutes = (wakeTime.toInstant(TimeZone.currentSystemDefault()) -
+                bedTime.toInstant(TimeZone.currentSystemDefault())).inWholeMinutes.toDouble(),
+            latencyMinutes = rawMetrics.latency,
+            deepMinutes = deepMinutes,
+            wakeCount = rawMetrics.wakeCount,
+            jitter = random.nextInt(-4, 5),
+        )
 
         return ReportContract.ReportData(
             sessionId = generateSessionId(user = User.AuthInfo.Guest),
@@ -137,6 +144,7 @@ object DemoReportFactory {
             dailySleepLatencyMinutes = mapOf(targetDate to rawMetrics.latency),
             dailyWakeCounts = mapOf(targetDate to rawMetrics.wakeCount),
             dailyAvgNoises = mapOf(targetDate to avgNoise),
+            dailyDeepMinutes = mapOf(targetDate to deepMinutes),
             totalWakeCount = rawMetrics.wakeCount,
         )
     }
@@ -285,6 +293,7 @@ object DemoReportFactory {
         val combinedDailyLatency = mutableMapOf<LocalDate, Double>()
         val combinedDailyWakeCounts = mutableMapOf<LocalDate, Int>()
         val combinedDailyNoises = mutableMapOf<LocalDate, Float>()
+        val combinedDailyDeep = mutableMapOf<LocalDate, Double>()
 
         for (date in dates) {
             val singleDayData = createPreviewData(userId = userId, targetDate = date, targetMinutes = bias.targetMinutes, bias = bias)
@@ -295,6 +304,7 @@ object DemoReportFactory {
             combinedDailyLatency[date] = singleDayData.sleepLatencyMinutes
             combinedDailyWakeCounts[date] = singleDayData.wakeCount
             combinedDailyNoises[date] = singleDayData.avgNoise
+            combinedDailyDeep[date] = singleDayData.deepMinutes
         }
 
         val baseReport = createPreviewData(userId = userId, targetDate = dates.last(), targetMinutes = bias.targetMinutes, bias = bias)
@@ -307,6 +317,8 @@ object DemoReportFactory {
             dailySleepLatencyMinutes = combinedDailyLatency,
             dailyWakeCounts = combinedDailyWakeCounts,
             dailyAvgNoises = combinedDailyNoises,
+            // 비교 막대의 "깊은 잠" 행이 예시에서도 보이게 한다(예전엔 비어 있어 행이 빠졌다).
+            dailyDeepMinutes = combinedDailyDeep,
         )
     }
     /** 단계별 시간 합계와 맞는 수면 단계 타임라인을 만든다. */
@@ -427,18 +439,25 @@ object DemoReportFactory {
     }
 
     /**
-     * 예시 리포트의 장기 추세. [date]가 속한 달까지 [months]개월을 거슬러, 점수와 깊은잠 비율이
-     * 조금씩 나아지는 흐름으로 만든다(앱을 쓰면서 좋아지는 모습을 보여 주는 용도).
+     * 예시 리포트 점수(30~98). 각 항목을 0~1 로 맞춘 뒤 가중합한다.
+     * 침대 대비 잠든 비율 40%, 잠들기까지 20%(10분 이하 만점, 50분 이상 0), 깊은 잠 비율 20%(20% 이상 만점),
+     * 깬 횟수 20%(1번 이하 만점, 7번 이상 0). [jitter] 는 같은 지표라도 날마다 조금씩 다르게 보이게 하는 값.
      */
-    fun createPreviewLongTermTrend(date: LocalDate, months: Int): List<ReportContract.MonthlyTrendPoint> {
-        val thisMonth = LocalDate(date.year, date.month, 1)
-        return (months - 1 downTo 0).mapIndexed { index, monthsAgo ->
-            ReportContract.MonthlyTrendPoint(
-                month = thisMonth.minus(monthsAgo, DateTimeUnit.MONTH),
-                averageScore = (64 + index * 3).coerceAtMost(95),
-                averageDeepRatioPercent = 17.0 + index * 1.5,
-                sessionCount = 10 + index * 2,
-            )
-        }
+    internal fun demoScore(
+        sleepMinutes: Double,
+        inBedMinutes: Double,
+        latencyMinutes: Double,
+        deepMinutes: Double,
+        wakeCount: Int,
+        jitter: Int = 0,
+    ): Int {
+        fun clamp01(v: Double) = v.coerceIn(0.0, 1.0)
+        val efficiency = if (inBedMinutes > 0) sleepMinutes / inBedMinutes else 0.0
+        val efficiencyPart = clamp01((efficiency - 0.70) / 0.25)
+        val latencyPart = clamp01(1.0 - (latencyMinutes - 10.0) / 40.0)
+        val deepPart = clamp01(if (sleepMinutes > 0) (deepMinutes / sleepMinutes) / 0.20 else 0.0)
+        val wakePart = clamp01(1.0 - (wakeCount - 1) / 6.0)
+        val raw = 100 * (0.4 * efficiencyPart + 0.2 * latencyPart + 0.2 * deepPart + 0.2 * wakePart)
+        return (raw.roundToInt() + jitter).coerceIn(30, 98)
     }
 }

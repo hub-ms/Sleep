@@ -24,9 +24,6 @@ class PremiumGate(
     private val _isResolved = MutableStateFlow(false)
     val isResolved: StateFlow<Boolean> = _isResolved.asStateFlow()
 
-    val canCustomizeTimer: Boolean
-        get() = isPremium.value
-
     init {
         scope.launch {
             authRepository.observeAuthStatus()

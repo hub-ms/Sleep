@@ -1,7 +1,6 @@
 package com.soundsleeper.app.ui.tracking
 
 import com.soundsleeper.app.ui.common.AppScopedScreenModel
-import com.soundsleeper.app.domain.insight.NoiseShieldController
 import com.soundsleeper.app.domain.model.EnvironmentFeature
 import com.soundsleeper.app.domain.repository.AuthRepository
 import com.soundsleeper.app.platform.SensorBridge
@@ -42,7 +41,6 @@ class TrackingViewModel(
     internal val trackingManager: TrackingManager,
     scope: CoroutineScope? = null,
     /** 프리미엄 "소음 방어 실드". 측정 시작/종료를 따라 스스로 켜지고 꺼진다(테스트에서는 생략). */
-    noiseShield: NoiseShieldController? = null,
 )  : AppScopedScreenModel(scope) {
 
 
@@ -75,7 +73,6 @@ class TrackingViewModel(
      * (4) 알람이 울렸는지/권한이 거부됐는지 감시해 기상 화면·권한 안내로 보내기.
      */
     init {
-        noiseShield?.attach(modelScope)
         Napier.d("elapsedSleepTimeMillis: $elapsedSleepTimeMillis")
         // trackingManager(서비스/센서 레이어)가 가진 상태를 그대로 이 화면의 state로 미러링한다.
         modelScope.launch {

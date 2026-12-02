@@ -31,12 +31,8 @@ class SleepApp : Application() {
             isDebug = BuildConfig.DEBUG,
             versionName = BuildConfig.VERSION_NAME,
             allowMockModelInRelease = BuildConfig.ALLOW_MOCK_MODEL_RELEASE,
-            reviewerEmail = BuildConfig.REVIEWER_EMAIL,
-            reviewerPassword = BuildConfig.REVIEWER_PASSWORD,
             features = LaunchFeatures(
-                adaptiveBrainwave = BuildConfig.FEATURE_ADAPTIVE_WAVE,
                 smartAlarm = BuildConfig.FEATURE_SMART_ALARM,
-                trialReminder = BuildConfig.FEATURE_TRIAL_REMINDER,
             ),
         )
         // plant 가 appConfig 보다 먼저 호출되면 isDebug 를 알 수 없어 가드가 불가능하다.

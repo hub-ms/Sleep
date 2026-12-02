@@ -2,6 +2,22 @@ package com.soundsleeper.app.util
 
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.antique_clock_ticking
+import com.soundsleeper.app.resources.desert_sand_wind
+import com.soundsleeper.app.resources.glacier_ice_resonance
+import com.soundsleeper.app.resources.dry_reed_rustle
+import com.soundsleeper.app.resources.night_owl_hooting
+import com.soundsleeper.app.resources.dawn_airplane_cabin
+import com.soundsleeper.app.resources.deep_sea_hull_hum
+import com.soundsleeper.app.resources.quiet_library_room
+import com.soundsleeper.app.resources.distant_harbor_horn
+import com.soundsleeper.app.resources.soft_electric_fan
+import com.soundsleeper.app.resources.pen_writing_paper
+import com.soundsleeper.app.resources.slow_heartbeat
+import com.soundsleeper.app.resources.handpan_meditation
+import com.soundsleeper.app.resources.harmonium_lullaby
+import com.soundsleeper.app.resources.gentle_space_drone
+import com.soundsleeper.app.resources.nylon_guitar_solo
+import com.soundsleeper.app.resources.crystal_glass_resonance
 import com.soundsleeper.app.resources.bach_aria_melody
 import com.soundsleeper.app.resources.bamboo_forest_drizzle
 import com.soundsleeper.app.resources.brahms_lullaby
@@ -24,42 +40,48 @@ import com.soundsleeper.app.resources.snow_footsteps
 import com.soundsleeper.app.resources.synth_piano_ambient
 import com.soundsleeper.app.resources.tent_rain_camping
 import com.soundsleeper.app.resources.thunder_and_rain
+import com.soundsleeper.app.resources.title_desert_sand_wind
+import com.soundsleeper.app.resources.title_glacier_ice_resonance
+import com.soundsleeper.app.resources.title_dry_reed_rustle
+import com.soundsleeper.app.resources.title_night_owl_hooting
+import com.soundsleeper.app.resources.title_dawn_airplane_cabin
+import com.soundsleeper.app.resources.title_deep_sea_hull_hum
+import com.soundsleeper.app.resources.title_quiet_library_room
+import com.soundsleeper.app.resources.title_distant_harbor_horn
+import com.soundsleeper.app.resources.title_soft_electric_fan
+import com.soundsleeper.app.resources.title_pen_writing_paper
+import com.soundsleeper.app.resources.title_slow_heartbeat
+import com.soundsleeper.app.resources.title_handpan_meditation
+import com.soundsleeper.app.resources.title_harmonium_lullaby
+import com.soundsleeper.app.resources.title_gentle_space_drone
+import com.soundsleeper.app.resources.title_nylon_guitar_solo
+import com.soundsleeper.app.resources.title_crystal_glass_resonance
 import com.soundsleeper.app.resources.title_alarm_bird
 import com.soundsleeper.app.resources.title_alarm_cricket
 import com.soundsleeper.app.resources.title_alarm_piano
 import com.soundsleeper.app.resources.title_alarm_upbeat
 import com.soundsleeper.app.resources.title_alarm_wave
-import com.soundsleeper.app.resources.title_alpha
 import com.soundsleeper.app.resources.title_antique_clock_ticking
 import com.soundsleeper.app.resources.title_bach_aria_melody
 import com.soundsleeper.app.resources.title_bamboo_forest_drizzle
-import com.soundsleeper.app.resources.title_binaural
 import com.soundsleeper.app.resources.title_brahms_lullaby
 import com.soundsleeper.app.resources.title_cat_purring_soft
 import com.soundsleeper.app.resources.title_chopin_nocturne
 import com.soundsleeper.app.resources.title_cosmic_space_ambient
 import com.soundsleeper.app.resources.title_crackling_campfire
 import com.soundsleeper.app.resources.title_dawn_lake_water
-import com.soundsleeper.app.resources.title_delta
 import com.soundsleeper.app.resources.title_flowing_brook_stream
-import com.soundsleeper.app.resources.title_gamma
 import com.soundsleeper.app.resources.title_gentle_harp_melody
 import com.soundsleeper.app.resources.title_harp_piano_waltz
-import com.soundsleeper.app.resources.title_high_alpha
-import com.soundsleeper.app.resources.title_high_theta
 import com.soundsleeper.app.resources.title_late_night_quiet_cafe
-import com.soundsleeper.app.resources.title_low_alpha
-import com.soundsleeper.app.resources.title_low_delta
 import com.soundsleeper.app.resources.title_rolling_ocean_waves
 import com.soundsleeper.app.resources.title_roof_rain_sound
 import com.soundsleeper.app.resources.title_saint_saens_the_swan
 import com.soundsleeper.app.resources.title_satie_gymnopedie_no1
 import com.soundsleeper.app.resources.title_sleeper_train_cabin
-import com.soundsleeper.app.resources.title_smr
 import com.soundsleeper.app.resources.title_snow_footsteps
 import com.soundsleeper.app.resources.title_synth_piano_ambient
 import com.soundsleeper.app.resources.title_tent_rain_camping
-import com.soundsleeper.app.resources.title_theta
 import com.soundsleeper.app.resources.title_thunder_and_rain
 import com.soundsleeper.app.resources.title_tropical_rainforest_night
 import com.soundsleeper.app.resources.title_unknown
@@ -72,7 +94,7 @@ import org.jetbrains.compose.resources.StringResource
 /** 음원 이름(파일 키)을 화면용 제목·이미지 리소스로 바꾸는 표. */
 object ResourceMapper {
     /**
-     * 수면 음원 24종 + 뇌파 10종 이미지 리소스 매핑
+     * 수면 음원 이미지 리소스 매핑
      */
     fun getMusicImageRes(imageName: String): DrawableResource {
         val name = imageName.removePrefix("sleep_")
@@ -109,16 +131,31 @@ object ResourceMapper {
             "satie_gymnopedie_no1" -> Res.drawable.satie_gymnopedie_no1
             "brahms_lullaby" -> Res.drawable.brahms_lullaby
 
-            // 🧠 뇌파 10종 — 전용 썸네일 에셋을 받기 전까지 우주 앰비언트 이미지를 임시로 함께 쓴다.
-            "delta", "low_delta", "theta", "high_theta", "low_alpha",
-            "alpha", "high_alpha", "smr", "binaural", "gamma" -> Res.drawable.cosmic_space_ambient
+            // 🆕 Pond5 추가 16종 (전부 프리미엄)
+            "desert_sand_wind" -> Res.drawable.desert_sand_wind
+            "glacier_ice_resonance" -> Res.drawable.glacier_ice_resonance
+            "dry_reed_rustle" -> Res.drawable.dry_reed_rustle
+            "night_owl_hooting" -> Res.drawable.night_owl_hooting
+            "dawn_airplane_cabin" -> Res.drawable.dawn_airplane_cabin
+            "deep_sea_hull_hum" -> Res.drawable.deep_sea_hull_hum
+            "quiet_library_room" -> Res.drawable.quiet_library_room
+            "distant_harbor_horn" -> Res.drawable.distant_harbor_horn
+            "soft_electric_fan" -> Res.drawable.soft_electric_fan
+            "pen_writing_paper" -> Res.drawable.pen_writing_paper
+            "slow_heartbeat" -> Res.drawable.slow_heartbeat
+            "handpan_meditation" -> Res.drawable.handpan_meditation
+            "harmonium_lullaby" -> Res.drawable.harmonium_lullaby
+            "gentle_space_drone" -> Res.drawable.gentle_space_drone
+            "nylon_guitar_solo" -> Res.drawable.nylon_guitar_solo
+            "crystal_glass_resonance" -> Res.drawable.crystal_glass_resonance
+
 
             else -> Res.drawable.ic_music_note
         }
     }
 
     /**
-     * 수면 음원 24종 + 뇌파 10종 한국어 제목 리소스 매핑
+     * 수면 음원 한국어 제목 리소스 매핑
      */
     fun getMusicTitleRes(musicName: String): StringResource {
         val name = musicName.removePrefix("sleep_")
@@ -151,17 +188,24 @@ object ResourceMapper {
             "satie_gymnopedie_no1" -> Res.string.title_satie_gymnopedie_no1
             "brahms_lullaby" -> Res.string.title_brahms_lullaby
 
-            // 🧠 뇌파(WAVE) 10종 (프리미엄)
-            "delta" -> Res.string.title_delta
-            "theta" -> Res.string.title_theta
-            "alpha" -> Res.string.title_alpha
-            "binaural" -> Res.string.title_binaural
-            "gamma" -> Res.string.title_gamma
-            "low_delta" -> Res.string.title_low_delta
-            "high_theta" -> Res.string.title_high_theta
-            "low_alpha" -> Res.string.title_low_alpha
-            "high_alpha" -> Res.string.title_high_alpha
-            "smr" -> Res.string.title_smr
+            // 🆕 Pond5 추가 16종 (전부 프리미엄)
+            "desert_sand_wind" -> Res.string.title_desert_sand_wind
+            "glacier_ice_resonance" -> Res.string.title_glacier_ice_resonance
+            "dry_reed_rustle" -> Res.string.title_dry_reed_rustle
+            "night_owl_hooting" -> Res.string.title_night_owl_hooting
+            "dawn_airplane_cabin" -> Res.string.title_dawn_airplane_cabin
+            "deep_sea_hull_hum" -> Res.string.title_deep_sea_hull_hum
+            "quiet_library_room" -> Res.string.title_quiet_library_room
+            "distant_harbor_horn" -> Res.string.title_distant_harbor_horn
+            "soft_electric_fan" -> Res.string.title_soft_electric_fan
+            "pen_writing_paper" -> Res.string.title_pen_writing_paper
+            "slow_heartbeat" -> Res.string.title_slow_heartbeat
+            "handpan_meditation" -> Res.string.title_handpan_meditation
+            "harmonium_lullaby" -> Res.string.title_harmonium_lullaby
+            "gentle_space_drone" -> Res.string.title_gentle_space_drone
+            "nylon_guitar_solo" -> Res.string.title_nylon_guitar_solo
+            "crystal_glass_resonance" -> Res.string.title_crystal_glass_resonance
+
 
             else -> Res.string.title_unknown
         }

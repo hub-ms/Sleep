@@ -48,17 +48,7 @@ val allowMockModelRelease = resolveKey("allow.mock.model.release", "ALLOW_MOCK_M
 // local.properties 의 feature.smart.alarm=false 처럼 끄고 다시 빌드한다(코드 수정 불필요).
 fun featureFlag(key: String, env: String, default: Boolean = true): Boolean =
     resolveKey(key, env, default.toString()).trim().equals("true", ignoreCase = true)
-val featureAdaptiveWave = featureFlag("feature.adaptive.wave", "FEATURE_ADAPTIVE_WAVE")
 val featureSmartAlarm = featureFlag("feature.smart.alarm", "FEATURE_SMART_ALARM")
-val featureTrialReminder = featureFlag("feature.trial.reminder", "FEATURE_TRIAL_REMINDER")
-
-// 스토어 심사용 리뷰어 계정. 로그인 화면 빈 곳을 3번 탭하면 이 계정으로 바로 로그인한다.
-// 둘 중 하나라도 비어 있으면 제스처 자체가 꺼진다. 서버는 REVIEWER_EMAIL / REVIEWER_PASSWORD_BCRYPT 로 켜고 끈다.
-val reviewerEmail = resolveKey("reviewer.email", "REVIEWER_EMAIL").trim()
-val reviewerPassword = resolveKey("reviewer.password", "REVIEWER_PASSWORD")
-
-/** BuildConfig 의 Java 문자열 리터럴 안에 그대로 넣을 수 있게 역슬래시와 따옴표를 이스케이프한다. */
-fun String.asJavaStringBody(): String = replace("\\", "\\\\").replace("\"", "\\\"")
 
 // QA 시나리오 로그(logcat 태그 SomniQA). debug 는 항상 켜고, release 는 내부 테스트 트랙용 빌드에서만
 // `-Pqa.log=true`(또는 local.properties qa.log=true / 환경변수 QA_LOG=true)로 켠다.
@@ -95,11 +85,7 @@ extensions.configure<ApplicationExtension> {
         buildConfigField("String", "REVENUECAT_API_KEY", "\"$revenueCatApiKey\"")
         // debug에서는 항상 false 또는 필요에 따라 분리, release만 설정값 반영
         buildConfigField("boolean", "ALLOW_MOCK_MODEL_RELEASE", "false")
-        buildConfigField("String", "REVIEWER_EMAIL", "\"${reviewerEmail.asJavaStringBody()}\"")
-        buildConfigField("String", "REVIEWER_PASSWORD", "\"${reviewerPassword.asJavaStringBody()}\"")
-        buildConfigField("boolean", "FEATURE_ADAPTIVE_WAVE", featureAdaptiveWave.toString())
         buildConfigField("boolean", "FEATURE_SMART_ALARM", featureSmartAlarm.toString())
-        buildConfigField("boolean", "FEATURE_TRIAL_REMINDER", featureTrialReminder.toString())
 
         manifestPlaceholders["KAKAO_NATIVE_APP_KEY"] = kakaoKey
 
@@ -204,16 +190,6 @@ if (isReleaseBuild) {
             """.trimIndent()
         )
     }
-    if (reviewerEmail.isNotBlank() && reviewerPassword.isNotBlank()) {
-        println(
-            """
-
-            ⚠ [주의] reviewer.email/reviewer.password 가 들어간 release 빌드입니다 — 로그인 화면 3탭으로 심사 계정 로그인이 켜집니다.
-            비밀번호는 APK 안에 평문으로 남습니다. 심사 기간이 아닐 때는 서버의 REVIEWER_* 를 비워 막으세요.
-
-            """.trimIndent()
-        )
-    }
     if (allowMockModelRelease) {
         require(System.getenv("CI").isNullOrBlank()) {
             "CI 환경에서는 allow.mock.model.release=true 로 release 빌드를 생성할 수 없습니다."
@@ -235,9 +211,6 @@ dependencies {
     implementation(libs.kakao.v2.user)
     implementation(libs.firebase.crashlytics)
     implementation(libs.revenuecat.purchases.kmp.core)
-    // 홈 화면 위젯(SleepWidgetProvider)이 저장소를 코루틴으로 조회하고 오늘 날짜를 계산한다.
-    implementation(libs.kotlinx.coroutines.android)
-    implementation(libs.kotlinx.datetime)
 }
 
 aboutLibraries {

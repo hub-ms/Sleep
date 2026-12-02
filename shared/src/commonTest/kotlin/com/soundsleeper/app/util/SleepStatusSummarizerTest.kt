@@ -53,22 +53,38 @@ class SleepStatusSummarizerTest {
     }
 
     @Test
-    fun `건강한 밤에는 상태 태그가 없다`() {
-        assertTrue(SleepStatusSummarizer.summarize(night()).points.isEmpty())
+    fun `건강한 밤에는 잘된 점 태그만 붙는다`() {
+        val points = SleepStatusSummarizer.summarize(night()).points
+        assertTrue(points.isNotEmpty())
+        assertTrue(points.all { it.isPositive })
     }
 
     @Test
     fun `문제가 여러 개여도 최대 두 개까지만 보여 준다`() {
         val summary = SleepStatusSummarizer.summarize(
-            night(sleepLatencyMinutes = 60.0, wakeCount = 8, deepMinutes = 20.0, avgNoise = 70f)
+            night(score = 30, sleepLatencyMinutes = 60.0, wakeCount = 8, deepMinutes = 20.0, avgNoise = 70f)
         )
         assertTrue(summary.points.size <= SleepStatusSummarizer.MAX_POINTS)
         assertTrue(summary.points.isNotEmpty())
+        assertTrue(summary.points.none { it.isPositive })
     }
 
     @Test
-    fun `잠들기까지 오래 걸리면 해당 태그가 붙는다`() {
-        val summary = SleepStatusSummarizer.summarize(night(sleepLatencyMinutes = 60.0))
-        assertTrue(Point.LONG_LATENCY in summary.points)
+    fun `점수가 좋은 밤에도 문제가 있으면 잘된 점 하나와 아쉬운 점 하나를 보여 준다`() {
+        val summary = SleepStatusSummarizer.summarize(night(score = 75, sleepLatencyMinutes = 60.0))
+        assertEquals(2, summary.points.size)
+        assertTrue(summary.points.first().isPositive)
+        assertEquals(Point.LONG_LATENCY, summary.points.last())
+    }
+
+    @Test
+    fun `점수가 낮은 밤에는 아쉬운 점을 먼저 보여 준다`() {
+        val summary = SleepStatusSummarizer.summarize(night(score = 40, sleepLatencyMinutes = 60.0))
+        assertEquals(Point.LONG_LATENCY, summary.points.first())
+    }
+
+    @Test
+    fun `게이지 점수를 넘기면 그 점수 구간으로 총평을 고른다`() {
+        assertEquals(Headline.GOOD, SleepStatusSummarizer.summarize(night(score = 30), score = 70).headline)
     }
 }

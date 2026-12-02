@@ -125,28 +125,6 @@ object AccelChannels {
     const val LOOKBACK_5MIN = 10
 
     /**
-     * 호흡 피처 열 수 — 가속도 호흡 6열([com.soundsleeper.app.util.AccelBreathExtractor]). 모델 피처([com.soundsleeper.app.util.SleepFeatureModel])의 일부다.
-     *
-     * 왜 스칼라 19열에 섞지 않았는가: 호흡은 가속도 분기와 PSG 분기가 **같은 투영
-     * 레이어(td_breath)를 공유**해야 전이된다. 공개 PSG 의 흉·복부 호흡벨트(RIP)와
-     * 폰의 초음파 도플러는 같은 물리량(흉곽 변위)을 재고, 6열이 전부 스케일·오프셋
-     * 불변이라 값의 의미가 같다. 스칼라처럼 분기별로 투영을 나누면 PSG 라벨로 배운
-     * "호흡 불규칙 → REM" 매핑이 폰 조건으로 전달되지 않는다.
-     *
-     * 순서는 `preprocess.BREATH_FEATURE_NAMES` 와 **반드시** 같아야 한다:
-     *   0 breath_rate · 1 breath_cycle_sd · 2 breath_cycle_cv
-     *   3 breath_amp_cv · 4 breath_regularity · 5 breath_quality
-     *
-     * ⚠️ 마지막 열(breath_quality)은 모델 안에서 **곱셈 게이트**로 쓰인다. 0 을 보내면
-     * 호흡 임베딩이 통째로 0 이 되어 "호흡 없음"과 정확히 같은 입력이 된다 —
-     * 초음파 측정이 꺼져 있으면 6열 전부 0 을 보내면 된다.
-     */
-    const val NUM_BREATH = 6
-
-    /** breath_quality 열의 인덱스. 게이트로 쓰이는 열이다. */
-    const val BR_QUALITY = 5
-
-    /**
      * m/s² → g 변환 계수.
      *
      * 🐛 학습/서빙 단위 불일치: Android `Sensor.TYPE_ACCELEROMETER`는 **m/s²**를 돌려줍니다

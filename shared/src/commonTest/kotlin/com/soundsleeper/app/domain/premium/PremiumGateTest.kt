@@ -31,7 +31,6 @@ class PremiumGateTest {
         assertFalse(gate.isPremium.value)
         assertFalse(gate.canPlay(premiumMusic))
         assertTrue(gate.canPlay(freeMusic))
-        assertFalse(gate.canCustomizeTimer)
 
         val premiumUser = user(isPremium = true)
         repository.setStatus(AuthStatus.LoggedIn(premiumUser, AuthProvider.GOOGLE, "token"))
@@ -39,7 +38,6 @@ class PremiumGateTest {
 
         assertTrue(gate.isPremium.value)
         assertTrue(gate.canPlay(premiumMusic))
-        assertTrue(gate.canCustomizeTimer)
 
         repository.setStatus(AuthStatus.TokenExpired(premiumUser, AuthProvider.GOOGLE))
         runCurrent()

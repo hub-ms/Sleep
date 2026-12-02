@@ -1,8 +1,6 @@
 package com.soundsleeper.app.di
 
 import com.soundsleeper.app.AppConfig
-import com.soundsleeper.app.domain.insight.NoiseShieldController
-import com.soundsleeper.app.domain.insight.NoiseShieldStore
 import com.russhwolf.settings.ExperimentalSettingsApi
 import com.russhwolf.settings.ObservableSettings
 import com.soundsleeper.app.data.auth.AuthStatusResolver
@@ -79,20 +77,16 @@ val sharedModule = module {
         AlarmViewModel(
             get(), get(), get(), get(), get(), get(),
             smartAlarmAvailable = get<AppConfig>().features.smartAlarm,
+            isPremium = get<PremiumGate>().isPremium,
         )
     }
     single {
-        MusicViewModel(
-            get(), get(), get(), get(), get(), get(),
-            adaptiveBrainwaveAvailable = get<AppConfig>().features.adaptiveBrainwave,
-        )
+        MusicViewModel(get(), get(), get(), get(), get())
     }
-    single { NoiseShieldStore(get()) }
-    single { NoiseShieldController(get(), get(), get(), get(), get()) }
-    single { TrackingViewModel(get(), get(), get(), get(), noiseShield = get()) }
+    single { TrackingViewModel(get(), get(), get(), get()) }
     single { ReportViewModel(get(), get(), get(), get(), get()) }
     single { ChatViewModel(get()) }
-    single { PaywallViewModel(get(), get(), get(), analytics = get(), trialReminder = getOrNull()) }
+    single { PaywallViewModel(get(), get(), get(), analytics = get()) }
     single { SettingViewModel(get(), get(), get(), get()) }
 
     single { Json { ignoreUnknownKeys = true } }

@@ -28,19 +28,14 @@ class SubscriptionEntity(
     @Column(name = "purchase_token", nullable = false, unique = true, length = 1024)
     var purchaseToken: String,
 
-    var orderId: String? = null,
-
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     var status: SubscriptionStatusType,
 
-    var startTime: LocalDateTime? = null,
     var expiryTime: LocalDateTime? = null,
 
     @Column(nullable = false)
     var autoRenewing: Boolean = false,
-
-    var latestNotificationType: Int? = null,
 
     @Column(nullable = false)
     var updatedAt: LocalDateTime = LocalDateTime.now(),

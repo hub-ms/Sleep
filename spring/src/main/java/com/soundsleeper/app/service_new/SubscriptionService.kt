@@ -1,7 +1,6 @@
 package com.soundsleeper.app.service_new
 
 import com.soundsleeper.app.config.PricingProperties
-import com.soundsleeper.app.config.ReviewerProperties
 import com.soundsleeper.app.entity_new.SubscriptionEntity
 import com.soundsleeper.app.entity_new.SubscriptionStatusType
 import com.soundsleeper.app.exception.BillingException
@@ -44,8 +43,6 @@ class SubscriptionService(
     private val subscriptionRepository: SubscriptionJpaRepository,
     private val userRepository: UserJpaRepository,
     private val pricingProperties: PricingProperties,
-    // 심사 계정은 결제 없이 프리미엄으로 본다. 기본값은 비활성 설정(테스트 생성자 호환).
-    private val reviewerProperties: ReviewerProperties = ReviewerProperties(),
 ) {
     private val log = LoggerFactory.getLogger(SubscriptionService::class.java)
 
@@ -78,8 +75,6 @@ class SubscriptionService(
         )).apply {
             productId = request.productId
             this.status = status
-            orderId = lineItem.latestSuccessfulOrderId ?: request.orderId
-            startTime = purchase.startTime?.let { toLocalDateTime(it) }
             expiryTime = lineItem.expiryTime?.let { toLocalDateTime(it) }
             autoRenewing = lineItem.autoRenewingPlan?.autoRenewEnabled ?: false
             updatedAt = LocalDateTime.now()
@@ -108,9 +103,6 @@ class SubscriptionService(
 
     /** 이 계정의 활성 구독 중 만료가 가장 늦은 것의 상태. 없으면 NONE. */
     fun currentStatus(userId: Long): SubscriptionResponse {
-        // 앱은 화면 진입마다 이 값으로 프리미엄 표시를 맞춘다. 심사 계정은 구독 기록이 없어도
-        // 프리미엄으로 응답해야 로그인 직후 받은 프리미엄이 바로 풀리지 않는다.
-        if (isPremiumReviewer(userId)) return SubscriptionResponse(isPremium = true, status = "ACTIVE")
         return findEntitledSubscription(userId)?.toResponse() ?: SubscriptionResponse(isPremium = false)
     }
 
@@ -152,7 +144,7 @@ class SubscriptionService(
     fun handleRtdn(purchaseToken: String, notificationType: Int) {
         val existing = subscriptionRepository.findByPurchaseToken(purchaseToken)
         if (existing == null) {
-            log.info("RTDN 수신: 매칭되는 구독 레코드가 없어 건너뜀 (purchaseToken=${maskToken(purchaseToken)})")
+            log.info("RTDN 수신: 매칭되는 구독 레코드가 없어 건너뜀 (type=$notificationType, purchaseToken=${maskToken(purchaseToken)})")
             return
         }
 
@@ -168,7 +160,6 @@ class SubscriptionService(
             status = mapSubscriptionState(purchase.subscriptionState)
             expiryTime = lineItem?.expiryTime?.let { toLocalDateTime(it) }
             autoRenewing = lineItem?.autoRenewingPlan?.autoRenewEnabled ?: false
-            latestNotificationType = notificationType
             updatedAt = LocalDateTime.now()
         }
         subscriptionRepository.save(existing)
@@ -190,7 +181,6 @@ class SubscriptionService(
     /** 활성 구독이 있는지로 users.isPremium을 다시 계산한다(값이 바뀔 때만 저장). */
     @Transactional
     fun syncUserPremiumFlag(userId: Long) {
-        if (isPremiumReviewer(userId)) return
         val isPremium = findEntitledSubscription(userId) != null
         userRepository.findById(userId).ifPresent { user ->
             if (user.isPremium != isPremium) {
@@ -216,12 +206,6 @@ class SubscriptionService(
                 }
             }
             .maxByOrNull { it.expiryTime ?: LocalDateTime.MAX }
-
-    /** 프리미엄을 주는 심사 계정인지. 설정이 꺼져 있으면 DB 를 보지 않는다. */
-    private fun isPremiumReviewer(userId: Long): Boolean {
-        if (!reviewerProperties.enabled || !reviewerProperties.grantPremium) return false
-        return userRepository.findById(userId).map { reviewerProperties.isReviewerEmail(it.email) }.orElse(false)
-    }
 
     /** Play의 subscriptionState 문자열을 [SubscriptionStatusType]으로 바꾼다. 모르는 값은 EXPIRED. */
     private fun mapSubscriptionState(state: String?): SubscriptionStatusType = when (state) {

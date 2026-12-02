@@ -1,5 +1,15 @@
 package com.soundsleeper.app.ui.report
 
+import com.soundsleeper.app.resources.report_concern_format
+import com.soundsleeper.app.resources.report_concern_tired_value
+import com.soundsleeper.app.resources.report_concern_tired
+import com.soundsleeper.app.resources.report_concern_noise_value
+import com.soundsleeper.app.resources.report_concern_noise
+import com.soundsleeper.app.resources.report_concern_waking_value
+import com.soundsleeper.app.resources.report_concern_waking
+import com.soundsleeper.app.resources.report_concern_latency_value
+import com.soundsleeper.app.resources.report_concern_latency
+import androidx.compose.runtime.mutableIntStateOf
 import com.soundsleeper.app.util.NoiseAwakeningCorrelator
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.relocation.BringIntoViewRequester
@@ -8,11 +18,12 @@ import com.soundsleeper.app.ui.component.PremiumLockOverlay
 import androidx.compose.runtime.produceState
 import com.soundsleeper.app.domain.insight.WakeCauseAnalyzer
 import com.soundsleeper.app.util.SleepStatusSummarizer
-import com.soundsleeper.app.resources.report_status_great
-import com.soundsleeper.app.resources.report_status_good
-import com.soundsleeper.app.resources.report_status_fair
-import com.soundsleeper.app.resources.report_status_poor
 import com.soundsleeper.app.resources.report_status_point_latency
+import com.soundsleeper.app.resources.report_status_point_rarely_woke
+import com.soundsleeper.app.resources.report_status_point_high_efficiency
+import com.soundsleeper.app.resources.report_status_point_good_deep
+import com.soundsleeper.app.resources.report_status_point_enough_sleep
+import com.soundsleeper.app.resources.report_status_point_quick_onset
 import com.soundsleeper.app.resources.report_status_point_waking
 import com.soundsleeper.app.resources.report_status_point_deep
 import com.soundsleeper.app.resources.report_status_point_noise
@@ -24,7 +35,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.text.style.TextDecoration
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -59,6 +69,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -68,9 +79,6 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.CustomAccessibilityAction
-import androidx.compose.ui.semantics.customActions
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
@@ -91,8 +99,11 @@ import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.common_cancel
 import com.soundsleeper.app.resources.common_delete
 import com.soundsleeper.app.resources.ic_calendar
+import com.soundsleeper.app.resources.ic_caret_left
+import com.soundsleeper.app.resources.ic_caret_right
+import com.soundsleeper.app.resources.report_metric_avg_format
+import androidx.compose.animation.AnimatedVisibility
 import com.soundsleeper.app.resources.ic_delete
-import com.soundsleeper.app.resources.ic_lock
 import com.soundsleeper.app.resources.report_ai_advice_loading
 import com.soundsleeper.app.resources.report_ai_advice_title
 import com.soundsleeper.app.resources.report_ai_advice_disclaimer
@@ -114,9 +125,6 @@ import com.soundsleeper.app.resources.report_metric_sleep_score
 import com.soundsleeper.app.resources.report_no_record
 import com.soundsleeper.app.resources.report_premium_lock_insight_title
 import com.soundsleeper.app.resources.report_premium_lock_insight_description
-import com.soundsleeper.app.resources.report_premium_lock_monthly_summary_title
-import com.soundsleeper.app.resources.report_premium_lock_long_term_trend_title
-import com.soundsleeper.app.resources.report_premium_lock_long_term_trend_description
 import com.soundsleeper.app.resources.report_preparing_description
 import com.soundsleeper.app.resources.report_preparing_title
 import com.soundsleeper.app.resources.report_score_band_excellent
@@ -125,7 +133,6 @@ import com.soundsleeper.app.resources.report_score_band_good
 import com.soundsleeper.app.resources.report_score_band_poor
 import com.soundsleeper.app.resources.report_section_noise
 import com.soundsleeper.app.resources.report_section_sleep_stages
-import com.soundsleeper.app.resources.report_long_term_trend_title
 import com.soundsleeper.app.resources.report_recommendation_feedback_better
 import com.soundsleeper.app.resources.report_recommendation_feedback_worse
 import com.soundsleeper.app.util.RecommendationFeedback
@@ -193,6 +200,8 @@ import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 import com.soundsleeper.app.util.DateTimeUtil.formatDate
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.number
+import org.jetbrains.compose.resources.stringResource
+import kotlin.String
 
 /** 그래프 범례 한 항목(라벨과 색). */
 data class LegendItem(
@@ -200,6 +209,8 @@ data class LegendItem(
     val color: Color,
     val duration: Long,
     val percent: Int,
+    /** 수면 단계 범례일 때 그 단계(타임라인 탭 → 도넛 조각 바운스에 쓴다). */
+    val stage: SleepStageType? = null,
 )
 
 /**
@@ -530,7 +541,10 @@ fun ReportContent(
     )
     val textMeasurer = rememberTextMeasurer()
     val showPreviewOverlay = !reportState.hasAnySession && !reportState.isAwaitingSession
-    Box(modifier = Modifier.fillMaxSize()) {
+    // 안내 문구(예시 리포트/준비 중/세션 없음)는 본문 위에 겹치지 않고 본문 **아래**에 따로 놓는다.
+    // 예전에는 본문 위 하단에 떠 있어서 마지막 문구(의료 면책)를 가렸다.
+    Column(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
         Column(
             modifier = Modifier
                 .padding(8.dp)
@@ -544,9 +558,11 @@ fun ReportContent(
                 onSelectItem = {
                     rangeItem = it
                 },
+                onToggleCalendar = { onToggleCalendarExpanded(!reportState.isCalendarExpanded) },
             )
             // 🎨 UI/UX 개편: "탭/달력 항상 표시" — 예전에는 TODAY 탭에서만 달력이 보여서
             // 이번주 탭으로 넘어가면 날짜를 고를 방법이 사라졌다. 두 탭 모두에서 보여준다.
+            Box {
             Calendar(
                 reportState = reportState,
                 selectedDate = reportState.date,
@@ -555,8 +571,8 @@ fun ReportContent(
                 },
                 onPrevClicked = { onPrevClicked(it) },
                 onNextClicked = { onNextClicked(it) },
-                onToggleExpanded = onToggleCalendarExpanded,
             )
+            }
             // 🎨 UI/UX 개편: "달력 펼침/접힘에 따라 아래 콘텐츠를 통째로 바꾼다" — 전에는
             // 펼쳤을 때 범례·월간요약·비교카드가 기존 일/주간 리포트 카드 위에 덧붙기만
             // 했다. 이제 펼치면(월간 뷰) 그 달 단위 요약만, 접으면(주간 뷰) 기존 일/주간
@@ -572,20 +588,6 @@ fun ReportContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     ScoreLegend(modifier = Modifier.fillMaxWidth())
-                    // 측정 기록이 없는 예시 리포트(isPreview)에서는 데모 데이터로 비교 분석·장기 추세를
-                    // 채운다. 프리미엄은 잠금 없이, 무료는 같은 데모를 블러 잠금 너머로 보여준다 —
-                    // 예전엔 무료에게만 티저를 보여주고 프리미엄에게는 섹션 자체를 숨겨서, 구독한
-                    // 사람이 오히려 무엇을 받는지 볼 수 없었다. 게스트는 계속 숨긴다.
-                    val previewDemo = reportState.previewDemo.takeIf { reportState.isPreview }
-                    val showPreviewDemo = previewDemo != null && !isGuest
-                    // 기간 추세·비교(PeriodInsightSection)는 상단 "이번 주/이번 달" 탭 콘텐츠 아래로 옮겼다.
-                    if (!reportState.isPreview || showPreviewDemo) {
-                        LongTermTrendSection(
-                            trend = previewDemo?.longTermTrend ?: reportState.longTermTrend,
-                            isUserPremium = isUserPremium,
-                            onUpgradeClicked = onUpgradeClicked,
-                        )
-                    }
                 }
             } else {
                 Column(
@@ -596,6 +598,11 @@ fun ReportContent(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
+                    Column(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
                     Box(modifier = Modifier.fillMaxWidth()) {
                         when (rangeItem) {
                             ReportRangeTab.TODAY -> DailyReportCard(
@@ -612,36 +619,63 @@ fun ReportContent(
                                 noiseHighlightFraction = wakeHighlightFraction,
                             )
 
-                            ReportRangeTab.WEEK -> WeeklyReportCard(
-                                reportState = reportState,
-                                labelStyle = labelStyle,
-                                xLabels = xLabels,
-                                textMeasurer = textMeasurer,
-                                items = weeklyItems,
-                            )
-
-                            ReportRangeTab.MONTH -> MonthlyReportCard(items = monthlyItems)
+                            ReportRangeTab.WEEK, ReportRangeTab.MONTH -> {
+                                // 이번 주·이번 달: 예전 점수 막대그래프 자리에 꺾은선 점수 추세를 두고,
+                                // 프리미엄이면 그 아래에 지난 기간 대비 상세 분석을 붙인다(무료는 그래프만).
+                                val periodDemo = reportState.previewDemo.takeIf { reportState.isPreview }
+                                val period = if (rangeItem == ReportRangeTab.MONTH) InsightPeriod.MONTH else InsightPeriod.WEEK
+                                val scoreTrend: @Composable () -> Unit = {
+                                    PeriodInsightSection(
+                                        period = period,
+                                        selectedDate = reportState.date,
+                                        weekStartDate = weekStartDate,
+                                        weekData = reportState.weeklyChartData,
+                                        prevWeekData = periodDemo?.prevWeekData ?: reportState.prevWeeklyChartData,
+                                        monthData = periodDemo?.monthData ?: reportState.monthlyChartData,
+                                        prevMonthData = periodDemo?.prevMonthData ?: reportState.prevMonthlyChartData,
+                                        isUserPremium = isUserPremium && !isGuest,
+                                    )
+                                }
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (rangeItem == ReportRangeTab.WEEK) {
+                                    WeeklyReportCard(
+                                        reportState = reportState,
+                                        labelStyle = labelStyle,
+                                        xLabels = xLabels,
+                                        textMeasurer = textMeasurer,
+                                        items = weeklyItems,
+                                        scoreTrend = scoreTrend,
+                                    )
+                                } else {
+                                    MonthlyReportCard(
+                                        items = monthlyItems,
+                                        reportState = reportState,
+                                        monthData = periodDemo?.monthData ?: reportState.monthlyChartData,
+                                        labelStyle = labelStyle,
+                                        textMeasurer = textMeasurer,
+                                        scoreTrend = scoreTrend,
+                                    )
+                                }
+                                // 프리미엄: 그래프 세 개를 문장으로 풀어 주는 별도 카드.
+                                // 무료(비회원 포함): 같은 자리에 흐린 예시 + 잠금 카드, 누르면 페이월.
+                                if (isUserPremium && !isGuest) {
+                                    PeriodInterpretationCard(
+                                        period = period,
+                                        selectedDate = reportState.date,
+                                        weekStartDate = weekStartDate,
+                                        current = if (period == InsightPeriod.WEEK) reportState.weeklyChartData
+                                        else periodDemo?.monthData ?: reportState.monthlyChartData,
+                                        previous = if (period == InsightPeriod.WEEK) periodDemo?.prevWeekData ?: reportState.prevWeeklyChartData
+                                        else periodDemo?.prevMonthData ?: reportState.prevMonthlyChartData,
+                                        goalMinutes = reportState.sleepGoalMinutes,
+                                    )
+                                } else {
+                                    PeriodPremiumLockCard(period = period, onUnlockClick = onUpgradeClicked)
+                                }
+                                }
+                            }
                         }
 
-                    }
-
-                    // 이번 주·이번 달 탭: 그 기간 수면 점수 추세 + 지난 기간 대비 비교(프리미엄).
-                    // 예전에는 캘린더를 펼쳐야만 보였다. 게스트에게는 숨긴다.
-                    if (rangeItem != ReportRangeTab.TODAY) {
-                        val periodDemo = reportState.previewDemo.takeIf { reportState.isPreview }
-                        if (!isGuest && (!reportState.isPreview || periodDemo != null)) {
-                            PeriodInsightSection(
-                                period = if (rangeItem == ReportRangeTab.MONTH) InsightPeriod.MONTH else InsightPeriod.WEEK,
-                                selectedDate = reportState.date,
-                                weekStartDate = weekStartDate,
-                                weekData = reportState.weeklyChartData,
-                                prevWeekData = periodDemo?.prevWeekData ?: reportState.prevWeeklyChartData,
-                                monthData = periodDemo?.monthData ?: reportState.monthlyChartData,
-                                prevMonthData = periodDemo?.prevMonthData ?: reportState.prevMonthlyChartData,
-                                isUserPremium = isUserPremium,
-                                onUpgradeClicked = onUpgradeClicked,
-                            )
-                        }
                     }
 
                     // AI 조언/깬 원인 분석은 하루치 분석이라 "오늘" 탭에서만 의미가 있다.
@@ -675,6 +709,7 @@ fun ReportContent(
                             },
                         )
                     }
+                    }
 
                     if (!reportState.isPreview) {
                         IconButton(
@@ -694,63 +729,39 @@ fun ReportContent(
                         }
                     }
 
-                    // 의료기기 아님 고지. 리포트 맨 아래에 항상 둔다(Play 건강 앱 정책).
-                    Text(
-                        text = stringResource(Res.string.report_medical_disclaimer),
-                        style = MaterialTheme.typography.caption,
-                        color = onBackground.copy(alpha = 0.5f),
-                        modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp),
-                    )
-
                 }
 
             }
         }
-        // 예전에는 이 안내가 위 Column 의 마지막 자식이었다. 그러면 16dp 패딩 안에 갇히고
-        // weight(1f) 영역과 높이를 다퉜다. Box 에 직접 붙여 그 수직 공간을 돌려준다.
-        //
-        // 세 안내의 성격이 다르다. "준비 중"/"세션 없음"은 본문을 가리지 않으므로 하단에
-        // 띄우고, 데모 데이터일 때만 본문 위에 스크림을 깔고 안내를 화면 중앙에 올린다.
-        val bottomNoticeModifier = Modifier
-            .align(Alignment.BottomCenter)
-            .fillMaxWidth()
-            .padding(16.dp)
+    }
+        // 세 안내 모두 본문 아래 자기 자리를 갖는다 — 스크롤 본문의 어떤 글자도 가리지 않는다.
         when {
             reportState.isAwaitingSession -> PreviewNoticeBar(
-                modifier = bottomNoticeModifier,
                 title = stringResource(Res.string.report_preparing_title),
                 description = stringResource(Res.string.report_preparing_description),
             )
             // 열려던 세션이 끝내 없었던 경우. 데모 데이터를 자기 기록으로 오해하지 않도록
             // 왜 비어 있는지를 먼저 알린다.
             reportState.sessionUnavailable -> PreviewNoticeBar(
-                modifier = bottomNoticeModifier,
                 title = stringResource(Res.string.report_session_unavailable_title),
                 description = stringResource(Res.string.report_session_unavailable_description),
             )
-
-            showPreviewOverlay -> {
-                // 예전에는 본문 전체에 blur 를 걸었다. 그러면 수치와 차트까지 뭉개져서,
-                // 둘러보러 온 사용자에게 정작 보여줄 것을 가렸다. 검은 반투명 레이어만 얹어
-                // "내 기록이 아니다"만 전달하고 모양은 그대로 읽히게 둔다.
-                //
-                // 탭도 막지 않는다. 예전에는 여기에 pointerInput 으로 탭을 전부 먹여
-                // "프리뷰는 조작할 의미가 없다"고 두었는데, 그러면 둘러보러 온 사용자가
-                // 달력도 못 넘기고 주간/일간 탭도 못 눌러서 앱이 고장난 것처럼 보였다.
-                // 포인터 입력 수정자가 없는 Composable 은 히트 테스트에서 건너뛰므로,
-                // 이 Box 는 색만 얹고 터치는 아래 본문이 그대로 받는다.
-                //
-                // 안내 문구는 스크롤 콘텐츠 안이 아니라, 다른 두 케이스와 동일하게 화면
-                // 하단(스크롤 영역과 하단 탭바 사이)에 고정한다 — 끝까지 스크롤해야만
-                // 보이던 문제를 고치기 위함. 헤더/달력과는 겹치지 않는다(하단 고정이므로).
-                Box(
-                    modifier = Modifier
-                        .matchParentSize()
-                        .background(Color.Black.copy(alpha = PREVIEW_SCRIM_ALPHA))
-                )
-                PreviewNoticeBar(modifier = bottomNoticeModifier)
-            }
+            showPreviewOverlay -> PreviewNoticeBar(
+                title = stringResource(Res.string.report_demo_title),
+                description = stringResource(Res.string.report_demo_description),
+            )
         }
+        // 의료기기 아님 고지(Play 건강 앱 정책). 예전엔 스크롤 맨 끝에 있어 끝까지 내려야 보였다.
+        // 이제 안내 바 바로 아래(안내 바가 없으면 탭바 바로 위)에 고정해 스크롤 없이 늘 보인다.
+        Text(
+            text = stringResource(Res.string.report_medical_disclaimer),
+            style = MaterialTheme.typography.caption,
+            color = Color.White,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 8.dp),
+        )
         if (reportState.showDeleteDialog && reportState.pendingDeleteSessionId != null) {
             CustomDialog(
                 onDismissRequest = onDismissDeleteDialog,
@@ -770,28 +781,17 @@ fun ReportContent(
     }
 }
 
-/**
- * 데모 데이터임을 알리는 하단 안내 배너.
- *
- * 예전에는 이 배너와 별개로 화면 전체에 어두운 스크림(PreviewOverlay)을 깔아 "실제 데이터가
- * 아님"을 표현했다. 그런데 스크림은 차트와 숫자까지 같이 흐리게 만들어 앱을 둘러보러 온
- * 사용자에게 보여줄 것을 오히려 가렸다. 지금은 이 배너 하나로만 알린다.
- */
-/** 실제 측정 기록이 없어 데모 데이터를 보여주고 있음을 알리는 상단 안내 바. */
 @Composable
 fun PreviewNoticeBar(
     modifier: Modifier = Modifier,
-    title: String = stringResource(Res.string.report_demo_title),
-    description: String = stringResource(Res.string.report_demo_description),
+    title: String,
+    description: String,
 ) {
-    // modifier 를 받아 놓고 쓰지 않았다. 호출부가 넘기는 align(Center) / align(BottomCenter)
-    // 이 통째로 버려져서, 세 안내가 모두 Box 기본 정렬인 좌측 상단에 그려졌다 - 프리뷰
-    // 안내는 날짜·탭 줄과 겹쳤고, 하단에 띄우려던 "준비 중" 안내도 위에 붙었다.
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text(
@@ -808,52 +808,11 @@ fun PreviewNoticeBar(
         )
     }
 }
-/** 프리뷰(측정 이력 없음) 상태에서 본문 위에 까는 검은 레이어의 농도. */
-private const val PREVIEW_SCRIM_ALPHA = 0.55f
+/** 이번 주·이번 달 그래프에서 y축 라벨이 차지하는 카드 폭 비율(나머지 80% 가 그래프). */
+const val CHART_Y_AXIS_FRACTION = 0.2f
 
-/**
- * 달력을 좌우로 끌어 이전/다음으로 이동한다.
- *
- * 세로 드래그(월간↔주간 전환)와 같은 임계값(40dp)·래치 구조를 쓴다. 두 제스처는 각각 자기 축의
- * 터치 슬롭을 먼저 넘긴 쪽이 이벤트를 소비하기 때문에 서로 가로채지 않는다.
- * 이동할 기록이 없는 방향(canPrev/canNext=false)은 예전 화살표 버튼의 비활성 상태와 똑같이 무시한다.
- */
-@Composable
-private fun Modifier.calendarMonthSwipe(
-    canPrev: Boolean,
-    canNext: Boolean,
-    onPrev: () -> Unit,
-    onNext: () -> Unit,
-): Modifier {
-    val thresholdPx = with(LocalDensity.current) { 40.dp.toPx() }
-    var accumulated by remember { mutableFloatStateOf(0f) }
-    var handled by remember { mutableStateOf(false) }
-
-    return this.pointerInput(canPrev, canNext) {
-        detectHorizontalDragGestures(
-            onDragStart = {
-                accumulated = 0f
-                handled = false
-            },
-            onDragEnd = { accumulated = 0f },
-            onDragCancel = { accumulated = 0f },
-            onHorizontalDrag = { change, dragAmount ->
-                change.consume()
-                accumulated += dragAmount
-                // 한 번의 드래그로 두 칸을 건너뛰지 않도록 래치를 건다.
-                if (!handled) {
-                    if (accumulated <= -thresholdPx && canNext) {
-                        handled = true
-                        onNext()
-                    } else if (accumulated >= thresholdPx && canPrev) {
-                        handled = true
-                        onPrev()
-                    }
-                }
-            }
-        )
-    }
-}
+/** y축 라벨 끝과 그래프 시작 사이 간격. */
+val CHART_Y_LABEL_GAP = 8.dp
 
 /** 날짜 선택용 캘린더. 접힌 상태(주간)와 펼친 상태(월간)를 드래그/스와이프로 전환할 수 있다. */
 @Composable
@@ -868,9 +827,6 @@ fun Calendar(
     // 홈과 리포트가 ReportViewModel 을 공유하기 때문에, 공용 플래그(isCalendarExpanded)를
     // 홈에서 켜버리면 리포트 탭 달력까지 같이 펼쳐진다. 그래서 표시 여부만 따로 받는다.
     isExpanded: Boolean = reportState.isCalendarExpanded,
-    // 손잡이를 없앤 뒤 스크린리더로 월간/주간을 바꿀 방법이 사라지지 않도록,
-    // 접근성 커스텀 액션으로 토글을 남긴다.
-    onToggleExpanded: ((Boolean) -> Unit)? = null,
 ) {
     val currentDayOfWeekNum = selectedDate.dayOfWeek.isoDayNumber
     val weekStartDate = selectedDate.minus((currentDayOfWeekNum - 1).toLong(), DateTimeUnit.DAY)
@@ -891,8 +847,6 @@ fun Calendar(
     else stringResource(Res.string.report_calendar_prev_week)
     val nextDescription = if (isExpanded) stringResource(Res.string.report_calendar_next_month)
     else stringResource(Res.string.report_calendar_next_week)
-    val collapseDescription = stringResource(Res.string.report_calendar_collapse)
-    val expandDescription = stringResource(Res.string.report_calendar_expand)
 
     val prevTargetDate =
         if (isExpanded) reportState.date.minus(1, DateTimeUnit.MONTH)
@@ -929,36 +883,14 @@ fun Calendar(
         modifier = modifier
             .fillMaxWidth()
             .wrapContentHeight()
-            .animateContentSize()
-            .calendarMonthSwipe(
-                canPrev = hasSessionInPrev,
-                canNext = hasSessionInNext,
-                onPrev = { onPrevClicked(unit) },
-                onNext = { onNextClicked(unit) }
-            )
-            // 화살표 버튼이 없어지면 스크린리더로 달을 바꿀 방법이 사라진다.
-            // 스와이프를 대신할 커스텀 액션을 달아 둔다.
-            .semantics {
-                customActions = listOfNotNull(
-                    if (hasSessionInPrev) {
-                        CustomAccessibilityAction(prevDescription) { onPrevClicked(unit); true }
-                    } else null,
-                    if (hasSessionInNext) {
-                        CustomAccessibilityAction(nextDescription) { onNextClicked(unit); true }
-                    } else null,
-                    onToggleExpanded?.let { toggle ->
-                        CustomAccessibilityAction(
-                            if (isExpanded) collapseDescription else expandDescription
-                        ) { toggle(!isExpanded); true }
-                    }
-                )
-            }
+            // 🐛 둥근 모서리 자르기와 배경을 animateContentSize 보다 **먼저** 둔다. 순서가 반대면 배경이
+            // 애니메이션 중인 바깥 크기가 아니라 목표 크기로 그려져서, 달을 옮길 때 줄어드는 동안엔 아래로
+            // 검은 바탕이 비치고 늘어나는 동안엔 모서리가 사각형으로 잘려 보였다.
+            .clip(RoundedCornerShape(16.dp))
             // 🎨 UI/UX 개편: 달력도 아래 리포트 카드(DailyReportCard)와 같은 배경색을 쓴다 —
             // 전엔 primary 그라디언트라 화면에서 혼자 튀었다.
-            .background(
-                color = SleepTheme.surface,
-                shape = RoundedCornerShape(16.dp)
-            ),
+            .background(color = SleepTheme.surface)
+            .animateContentSize(),
         shape = RoundedCornerShape(16.dp),
         color = Color.Transparent
     ) {
@@ -967,35 +899,39 @@ fun Calendar(
             verticalArrangement = Arrangement.SpaceBetween,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            // 월 이동은 화살표 버튼 대신 달력 좌우 스와이프로 한다(위 calendarMonthSwipe).
-            // 제목 + 펼침/접힘 아이콘을 한 덩어리로 묶어 가운데 정렬한다(아이콘은 예전엔
-            // ReportHeader 오른쪽 끝에 따로 있었다 — 달력과 무관해 보이는 위치였다).
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth(),
-                contentAlignment = if (isExpanded) Alignment.TopCenter else Alignment.Center,
+            // 이전/다음 이동은 제목 양옆의 꺾쇠 버튼으로 한다(좌우 스와이프는 없앴다).
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                IconButton(
+                    enabled = hasSessionInPrev,
+                    onClick = { onPrevClicked(unit) },
+                ) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_caret_left),
+                        contentDescription = prevDescription,
+                        tint = onBackground.copy(alpha = if (hasSessionInPrev) 1f else 0.3f),
+                        modifier = Modifier.size(IconSize.Default)
+                    )
+                }
                 Text(
                     text = calendarTitleText,
                     style = MaterialTheme.typography.bodyText,
                     fontWeight = FontWeight.Bold,
                     color = onBackground
                 )
-                if (onToggleExpanded != null) {
-                    IconButton(
-                        modifier = Modifier
-                            .padding(8.dp)
-                            .align(Alignment.TopEnd)
-                            .size(IconSize.Default),
-                        onClick = { onToggleExpanded(!isExpanded) }
-                    ) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_calendar),
-                            contentDescription = if (isExpanded) collapseDescription else expandDescription,
-                            tint = onBackground,
-                            modifier = Modifier.size(IconSize.Default)
-                        )
-                    }
+                IconButton(
+                    enabled = hasSessionInNext,
+                    onClick = { onNextClicked(unit) },
+                ) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_caret_right),
+                        contentDescription = nextDescription,
+                        tint = onBackground.copy(alpha = if (hasSessionInNext) 1f else 0.3f),
+                        modifier = Modifier.size(IconSize.Default)
+                    )
                 }
             }
             Row(
@@ -1110,31 +1046,48 @@ private fun ReportHeader(
     reportState: ReportContract.State,
     rangeItem: ReportRangeTab,
     onSelectItem: (ReportRangeTab) -> Unit,
+    onToggleCalendar: () -> Unit,
 ) {
+    val isExpanded = reportState.isCalendarExpanded
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        Box(
+        // 날짜(왼쪽) + 달력 펼침/접힘 아이콘(오른쪽 끝)을 한 줄에 둔다.
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(REPORT_HEADER_DATE_ROW_HEIGHT),
-            contentAlignment = Alignment.CenterStart,
+            verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
                 text = formatDate(reportState.date),
                 style = MaterialTheme.typography.bodyText,
                 fontWeight = FontWeight.Bold,
-                color = onBackground
+                color = onBackground,
+                modifier = Modifier.weight(1f),
             )
+            IconButton(onClick = onToggleCalendar) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_calendar),
+                    contentDescription = stringResource(
+                        if (isExpanded) Res.string.report_calendar_collapse else Res.string.report_calendar_expand
+                    ),
+                    tint = if (isExpanded) primary else onBackground,
+                    modifier = Modifier.size(IconSize.Default)
+                )
+            }
         }
-        SelectableTabGroup(
-            items = ReportRangeTab.entries,
-            selectedItem = rangeItem,
-            onSelectItem = onSelectItem,
-            modifier = Modifier.fillMaxWidth(),
-        ) {
-            stringResource(it.resId)
+        // 달력을 펼친(월간) 동안에는 오늘/이번 주/이번 달 탭을 숨긴다.
+        AnimatedVisibility(visible = !isExpanded) {
+            SelectableTabGroup(
+                items = ReportRangeTab.entries,
+                selectedItem = rangeItem,
+                onSelectItem = onSelectItem,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                stringResource(it.resId)
+            }
         }
     }
 }
@@ -1209,11 +1162,15 @@ fun DailyReportCard(
                 // 수면 점수는 다른 항목과 같은 텍스트 줄 대신, 가장 눈에 띄는 반원 게이지로 뺀다.
                 SleepScoreHalfDonut(score = score)
                 // 점수 바로 아래 — 모든 사용자에게 보여 주는 규칙 기반 "오늘의 수면 상태".
-                SleepStatusSummaryRow(reportData)
+                SleepStatusSummaryRow(reportData, score = score, goalMinutes = reportState.sleepGoalMinutes)
+                // 온보딩에서 고른 고민과 오늘 밤 값을 잇는다(설문을 건너뛰었으면 보이지 않음).
+                SurveyConcernLine(reportData = reportData, concerns = reportState.surveyConcerns)
             }
         }
 
         // 카드2 — 수면 단계 + 소음.
+        var bouncingStage by remember(reportState.reportData?.sessionId) { mutableStateOf<SleepStageType?>(null) }
+        var bounceKey by remember { mutableIntStateOf(0) }
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1239,7 +1196,9 @@ fun DailyReportCard(
                 ) {
                     SleepStageDonut(
                         breakdown = stageBreakdown,
-                        centerMillis = sleepDurationMillis
+                        centerMillis = sleepDurationMillis,
+                        bouncingStage = bouncingStage,
+                        bounceKey = bounceKey,
                     )
                     ChartLegend(
                         modifier = Modifier.weight(1f),
@@ -1251,6 +1210,11 @@ fun DailyReportCard(
                     reportState = reportState,
                     stageTypes = stageTypes,
                     targetDate = targetDate,
+                    // 타임라인에서 단계를 누르면 도넛의 같은 단계 조각이 통통 튄다(누를 때마다 다시).
+                    onStageTap = { stage ->
+                        bouncingStage = stage
+                        bounceKey++
+                    },
                 )
                 GraphHeader(
                     title = stringResource(Res.string.report_section_noise),
@@ -1318,6 +1282,8 @@ fun WeeklyReportCard(
     xLabels: List<ChartDataEntity>,
     textMeasurer: TextMeasurer,
     items: List<ComparisonItem> = emptyList(),
+    /** 수면 점수 자리에 들어가는 꺾은선 추세(+프리미엄 상세 분석). */
+    scoreTrend: @Composable () -> Unit = {},
 ) {
     val itemMap = items.associateBy { it.metric }
     Surface(
@@ -1347,29 +1313,18 @@ fun WeeklyReportCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                SummaryItem(itemMap[ReportMetric.SLEEP_DURATION])
-                SummaryItem(itemMap[ReportMetric.SLEEP_SCORE])
-                SummaryItem(itemMap[ReportMetric.SLEEP_LATENCY])
+                SummaryItem(itemMap[ReportMetric.SLEEP_DURATION], isAverage = true)
+                SummaryItem(itemMap[ReportMetric.SLEEP_SCORE], isAverage = true)
+                SummaryItem(itemMap[ReportMetric.SLEEP_LATENCY], isAverage = true)
             }
 
-            // 🎨 UI/UX 개편: "주간 x축 라벨 중복 제거" — 세 차트가 같은 날짜 라벨을 각자
-            // 그리던 것을 맨 아래(SLEEP_LATENCY) 차트에서만 그리도록 통일한다.
+            // 순서: 수면시간 → 잠들기까지 → 수면 점수 추세(+프리미엄 비교). 막대 그래프 둘은 날짜 라벨을 각자 단다.
             TimeChart(
                 reportState = reportState,
                 selectedMetric = ReportMetric.SLEEP_DURATION,
                 xLabels = xLabels,
                 textMeasurer = textMeasurer,
                 labelStyle = labelStyle,
-                showLabels = false,
-            )
-
-            TimeChart(
-                reportState = reportState,
-                selectedMetric = ReportMetric.SLEEP_SCORE,
-                xLabels = xLabels,
-                textMeasurer = textMeasurer,
-                labelStyle = labelStyle,
-                showLabels = false,
             )
             TimeChart(
                 reportState = reportState,
@@ -1378,17 +1333,25 @@ fun WeeklyReportCard(
                 textMeasurer = textMeasurer,
                 labelStyle = labelStyle,
             )
+            scoreTrend()
         }
     }
 }
 
 /**
  * 이번 달 평균을 지난달과 비교해 보여주는 월간 요약 카드.
- * 날짜별 막대는 30일을 한 줄에 넣으면 읽을 수 없어서, 일별 흐름은 바로 아래 기간 인사이트의
- * 점수 추세 그래프가 맡는다.
+ * 이번 주 카드와 같은 순서(수면시간 → 잠들기까지 → 점수 추세)로 한 달치 막대를 그린다.
+ * 날짜 라벨은 31개를 다 쓰면 겹쳐서 1·8·15·22·29일에만 단다.
  */
 @Composable
-fun MonthlyReportCard(items: List<ComparisonItem>) {
+fun MonthlyReportCard(
+    items: List<ComparisonItem>,
+    reportState: ReportContract.State? = null,
+    monthData: ReportContract.ReportData? = null,
+    labelStyle: TextStyle? = null,
+    textMeasurer: TextMeasurer? = null,
+    scoreTrend: @Composable () -> Unit = {},
+) {
     val itemMap = items.associateBy { it.metric }
     Surface(
         modifier = Modifier
@@ -1411,11 +1374,47 @@ fun MonthlyReportCard(items: List<ComparisonItem>) {
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceEvenly
             ) {
-                SummaryItem(itemMap[ReportMetric.SLEEP_DURATION])
-                SummaryItem(itemMap[ReportMetric.SLEEP_SCORE])
-                SummaryItem(itemMap[ReportMetric.SLEEP_LATENCY])
+                SummaryItem(itemMap[ReportMetric.SLEEP_DURATION], isAverage = true)
+                SummaryItem(itemMap[ReportMetric.SLEEP_SCORE], isAverage = true)
+                SummaryItem(itemMap[ReportMetric.SLEEP_LATENCY], isAverage = true)
             }
+            if (reportState != null && labelStyle != null && textMeasurer != null) {
+                val monthLabels = remember(reportState.date) { buildMonthLabels(reportState.date) }
+                Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    TimeChart(
+                        reportState = reportState,
+                        selectedMetric = ReportMetric.SLEEP_DURATION,
+                        xLabels = monthLabels,
+                        textMeasurer = textMeasurer,
+                        labelStyle = labelStyle,
+                        chartData = monthData,
+                    )
+                    TimeChart(
+                        reportState = reportState,
+                        selectedMetric = ReportMetric.SLEEP_LATENCY,
+                        xLabels = monthLabels,
+                        textMeasurer = textMeasurer,
+                        labelStyle = labelStyle,
+                        chartData = monthData,
+                    )
+                }
+            }
+            scoreTrend()
         }
+    }
+}
+
+/** [date] 가 속한 달의 1일~말일 막대 자리. 라벨은 1·8·15·22·29일에만 단다(나머지는 빈 문자열). */
+fun buildMonthLabels(date: LocalDate): List<ChartDataEntity> {
+    val start = LocalDate(date.year, date.month, 1)
+    val days = start.plus(1, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY).day
+    return (0 until days).map { i ->
+        val d = start.plus(DatePeriod(days = i))
+        ChartWeekDay(
+            d.dayOfWeek.isoDayNumber,
+            d,
+            if ((d.day - 1) % 7 == 0) d.day.toString() else "",
+        )
     }
 }
 
@@ -1461,14 +1460,18 @@ private fun GraphHeader(
 
 /** 비교 카드에 쓰이는 지표 하나(값 + 증감 표시)를 그리는 작은 타일. */
 @Composable
-private fun SummaryItem(item: ComparisonItem?) {
+private fun SummaryItem(item: ComparisonItem?, isAverage: Boolean = false) {
     if (item == null) return
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Text(
-            text = stringResource(item.metric.labelRes),
+            text = if (isAverage) {
+                stringResource(Res.string.report_metric_avg_format, stringResource(item.metric.labelRes))
+            } else {
+                stringResource(item.metric.labelRes)
+            },
             style = MaterialTheme.typography.caption,
             color = onBackground,
             maxLines = 1,
@@ -1553,6 +1556,7 @@ fun SleepTimeLineChart(
     reportState: ReportContract.State,
     stageTypes: List<SleepStageType>,
     targetDate: LocalDate?,
+    onStageTap: (SleepStageType) -> Unit = {},
 ) {
 
     val stageColors = SleepTheme.stage
@@ -1628,6 +1632,7 @@ fun SleepTimeLineChart(
                             val xEnd =
                                 chartStartX + ((accumulatedTime + stage.durationMillis).toFloat() / totalDurationMillis) * chartWidth
                             if (offset.x in xStart..xEnd) {
+                                onStageTap(stage.type)
                                 if (stage.type == SleepStageType.AWAKE) {
                                     val durationMin = stage.durationMillis / 60000
                                     val startRatio = accumulatedTime.toFloat() / totalDurationMillis
@@ -1788,8 +1793,10 @@ fun TimeChart(
     textMeasurer: TextMeasurer,
     labelStyle: TextStyle,
     showLabels: Boolean = true,
+    /** 그릴 기간의 데이터. 이번 주는 weeklyChartData, 이번 달은 그 달 데이터. */
+    chartData: ReportContract.ReportData? = reportState.weeklyChartData,
 ) {
-    val finalReportData = reportState.weeklyChartData ?: return
+    val finalReportData = chartData ?: return
 
     val currentBedTimes = remember(xLabels, finalReportData) {
         xLabels.mapNotNull { finalReportData.dailyBedTimes[it.date] }
@@ -1925,25 +1932,28 @@ private fun WeeklyBarChart(
 ) {
     val primaryColor = primary
     val secondaryColor = secondary
-    val highlightColor = MaterialTheme.colorScheme.tertiary
     val onBackgroundColor = onBackground
 
     // 🐛 버그 수정: 막대를 탭하면 그 자리에서 선택 날짜가 바뀌고 강조 사각형이 그려지던
     // 인터랙션을 제거한다. 날짜 선택은 이제 위쪽 "이번주" 탭(날짜 선택기)에서만 일어나고,
     // 여기서는 그 결과(selectedDate)를 그대로 강조해 보여주기만 한다.
+    // 카드 폭의 20% 는 y축 라벨, 80% 는 그래프. 예전에는 라벨 칸이 96dp 고정에 캔버스도 90% 폭이라
+    // 화면 폭에 따라 그래프가 좁아지고, 아래 점수 추세 그래프와 시작선이 맞지 않았다.
     Canvas(
         modifier = Modifier
-            .fillMaxWidth(0.9f)
+            .fillMaxWidth()
             .height(if (showLabels) 100.dp + X_AXIS_PADDING else 100.dp)
     ) {
         val chartHeight = if (showLabels) size.height - X_AXIS_PADDING.toPx() else size.height
         val stepY = chartHeight / (yLabels.size - 1).coerceAtLeast(1)
 
-        val chartStartX = LABEL_WIDTH.toPx() + Y_AXIS_PADDING.toPx()
-        val chartEndX = size.width - Y_AXIS_PADDING.toPx()
-        val gridLineWidth = chartEndX - chartStartX
-        val denominator = (xLabels.size - 1).coerceAtLeast(1)
-        val stepX = gridLineWidth / denominator
+        val axisEndX = size.width * CHART_Y_AXIS_FRACTION
+        // 막대마다 같은 칸을 주고 칸 가운데에 그린다. 첫·마지막 막대가 그래프 영역 밖으로 나가지 않는다.
+        val slotCount = xLabels.size.coerceAtLeast(1)
+        val slotWidth = (size.width - axisEndX) / slotCount
+        val barWidthPx = minOf(BAR_WIDTH.toPx(), slotWidth * 0.6f)
+        val chartStartX = axisEndX + slotWidth / 2f
+        val stepX = slotWidth
 
         yLabels.forEachIndexed { i, label ->
             val y = chartHeight - i * stepY
@@ -1951,14 +1961,14 @@ private fun WeeklyBarChart(
             drawText(
                 measured,
                 topLeft = Offset(
-                    x = chartStartX - measured.size.width - Y_AXIS_PADDING.toPx(),
+                    x = axisEndX - measured.size.width - CHART_Y_LABEL_GAP.toPx(),
                     y = y - measured.size.height / 2f
                 )
             )
             drawLine(
                 color = onBackgroundColor.copy(alpha = 0.15f),
-                start = Offset(chartStartX, y),
-                end = Offset(chartEndX, y),
+                start = Offset(axisEndX, y),
+                end = Offset(size.width, y),
                 strokeWidth = 1.dp.toPx()
             )
         }
@@ -1972,7 +1982,7 @@ private fun WeeklyBarChart(
             val x = chartStartX + (i * stepX)
             val isSelected = entity.date == selectedDate
 
-            if (showLabels) {
+            if (showLabels && entity.labelText.isNotEmpty()) {
                 val labelMeasured = textMeasurer.measure(entity.labelText,labelStyle)
                 drawText(
                     labelMeasured,
@@ -1980,15 +1990,6 @@ private fun WeeklyBarChart(
                         x = x - labelMeasured.size.width / 2f,
                         chartHeight + 4.dp.toPx()
                     )
-                )
-            }
-
-            // 선택된 날짜 컬럼에 은은한 배경 하이라이트 (터치 피드백 — 캔버스 말풍선 아님)
-            if (isSelected) {
-                drawRect(
-                    color = highlightColor.copy(alpha = 0.12f),
-                    topLeft = Offset(x - stepX / 2f, 0f),
-                    size = Size(stepX, chartHeight)
                 )
             }
 
@@ -2005,8 +2006,8 @@ private fun WeeklyBarChart(
                             startY = wakeTimeY,
                             endY = bedTimeY
                         ),
-                        topLeft = Offset(x - BAR_WIDTH.toPx() / 2f, topY),
-                        size = Size(BAR_WIDTH.toPx(), barHeight),
+                        topLeft = Offset(x - barWidthPx / 2f, topY),
+                        size = Size(barWidthPx, barHeight),
                         cornerRadius = CornerRadius(16.dp.toPx()),
                         alpha = if (isSelected) 1f else 0.85f
                     )
@@ -2014,6 +2015,18 @@ private fun WeeklyBarChart(
                     bedTimeCount++
                     totalWakeTimeY += wakeTimeY
                     wakeTimeCount++
+                }
+
+                // 점수·잠들기까지처럼 값이 하나뿐인 지표는 바닥에서 올라오는 막대로 그린다.
+                val valueY = getY(chartHeight, entity.date, null)
+                if (valueY != null) {
+                    drawRoundRect(
+                        color = primaryColor,
+                        topLeft = Offset(x - barWidthPx / 2f, valueY),
+                        size = Size(barWidthPx, (chartHeight - valueY).coerceAtLeast(1f)),
+                        cornerRadius = CornerRadius(16.dp.toPx()),
+                        alpha = if (isSelected) 1f else 0.85f
+                    )
                 }
             }
         }
@@ -2023,15 +2036,15 @@ private fun WeeklyBarChart(
             val finalAverageWakeY = totalWakeTimeY / wakeTimeCount
             drawLine(
                 color = primaryColor,
-                start = Offset(chartStartX, finalAverageBedY),
-                end = Offset(chartEndX, finalAverageBedY),
+                start = Offset(axisEndX, finalAverageBedY),
+                end = Offset(size.width, finalAverageBedY),
                 strokeWidth = 2.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
             )
             drawLine(
                 color = secondaryColor,
-                start = Offset(chartStartX, finalAverageWakeY),
-                end = Offset(chartEndX, finalAverageWakeY),
+                start = Offset(axisEndX, finalAverageWakeY),
+                end = Offset(size.width, finalAverageWakeY),
                 strokeWidth = 2.dp.toPx(),
                 pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 6f))
             )
@@ -2114,7 +2127,7 @@ private fun SleepAdviceSection(
             }
             ReportContract.SleepAdviceUiState.Idle -> {
                 Text(
-                    text = "조언은 프리미엄 회원에게 제공됩니다.",
+                    text = "맞춤 조언은 프리미엄 회원에게 보여 드려요.",
                     style = MaterialTheme.typography.bodyText,
                     color = onBackground.copy(alpha = 0.5f)
                 )
@@ -2156,66 +2169,6 @@ private fun RecommendationFeedbackCaption(
         color = onBackground,
         modifier = Modifier.padding(horizontal = 8.dp),
     )
-}
-
-/**
- * 최근 N개월의 월별 평균 점수를 막대로 늘어놓는다(프리미엄 전용).
- *
- * "이 앱을 쓰기 시작한 뒤로 실제로 나아지고 있는지"를 긴 창에서 보여준다. 추세라고 부를 게
- * 없는 1개월 이하면 그리지 않는다. [PremiumReportSections]와 같은 블러+잠금 패턴을 재사용한다.
- */
-@Composable
-private fun LongTermTrendSection(
-    trend: List<ReportContract.MonthlyTrendPoint>,
-    isUserPremium: Boolean,
-    onUpgradeClicked: () -> Unit,
-) {
-    if (trend.size < 2) return
-    val pointUnit = stringResource(Res.string.report_unit_point)
-    val maxScore = trend.maxOf { it.averageScore }.coerceAtLeast(1)
-
-    val cardContent: @Composable () -> Unit = {
-        ReportInfoCard(title = stringResource(Res.string.report_long_term_trend_title)) {
-            Row(
-                modifier = Modifier.fillMaxWidth().height(72.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                trend.forEach { point ->
-                    Column(
-                        modifier = Modifier.weight(1f).fillMaxHeight(),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Bottom,
-                    ) {
-                        Text(
-                            text = "${point.averageScore}$pointUnit",
-                            style = MaterialTheme.typography.caption,
-                            color = onBackground,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth(0.5f)
-                                .fillMaxHeight(point.averageScore.toFloat() / maxScore)
-                                .background(primary, RoundedCornerShape(4.dp))
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "${point.month.month.number}월",
-                            style = MaterialTheme.typography.caption,
-                            color = onBackground.copy(alpha = 0.7f),
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    PremiumLockOverlay(
-        isLocked = !isUserPremium,
-        title = stringResource(Res.string.report_premium_lock_long_term_trend_title),
-        description = stringResource(Res.string.report_premium_lock_long_term_trend_description),
-        onUnlockClick = onUpgradeClicked,
-    ) { cardContent() }
 }
 
 /** 리포트 수치가 어떻게 계산되는지 설명하는 안내 카드. */
@@ -2313,11 +2266,19 @@ internal fun PremiumReportSections(
  * 무료 사용자에게도 주는 제한된 규칙 기반 요약이다(깊은 분석·실천 조언은 프리미엄 AI 카드).
  */
 @Composable
-private fun SleepStatusSummaryRow(reportData: ReportContract.ReportData) {
-    val summary = remember(reportData) { SleepStatusSummarizer.summarize(reportData) }
+private fun SleepStatusSummaryRow(
+    reportData: ReportContract.ReportData,
+    score: Int = reportData.sleepScore,
+    goalMinutes: Int = 450,
+) {
+    // 게이지에 보이는 점수와 같은 값으로 요약해야 "좋은 수면이었어요" 아래에 나쁜 태그만 붙는 모순이 없다.
+    // "충분히 잤어요"는 설문에서 고른 목표 수면 시간을 기준으로 한다.
+    val summary = remember(reportData, score, goalMinutes) { SleepStatusSummarizer.summarize(reportData, score, goalMinutes) }
     if (summary.points.isNotEmpty()) {
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             summary.points.forEach { point ->
+                // 잘된 점은 primary, 아쉬운 점은 warning 으로 칠한다.
+                val tint = if (point.isPositive) SleepTheme.primary else SleepTheme.warning
                 Text(
                     text = stringResource(
                         when (point) {
@@ -2327,12 +2288,17 @@ private fun SleepStatusSummaryRow(reportData: ReportContract.ReportData) {
                             SleepStatusSummarizer.Point.NOISY -> Res.string.report_status_point_noise
                             SleepStatusSummarizer.Point.SHORT_SLEEP -> Res.string.report_status_point_short
                             SleepStatusSummarizer.Point.LOW_EFFICIENCY -> Res.string.report_status_point_efficiency
+                            SleepStatusSummarizer.Point.QUICK_SLEEP_ONSET -> Res.string.report_status_point_quick_onset
+                            SleepStatusSummarizer.Point.ENOUGH_SLEEP -> Res.string.report_status_point_enough_sleep
+                            SleepStatusSummarizer.Point.GOOD_DEEP_SLEEP -> Res.string.report_status_point_good_deep
+                            SleepStatusSummarizer.Point.HIGH_EFFICIENCY -> Res.string.report_status_point_high_efficiency
+                            SleepStatusSummarizer.Point.RARELY_WOKE -> Res.string.report_status_point_rarely_woke
                         }
                     ),
                     style = MaterialTheme.typography.caption,
-                    color = SleepTheme.warning,
+                    color = tint,
                     modifier = Modifier
-                        .background(SleepTheme.warning.copy(alpha = 0.12f), RoundedCornerShape(50))
+                        .background(tint.copy(alpha = 0.12f), RoundedCornerShape(50))
                         .padding(horizontal = 10.dp, vertical = 4.dp),
                 )
             }
@@ -2340,3 +2306,29 @@ private fun SleepStatusSummaryRow(reportData: ReportContract.ReportData) {
     }
 }
 
+/**
+ * "내가 고른 고민: 잠들기 어려움 · 오늘 잠들기까지 23분" 한 줄.
+ * 온보딩 설문 답이 리포트에서 쓰이지 않는다는 피드백에 따라, 첫 번째 고민과 그에 맞는 오늘 지표를 보여 준다.
+ */
+@Composable
+private fun SurveyConcernLine(reportData: ReportContract.ReportData?, concerns: List<String>) {
+    val data = reportData ?: return
+    val concern = concerns.firstOrNull() ?: return
+    val (label, value) = when (concern) {
+        "sleep_latency" -> Res.string.report_concern_latency to
+            stringResource(Res.string.report_concern_latency_value, data.sleepLatencyMinutes.toInt())
+        "frequent_waking" -> Res.string.report_concern_waking to
+            stringResource(Res.string.report_concern_waking_value, data.wakeCount)
+        "noise_sensitive" -> Res.string.report_concern_noise to
+            stringResource(Res.string.report_concern_noise_value, data.avgNoise.toInt())
+        "tired_on_waking" -> Res.string.report_concern_tired to
+            stringResource(Res.string.report_concern_tired_value, (data.sleepMinutes / 60).toInt(), (data.sleepMinutes % 60).toInt())
+        else -> return
+    }
+    Text(
+        text = stringResource(Res.string.report_concern_format, stringResource(label), value),
+        style = MaterialTheme.typography.caption,
+        color = SleepTheme.textSecondary,
+        textAlign = TextAlign.Center,
+    )
+}

@@ -27,6 +27,7 @@ import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
+import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 import com.soundsleeper.app.service_new.AuthService
 import java.time.LocalDateTime
@@ -41,9 +42,7 @@ import java.time.LocalDateTime
  * 동기적으로 디스패치하므로, 필터(스레드 전환 없이)가 없어도 이 방식으로 충분하다.
  * [EnableWebSecurity]는 `@AuthenticationPrincipal` 인자 리졸버를 이 슬라이스 컨텍스트에
  * 등록하기 위해서만 필요하다(실제 보안 규칙은 적용되지 않는다 — addFilters=false).
- * [JwtTokenProvider]는 `@Component`인
- * [com.soundsleeper.app.config.JwtAuthenticationFilter]가 생성자 의존성으로 필요로 해서
- * (필터 자체가 적용되지 않아도 빈은 만들어져야 한다) 목으로만 채워 둔다.
+ * [JwtTokenProvider]는 슬라이스에 함께 올라오는 보안 설정이 의존할 수 있어 목으로만 채워 둔다.
  */
 @WebMvcTest(AuthController::class)
 @AutoConfigureMockMvc(addFilters = false)
@@ -55,9 +54,6 @@ class AuthControllerTest {
 
     @MockitoBean
     private lateinit var authService: AuthService
-
-    @MockitoBean
-    private lateinit var reviewerAuthService: com.soundsleeper.app.service_new.ReviewerAuthService
 
     @MockitoBean
     private lateinit var jwtTokenProvider: JwtTokenProvider
@@ -135,5 +131,10 @@ class AuthControllerTest {
                 .header("X-Social-Token", "Bearer raw-token")
         )
             .andExpect(status().isGone)
+            // 앱(WithdrawnAccountResponse DTO)은 이 키 이름 그대로 읽는다. "restorable" 로 바뀌면
+            // 앱이 본문을 못 읽어 복구 다이얼로그가 반복되던 문제가 다시 생긴다.
+            .andExpect(jsonPath("$.isRestorable").value(true))
+            .andExpect(jsonPath("$.restorableUntil").isString)
+            .andExpect(jsonPath("$.message").isString)
     }
 }

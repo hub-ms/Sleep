@@ -28,9 +28,6 @@ class UserEntity(
 
     var email: String? = null,
 
-    @Column(name = "email_verified", nullable = false)
-    var emailVerified: Boolean = false,
-
     @Column(nullable = false)
     var isActive: Boolean = true,
 

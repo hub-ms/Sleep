@@ -1,5 +1,10 @@
 package com.soundsleeper.app.ui.setting
 
+import com.soundsleeper.app.resources.guest_benefit_early_bird
+import com.soundsleeper.app.resources.guest_benefit_backup
+import com.soundsleeper.app.resources.guest_benefit_title
+import com.soundsleeper.app.resources.ic_check
+import com.soundsleeper.app.resources.ic_report
 import com.soundsleeper.app.ui.component.EarlyBirdBanner
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -31,7 +36,6 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.domain.model.User
 import com.soundsleeper.app.enum_.AuthProvider
-import com.soundsleeper.app.enum_.LoginButtonType
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.auth_restore_account
 import com.soundsleeper.app.resources.auth_unusable_account_title
@@ -131,7 +135,8 @@ fun SettingContent(
         // 게스트에게는 로그인 버튼 바로 위에서 "지금 가입하면 얼리버드 요금"을, 회원에게는
         // 메뉴 위에서 "얼리버드 요금 확보"를 보여준다(가입일 기준 코호트라 가입 자체가 혜택).
         settingState.earlyBird?.let {
-            EarlyBirdBanner(status = it, modifier = Modifier.padding(vertical = 8.dp))
+            // 아래 소셜 로그인 버튼 묶음(가로 8dp 안쪽)과 폭을 맞춘다.
+            EarlyBirdBanner(status = it, modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp))
         }
         if(isGuest) {
             Column(
@@ -142,21 +147,24 @@ fun SettingContent(
             ) {
                 LoginButton(
                     method = AuthMethod.Member(provider = AuthProvider.KAKAO),
-                    shape = LoginButtonType.FullWidth,
                     onClick = {
                         onSocialLogin(AuthProvider.KAKAO)
                     }
                 )
                 LoginButton(
                     method = AuthMethod.Member(provider = AuthProvider.GOOGLE),
-                    shape = LoginButtonType.FullWidth,
                     onClick = {
                         onSocialLogin(AuthProvider.GOOGLE)
                     }
                 )
             }
+            // 로그인하면 무엇이 좋아지는지 알려 준다(게스트에게만).
+            GuestLoginBenefitsCard(
+                showEarlyBird = settingState.earlyBird != null,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 12.dp),
+            )
             // 로그인 버튼과 아래 설정 메뉴 카드가 붙어 보이지 않게 띄운다.
-            Spacer(Modifier.height(24.dp))
+            Spacer(Modifier.height(12.dp))
             authState.withdrawnAccountMessage?.let { message ->
                 val restorable = authState.isWithdrawnAccountRestorable
                 CustomDialog(
@@ -201,19 +209,18 @@ fun SettingContent(
                 title = stringResource(Res.string.mypage_sleep_alarm_setting),
                 onClick = onNavigateToSleepSetting
             )
-            if (!isGuest) {
-                SettingItem(
-                    icon = painterResource(Res.drawable.ic_premium),
-                    title = if (isPremium) stringResource(Res.string.mypage_premium_cancel)
-                    else stringResource(Res.string.mypage_premium_subscribe),
-                    onClick = {
-                        settingViewModel.sendIntent(
-                            if (isPremium) SettingContract.Intent.ClickManageSubscription
-                            else SettingContract.Intent.ClickSubscribe
-                        )
-                    }
-                )
-            }
+            // 게스트에게도 보여 준다. 페이월은 로그인 없이 볼 수 있고, 결제 버튼을 누를 때만 로그인을 요구한다.
+            SettingItem(
+                icon = painterResource(Res.drawable.ic_premium),
+                title = if (isPremium) stringResource(Res.string.mypage_premium_cancel)
+                else stringResource(Res.string.mypage_premium_subscribe),
+                onClick = {
+                    settingViewModel.sendIntent(
+                        if (isPremium) SettingContract.Intent.ClickManageSubscription
+                        else SettingContract.Intent.ClickSubscribe
+                    )
+                }
+            )
             SettingItem(
                 icon = painterResource(Res.drawable.ic_comment),
                 title = stringResource(Res.string.mypage_leave_review),
@@ -234,7 +241,9 @@ fun SettingContent(
             )
             SettingItem(
                 icon = painterResource(Res.drawable.ic_info),
-                title = stringResource(Res.string.mypage_version_info),
+                // "버전 정보 1.0.0" — 현재 설치된 버전을 숫자로 함께 보여 준다(-debug 같은 접미사는 뗀다).
+                title = stringResource(Res.string.mypage_version_info) +
+                    settingState.currentVersion.displayVersion().let { if (it.isEmpty()) "" else " $it" },
                 trailingText = when {
                     settingState.isCheckingVersion -> stringResource(Res.string.setting_version_checking)
                     settingState.isLatestVersion -> stringResource(Res.string.setting_version_latest)
@@ -361,6 +370,53 @@ fun SettingItem(
                 tint = SleepTheme.onBackground.copy(alpha = 0.6f),
                 modifier = Modifier.size(IconSize.Default)
             )
+        }
+    }
+}
+
+/** "1.0.0-debug" → "1.0.0". 숫자와 점으로 된 앞부분만 남긴다. */
+internal fun String.displayVersion(): String =
+    Regex("""^\d+(\.\d+)*""").find(trim())?.value.orEmpty()
+
+/** 게스트 마이페이지의 "로그인하면 이런 점이 좋아요" 카드. */
+@Composable
+private fun GuestLoginBenefitsCard(showEarlyBird: Boolean, modifier: Modifier = Modifier) {
+    val benefits = buildList {
+        add(Res.drawable.ic_report to Res.string.guest_benefit_backup)
+        if (showEarlyBird) add(Res.drawable.ic_check to Res.string.guest_benefit_early_bird)
+    }
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = surface.copy(alpha = 0.6f)),
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Text(
+                text = stringResource(Res.string.guest_benefit_title),
+                style = MaterialTheme.typography.bodyHighlight,
+                color = onBackground,
+            )
+            benefits.forEach { (icon, text) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        painter = painterResource(icon),
+                        contentDescription = null,
+                        tint = primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = stringResource(text),
+                        style = MaterialTheme.typography.bodyText,
+                        color = onBackground,
+                    )
+                }
+            }
         }
     }
 }

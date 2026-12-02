@@ -15,6 +15,9 @@
     <!-- 기상 알람 백업(WakeAlarmFallbackReceiver)이 측정 서비스 프로세스가 죽어도
          정확한 시각에 울리도록 한다. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <!-- 수면 측정 가이드의 "배터리 사용 제한 없음" 카드가 앱 전용 시스템 허용 팝업을 띄운다.
+         밤새 측정하는 수면 기록이 핵심 기능이라 Play 정책의 허용 사례에 해당하며, Play Console 선언이 필요하다. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />
     <uses-permission
@@ -31,9 +34,18 @@
         tools:node="remove" />
     <uses-permission
         android:name="android.permission.USE_FINGERPRINT"
-        tools:node="remove" />
+        tools:node="remove"
+        tools:ignore="DeprecatedPermission" />
     <uses-permission
         android:name="com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE"
+        tools:node="remove" />
+    <uses-feature
+        android:name="android.hardware.npu"
+        tools:node="remove" />
+    <!-- play-core assetpacks(LiteRT 가 끌어옴)의 비활성 서비스가 dataSync 포그라운드 서비스 권한을 함께 가져온다.
+         앱은 에셋 팩을 쓰지 않으므로 권한·서비스를 모두 빼서 Play Console 의 dataSync FGS 선언 대상에서 제외한다. -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"
         tools:node="remove" />
 
 
@@ -53,6 +65,7 @@
         <activity
             android:name="com.soundsleeper.app.MainActivity"
             android:launchMode="singleTop"
+            android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|uiMode|fontScale|density"
             android:windowSoftInputMode="adjustResize"
             android:exported="true">
@@ -75,10 +88,6 @@
                     android:scheme="kakao${KAKAO_NATIVE_APP_KEY}" />
             </intent-filter>
         </activity>
-        <provider
-            android:name="androidx.startup.InitializationProvider"
-            android:authorities="${applicationId}.androidx-startup"
-            android:exported="false" />
         <service
             android:name="com.soundsleeper.app.platform.SleepTrackingService"
             android:foregroundServiceType="microphone"
@@ -86,9 +95,6 @@
 
         <receiver
             android:name="com.soundsleeper.app.platform.BedtimeReminderReceiver"
-            android:exported="false" />
-        <receiver
-            android:name="com.soundsleeper.app.platform.TrialReminderReceiver"
             android:exported="false" />
         <receiver
             android:name="com.soundsleeper.app.platform.BootCompletedReceiver"
@@ -100,17 +106,5 @@
         <receiver
             android:name="com.soundsleeper.app.platform.WakeAlarmFallbackReceiver"
             android:exported="false" />
-        <!-- 홈 화면 위젯: 최근 수면 요약 + "수면 시작" 버튼. 시스템(런처)이 갱신 브로드캐스트를 보내므로 exported. -->
-        <receiver
-            android:name="com.soundsleeper.app.widget.SleepWidgetProvider"
-            android:exported="true"
-            android:label="@string/widget_title">
-            <intent-filter>
-                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
-            </intent-filter>
-            <meta-data
-                android:name="android.appwidget.provider"
-                android:resource="@xml/sleep_widget_info" />
-        </receiver>
     </application>
 </manifest>

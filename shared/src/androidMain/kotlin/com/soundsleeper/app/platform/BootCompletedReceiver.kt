@@ -35,13 +35,13 @@ class BootCompletedReceiver : BroadcastReceiver() {
         }
         QaLog.log(QaEvent.BOOT_REARM, "target" to "bedtime_reminder", "rearmed" to isReminderEnabled)
 
-        val trialRearmed = AndroidTrialReminderScheduler(context.applicationContext).rearmAfterBoot()
-        QaLog.log(QaEvent.BOOT_REARM, "target" to "trial_reminder", "rearmed" to trialRearmed)
-
         // AlarmManager로 건 알람은 전부 재부팅으로 사라진다 — 측정이 끊긴 채로 재부팅됐다면
         // (ActiveSessionStore에 세션이 남아있다면) 기상 알람 백업도 다시 걸어야 한다.
         // 예정 시각이 이미 지났으면 AlarmManager가 즉시 울려 늦게라도 알람이 울리게 한다.
-        FallbackGuard.peekActiveSession(context)?.let { session ->
+        // 측정 중 기상 알람을 꺼 둔 세션이면 다시 걸지 않는다.
+        FallbackGuard.peekActiveSession(context)
+            ?.takeIf { FallbackGuard.isActiveSessionAlarmEnabled(context) }
+            ?.let { session ->
             val triggerAtMillis = session.startTimeMillis + session.duration * 60_000L
             AndroidWakeAlarmScheduler(context.applicationContext)
                 .schedule(session.sessionId, triggerAtMillis)

@@ -39,13 +39,17 @@ fun SleepScoreColors.getColorForScore(score: Int): Color = when {
     else -> poor
 }
 
-/** 수면 단계 4색 — 차트/링 UI에서 서로 구분되도록 색상환에서 떨어뜨려 지정. */
+/**
+ * 수면 단계 4색 — 아침에 막 일어난 눈으로 봐도 단계가 바로 갈리도록 색상(hue)을 크게 떨어뜨렸다.
+ * 깊은 잠은 묵직한 인디고, 렘은 청록, 얕은 잠은 연보라, 깸은 따뜻한 앰버. 어두운 배경(#0B0C1E)에서
+ * 네 색 모두 밝기 대비가 충분하다. (직전엔 primary 한 색의 진하기만 달라 작은 차트에서 구분이 어려웠다.)
+ */
 @Immutable
 data class SleepStageColors(
-    val awake: Color = Color(0xFFFF8A80), // 파스텔 핑크 - 가장 먼저 인지되는 색
-    val light: Color = Color(0xFFB388FF), // 라이트 퍼플 - 아이콘 연보라와 매칭
-    val rem: Color = Color(0xFF00E5FF),   // 네온 시안 - 활발한 뇌 활동
-    val deep: Color = Color(0xFF3D5AFE)   // 오션 블루 - 차분하고 묵직함
+    val awake: Color = Color(0xFFFFB547),
+    val light: Color = Color(0xFFB9A8FF),
+    val rem: Color = Color(0xFF3DD9C5),
+    val deep: Color = Color(0xFF5B6CFF),
 )
 /** 수면 단계별 색. */
 fun SleepStageColors.getColorForStage(stageType: SleepStageType): Color = when (stageType) {

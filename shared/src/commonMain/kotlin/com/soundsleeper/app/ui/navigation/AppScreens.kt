@@ -1,6 +1,17 @@
 @file:OptIn(ExperimentalStdlibApi::class)
 
 package com.soundsleeper.app.ui.navigation
+import com.soundsleeper.app.util.SleepAdviceAnalyzer
+import com.soundsleeper.app.resources.permission_disclosure_continue
+import com.soundsleeper.app.resources.permission_disclosure_mic_desc
+import com.soundsleeper.app.resources.permission_disclosure_mic_title
+import com.soundsleeper.app.resources.permission_disclosure_notification_desc
+import com.soundsleeper.app.resources.permission_disclosure_notification_title
+import com.soundsleeper.app.resources.common_later
+import com.soundsleeper.app.ui.component.DialogInfoItem
+import com.soundsleeper.app.resources.permission_disclosure_title
+import com.soundsleeper.app.ui.component.SleepSnackbarHost
+import com.soundsleeper.app.ui.component.showInfo
 import com.soundsleeper.app.ui.onboarding.onboardingSurveyQuestions
 import com.soundsleeper.app.ui.onboarding.OnboardingDiagnosisContent
 import com.soundsleeper.app.ui.onboarding.OnboardingDiagnosis
@@ -65,7 +76,6 @@ import com.soundsleeper.app.ui.onboarding.SignUpContent
 import com.soundsleeper.app.ui.onboarding.SplashContent
 import com.soundsleeper.app.util.MusicRecommendationRules
 import com.soundsleeper.app.util.PreferencesKeys
-import com.soundsleeper.app.util.SleepAdviceAnalyzer
 import com.russhwolf.settings.ObservableSettings
 import com.soundsleeper.app.enum_.LegalType
 import org.koin.compose.koinInject
@@ -92,8 +102,6 @@ import com.soundsleeper.app.ui.component.DialogEmphasis
 import com.soundsleeper.app.ui.component.MockDataBanner
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.common_confirm_short
-import com.soundsleeper.app.resources.wave_headphone_notice_title
-import com.soundsleeper.app.resources.wave_headphone_notice_message
 import com.soundsleeper.app.resources.tracking_interrupted_session_title
 import com.soundsleeper.app.resources.tracking_interrupted_session_message
 import com.soundsleeper.app.resources.tracking_mic_permission_denied_title
@@ -170,8 +178,7 @@ object OnboardingSurveyScreen : Screen {
                         value.joinToString(",")
                     )
                 }
-                // 설문 답은 홈 음악 추천(MusicRecommendationRules.personalized), 맞춤 뇌파음 성향
-                // (AdaptiveBrainwaveSelector.profileFromSurvey), 데모 리포트에서 읽어 쓴다.
+                // 설문 답은 홈 음악 추천(MusicRecommendationRules.personalized)과 데모 리포트에서 읽어 쓴다.
                 analytics.track(AnalyticsEvent.OnboardingComplete(skipped = false))
                 // 마지막 설문 버튼("내 수면 리포트 보러 가기") → 답을 바탕으로 한 맞춤 진단 결과.
                 navigator.push(OnboardingDiagnosisScreen)
@@ -200,23 +207,35 @@ object OnboardingDiagnosisScreen : Screen {
     override fun Content() {
         val navigator = LocalNavigator.currentOrThrow
         val settings = koinInject<ObservableSettings>()
-        val diagnosis = remember {
-            val answers = onboardingSurveyQuestions.associate { question ->
-                question.key to settings
-                    .getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey(question.key))
-                    .orEmpty()
-                    .split(',')
-                    .filter { it.isNotBlank() }
-                    .toSet()
-            }
-            OnboardingDiagnosis.from(answers)
-        }
+        val diagnosis = remember { readSurveyDiagnosis(settings) }
         OnboardingDiagnosisContent(
             diagnosis = diagnosis,
             onStart = { navigator.push(SignUpScreen) },
         )
     }
 }
+
+/** 저장된 온보딩 설문 답으로 진단 결과를 만든다(진단 화면과 홈 추천이 같은 결과를 쓴다). */
+private fun readSurveyDiagnosis(settings: ObservableSettings): OnboardingDiagnosis {
+    val answers = onboardingSurveyQuestions.associate { question ->
+        question.key to settings
+            .getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey(question.key))
+            .orEmpty()
+            .split(',')
+            .filter { it.isNotBlank() }
+            .toSet()
+    }
+    return OnboardingDiagnosis.from(answers)
+}
+
+/** 저장된 온보딩 설문 답 key 전부(고민·목표·바라는 변화). 추천 규칙에 넘긴다. */
+private fun readSurveyAnswerKeys(settings: ObservableSettings): Set<String> =
+    onboardingSurveyQuestions.flatMap { question ->
+        settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey(question.key))
+            .orEmpty()
+            .split(',')
+            .filter { it.isNotBlank() }
+    }.toSet()
 
 /** 가입/로그인. 예전에는 온보딩 페이저 마지막 장에 얹혀 있었다. */
 @ExperimentalTime
@@ -244,16 +263,6 @@ object SignUpScreen : Screen {
                 authViewModel.sendIntent(AuthContract.Intent.WithdrawnAccountDismissed)
             },
             onMessageShown = { authViewModel.sendIntent(AuthContract.Intent.MessageShown) },
-            // 스토어 심사용: 빈 곳 3탭 → 빌드에 주입된 심사 계정으로 로그인. 키 없이 만든 빌드에선 꺼진다.
-            onTripleTap = if (appConfig.reviewerQuickLoginEnabled) {
-                {
-                    authViewModel.sendIntent(
-                        AuthContract.Intent.ReviewerLoginSubmitted(appConfig.reviewerEmail, appConfig.reviewerPassword)
-                    )
-                }
-            } else {
-                null
-            },
         )
         LaunchedEffect(Unit) {
             authViewModel.effect.collect { effect ->
@@ -340,12 +349,15 @@ object SignUpLoadingScreen : Screen {
         val navigator = LocalNavigator.currentOrThrow
         val authViewModel = koinScreenModel<AuthViewModel>()
 
-        LaunchedEffect(Unit) {
-            delay(1200.milliseconds)
-            authViewModel.consumeSignUpPending()
-            navigator.replaceAll(PaywallScreen(fromSignUp = true, trigger = PaywallTrigger.SIGN_UP))
-        }
-        SignUpLoadingContent()
+        val authState by authViewModel.state.collectAsState()
+        // 처음 가입한 사람에게만 오는 화면(가입 축하). "시작하기"를 누르면 페이월로 간다.
+        SignUpLoadingContent(
+            nickname = authState.user?.nickname,
+            onStart = {
+                authViewModel.consumeSignUpPending()
+                navigator.replaceAll(PaywallScreen(fromSignUp = true, trigger = PaywallTrigger.SIGN_UP))
+            },
+        )
     }
 }
 
@@ -380,33 +392,36 @@ data class HomeScreen(
         val chatViewModel = koinScreenModel<ChatViewModel>()
         val settingViewModel = koinScreenModel<SettingViewModel>()
         val isGuest = !authState.isAuthenticated || authState.userType is User.AuthInfo.Guest
-        // 게스트가 프리미엄 잠금 음원을 눌렀을 때: 구독하려면 먼저 로그인해야 한다고 알린다.
-        // (게스트는 페이월에서 결제를 눌러도 로그인으로 돌려보내지므로, 페이월을 거치지 않고 바로 안내한다.)
-        var showGuestLoginDialog by remember { mutableStateOf(false) }
-        // 잠긴 음원을 눌렀을 때: 게스트는 로그인 안내 다이얼로그, 회원은 페이월.
+        // 잠긴 음원을 눌렀을 때: 게스트도 회원과 똑같이 페이월로 보낸다. 로그인은 페이월에서
+        // 실제로 결제 버튼을 누를 때만 요구한다(PaywallContract.Effect.RequireLogin).
         val onLockedTrackClicked: () -> Unit = {
-            if (isGuest) showGuestLoginDialog = true
-            else navigator.push(PaywallScreen(trigger = PaywallTrigger.LOCKED_MUSIC))
+            navigator.push(PaywallScreen(trigger = PaywallTrigger.LOCKED_MUSIC))
         }
-        // "오늘의 추천" — ReportViewModel 은 init 에서 이미 최신 세션을 불러와 있으므로(싱글톤이라
-        // 리포트 탭을 안 들어가도 채워져 있다) 별도 조회 없이 그 결과만 재사용해 판정→추천 트랙을 뽑는다.
+        // 수면 빚 카드는 ReportViewModel(싱글톤, init 에서 최신 세션을 불러 둔다)의 결과를 쓴다.
         val homeReportState by reportViewModel.state.collectAsState()
-        // 전날(최신) 실측 기록의 판정 + 온보딩 설문 답을 합쳐 맞춤 추천을 만든다. 데모 리포트(isPreview)는
-        // 실측이 아니므로 판정에 쓰지 않고, 기록이 없으면 설문 기반(그것도 없으면 기본) 추천만 보여 준다.
-        val surveyAnswerKeys = remember {
-            listOf("sleep_concern", "desired_change").flatMap { key ->
-                settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey(key))
-                    ?.split(",")
-                    ?.filter { it.isNotBlank() }
-                    .orEmpty()
+        // "오늘의 추천" — 온보딩 "설문으로 본 나의 수면" 화면에서 보여 준 추천 음원을 그대로 쓴다.
+        // 설문을 건너뛰었으면 기본 추천을 보여 준다.
+        // 측정 기록이 생기면 최근 밤의 판정(잠들기 오래 걸림 등)과 설문 답을 함께 반영한다.
+        // 예전에는 판정 자리에 빈 목록을 넘겨, 기록이 쌓여도 추천이 설문 결과 그대로였다.
+        val latestRealReport = homeReportState.reportData?.takeIf { !homeReportState.isPreview }
+        val surveyMusicNames = remember(latestRealReport?.sessionId) {
+            val findings = latestRealReport
+                ?.let { data -> SleepAdviceAnalyzer.analyze(data).map { it.code } }
+                .orEmpty()
+            if (findings.isEmpty()) {
+                readSurveyDiagnosis(settings).recommendedMusic.ifEmpty {
+                    MusicRecommendationRules.personalized(
+                        emptyList(), emptyList(), limit = OnboardingDiagnosis.MAX_RECOMMENDED_MUSIC,
+                    )
+                }
+            } else {
+                MusicRecommendationRules.personalized(
+                    findings, readSurveyAnswerKeys(settings), limit = OnboardingDiagnosis.MAX_RECOMMENDED_MUSIC,
+                )
             }
         }
-        val recommendedMusic = remember(homeReportState.reportData, homeReportState.isPreview, homeReportState.musicEffects, musicState.musicList) {
-            val data = homeReportState.reportData?.takeIf { !homeReportState.isPreview }
-            val findingCodes = data?.let { SleepAdviceAnalyzer.analyze(it).map { f -> f.code } }.orEmpty()
-            // "내 음원 효과"에서 나에게 잘 들었던 음원을 맨 앞에 둔다.
-            val helpful = homeReportState.musicEffects?.helpfulTrackNames().orEmpty()
-            MusicRecommendationRules.personalized(findingCodes, surveyAnswerKeys, provenFirst = helpful)
+        val recommendedMusic = remember(surveyMusicNames, musicState.musicList) {
+            surveyMusicNames
                 .mapNotNull { name -> musicState.musicList.find { it.musicName == name } }
                 // 뇌파는 메인 트랙이 아니라 겹쳐 트는 레이어라 추천 카드에 올리지 않는다.
                 .filter { it.category != MusicCategory.WAVE }
@@ -420,9 +435,8 @@ data class HomeScreen(
         var showInterruptedSessionDialog by remember { mutableStateOf(false) }
         // 측정을 시작하려 했지만 마이크 권한이 없어 거부됐을 때 띄우는 안내.
         var showMicPermissionDialog by remember { mutableStateOf(false) }
-        // 뇌파(WAVE) 트랙을 처음 켤 때 헤드폰 필요 안내.
-        var showWaveHeadphoneNotice by remember { mutableStateOf(false) }
-
+        // 마이크 권한 사전 고지(Play 정책: 민감 권한은 시스템 팝업 전에 앱이 쓰임새를 먼저 알려야 한다).
+        var showPermissionDisclosure by remember { mutableStateOf(false) }
         /**
          * 권한/배터리 최적화 확인이 끝나 실제로 측정을 시작해도 되는 지점에서 호출한다.
          * 첫 측정이라 수면 측정 가이드를 아직 보여준 적이 없으면, 바로 측정을 시작하는 대신
@@ -464,10 +478,15 @@ data class HomeScreen(
             )
 
             if (!current.isAllGranted()) {
-                // 앱이 만든 안내 시트 대신 안드로이드 기본 권한 대화상자를 띄운다.
+                pendingMusicName = musicName
+                // 마이크가 아직 없으면 시스템 팝업 전에 왜 쓰는지(소리 크기·호흡 분석, 녹음 파일 저장 안 함)를
+                // 먼저 알린다. 예전에는 시스템 팝업만 바로 띄워서 심사에서 "사전 고지 없음"으로 걸릴 수 있었다.
+                if (!current.audio) {
+                    showPermissionDisclosure = true
+                    return
+                }
                 // 결과는 위 rememberPermissionHandler 콜백으로 들어오고, 아래 LaunchedEffect 가
                 // 전부 허용된 것을 보면 원래 하려던 측정으로 이어 간다.
-                pendingMusicName = musicName
                 hasPendingStart = true
                 permissionProbe.requestTrackingPermissions()
                 return
@@ -529,9 +548,7 @@ data class HomeScreen(
             musicViewModel.effect.collect { effect ->
                 when (effect) {
                     MusicContract.Effect.NavigateToPaywall ->
-                        if (isGuest) showGuestLoginDialog = true
-                        else navigator.push(PaywallScreen(trigger = PaywallTrigger.LOCKED_MUSIC))
-                    MusicContract.Effect.ShowWaveHeadphoneNotice -> showWaveHeadphoneNotice = true
+                        navigator.push(PaywallScreen(trigger = PaywallTrigger.LOCKED_MUSIC))
                 }
             }
         }
@@ -630,9 +647,6 @@ data class HomeScreen(
                         onMusicSelected = { music ->
                             musicViewModel.sendIntent(MusicContract.Intent.MusicSelected(music))
                         },
-                        onWaveOverlayToggled = { music ->
-                            musicViewModel.sendIntent(MusicContract.Intent.WaveOverlayToggled(music))
-                        },
                         onToggleFavorite = { music ->
                             musicViewModel.sendIntent(MusicContract.Intent.ToggleFavorite(music))
                         },
@@ -676,6 +690,7 @@ data class HomeScreen(
                         onSetBedtimeReminder = { time ->
                             alarmViewModel.sendIntent(AlarmContract.Intent.SetBedtimeReminder(time.hour, time.minute))
                         },
+                        nickname = authState.user?.nickname,
                     )
                 }
             }
@@ -688,16 +703,6 @@ data class HomeScreen(
             )
         }
 
-        // 홈 화면 위젯의 "수면 시작"으로 앱이 열렸으면, 버튼을 누른 것과 같은 경로로 측정을 시작한다.
-        // 이미 측정 중이면(위젯을 두 번 누른 경우 등) 요청만 비우고 무시한다.
-        val quickStartPending by QuickStartRequest.pending.collectAsState()
-        LaunchedEffect(quickStartPending) {
-            if (quickStartPending && QuickStartRequest.consume() && !trackingState.isTracking) {
-                homeViewModel.sendIntent(HomeContract.Intent.SelectBottomTab(HomeTab.HOME))
-                requestPermission(musicState.selectedMusic?.musicName)
-            }
-        }
-
         // 시스템 권한 대화상자에서 전부 허용되면 원래 하려던 측정으로 이어 간다.
         // 사용자가 다시 "수면 시작"을 누르게 만들면 방금 한 동작이 헛수고처럼 느껴진다.
         LaunchedEffect(permissionState, hasPendingStart) {
@@ -707,6 +712,34 @@ data class HomeScreen(
             }
         }
 
+        if (showPermissionDisclosure) {
+            CustomDialog(
+                onDismissRequest = { showPermissionDisclosure = false },
+                title = stringResource(Res.string.permission_disclosure_title),
+                confirm = DialogAction(
+                    text = stringResource(Res.string.permission_disclosure_continue),
+                    emphasis = DialogEmphasis.Filled,
+                    onClick = {
+                        showPermissionDisclosure = false
+                        hasPendingStart = true
+                        permissionProbe.requestTrackingPermissions()
+                    },
+                ),
+                dismiss = DialogAction(
+                    text = stringResource(Res.string.common_later),
+                    onClick = { showPermissionDisclosure = false },
+                ),
+            ) {
+                DialogInfoItem(
+                    title = stringResource(Res.string.permission_disclosure_mic_title),
+                    description = stringResource(Res.string.permission_disclosure_mic_desc),
+                )
+                DialogInfoItem(
+                    title = stringResource(Res.string.permission_disclosure_notification_title),
+                    description = stringResource(Res.string.permission_disclosure_notification_desc),
+                )
+            }
+        }
         if (showMicPermissionDialog) {
             CustomDialog(
                 onDismissRequest = { showMicPermissionDialog = false },
@@ -733,37 +766,6 @@ data class HomeScreen(
                 confirm = DialogAction(
                     text = stringResource(Res.string.common_confirm_short),
                     onClick = { showInterruptedSessionDialog = false },
-                ),
-            )
-        }
-        if (showGuestLoginDialog) {
-            CustomDialog(
-                onDismissRequest = { showGuestLoginDialog = false },
-                title = stringResource(Res.string.guest_premium_login_title),
-                message = stringResource(Res.string.guest_premium_login_message),
-                confirm = DialogAction(
-                    text = stringResource(Res.string.guest_premium_login_confirm),
-                    emphasis = DialogEmphasis.Filled,
-                    onClick = {
-                        showGuestLoginDialog = false
-                        // 마이페이지 탭에 카카오·구글 로그인 버튼이 있다.
-                        homeViewModel.sendIntent(HomeContract.Intent.SelectBottomTab(HomeTab.MYPAGE))
-                    },
-                ),
-                dismiss = DialogAction(
-                    text = stringResource(Res.string.common_cancel),
-                    onClick = { showGuestLoginDialog = false },
-                ),
-            )
-        }
-        if (showWaveHeadphoneNotice) {
-            CustomDialog(
-                onDismissRequest = { showWaveHeadphoneNotice = false },
-                title = stringResource(Res.string.wave_headphone_notice_title),
-                message = stringResource(Res.string.wave_headphone_notice_message),
-                confirm = DialogAction(
-                    text = stringResource(Res.string.common_confirm_short),
-                    onClick = { showWaveHeadphoneNotice = false },
                 ),
             )
         }
@@ -797,14 +799,11 @@ data class TrackingScreen(
 
         val coroutineScope = rememberCoroutineScope()
         val pagerState = rememberPagerState(pageCount = { 2 })
-        // 뇌파(WAVE) 트랙을 처음 켤 때 헤드폰 필요 안내.
-        var showWaveHeadphoneNotice by remember { mutableStateOf(false) }
 
         LaunchedEffect(musicViewModel) {
             musicViewModel.effect.collect { effect ->
                 when (effect) {
                     MusicContract.Effect.NavigateToPaywall -> navigator.push(PaywallScreen(trigger = PaywallTrigger.LOCKED_MUSIC))
-                    MusicContract.Effect.ShowWaveHeadphoneNotice -> showWaveHeadphoneNotice = true
                 }
             }
         }
@@ -851,27 +850,19 @@ data class TrackingScreen(
             onFinishTracking = { trackingViewModel.sendIntent(TrackingContract.Intent.FinishTracking) },
             onTogglePlaying = { musicViewModel.sendIntent(MusicContract.Intent.TogglePlaying) },
             onMusicSelected = { music -> musicViewModel.sendIntent(MusicContract.Intent.MusicSelected(music)) },
-            onWaveOverlayToggled = { music -> musicViewModel.sendIntent(MusicContract.Intent.WaveOverlayToggled(music)) },
             onSendMusicIntent = { intent -> musicViewModel.sendIntent(intent) },
             onToggleFavorite = { music -> musicViewModel.sendIntent(MusicContract.Intent.ToggleFavorite(music)) },
             isUserPremium = isUserPremium,
             onLockedTrackClicked = { navigator.push(PaywallScreen(trigger = PaywallTrigger.LOCKED_MUSIC)) },
-            onChangeAlarmHour = { hour -> alarmViewModel.sendIntent(AlarmContract.Intent.ChangeAlarmHour(hour)) },
-            onChangeAlarmMinute = { minute, index ->
-                alarmViewModel.sendIntent(AlarmContract.Intent.ChangeAlarmMinute(minute, index))
+            onSetAlarmTime = { hour, minute, enable ->
+                alarmViewModel.sendIntent(AlarmContract.Intent.SetAlarmTime(hour, minute, enable))
+            },
+            onDisableAlarm = {
+                if (alarmViewModel.state.value.isAlarmEnabled) {
+                    alarmViewModel.sendIntent(AlarmContract.Intent.ToggleAlarm)
+                }
             },
         )
-        if (showWaveHeadphoneNotice) {
-            CustomDialog(
-                onDismissRequest = { showWaveHeadphoneNotice = false },
-                title = stringResource(Res.string.wave_headphone_notice_title),
-                message = stringResource(Res.string.wave_headphone_notice_message),
-                confirm = DialogAction(
-                    text = stringResource(Res.string.common_confirm_short),
-                    onClick = { showWaveHeadphoneNotice = false },
-                ),
-            )
-        }
     }
 }
 
@@ -907,6 +898,7 @@ object WakeUpScreen : Screen {
                     is AlarmContract.Effect.NavigateToHome -> {
                         navigator.replaceAll(HomeScreen())
                     }
+                    else -> {}
                 }
             }
         }
@@ -938,6 +930,8 @@ object SleepSettingScreen : Screen {
             alarmViewModel.effect.collect { effect ->
                 when (effect) {
                     is AlarmContract.Effect.NavigateToHome -> navigator.pop()
+                    // 무료 사용자가 잠긴 스마트 알람을 눌렀다.
+                    is AlarmContract.Effect.NavigateToPaywall -> navigator.push(PaywallScreen(trigger = PaywallTrigger.LOCKED_MUSIC))
                     else -> {}
                 }
             }
@@ -1081,7 +1075,6 @@ object WithdrawalReasonScreen : Screen {
                 authViewModel.sendIntent(
                     when (alternative) {
                         WithdrawAlternative.GUIDE -> AuthContract.Intent.AlternativeGuideClicked
-                        WithdrawAlternative.BATTERY -> AuthContract.Intent.AlternativeGuideClicked
                         WithdrawAlternative.SUPPORT -> AuthContract.Intent.AlternativeSupportClicked
                         WithdrawAlternative.PRIVACY -> AuthContract.Intent.AlternativePrivacyClicked
                         // "기타"도 1:1 문의와 같은 카카오톡 채널로 보낸다.
@@ -1211,6 +1204,19 @@ data class PaywallScreen(
         val dismiss: () -> Unit = {
             if (fromSignUp) navigator.replaceAll(HomeScreen()) else navigator.pop()
         }
+        // 비회원이 "구독 시작하기"를 눌렀을 때만 띄운다. 페이월 구경·플랜 선택까지는 로그인 없이 된다.
+        var showLoginRequired by remember { mutableStateOf(false) }
+        // 마이페이지 탭(카카오·구글 로그인 버튼)으로 보낸다. 새 HomeScreen 을 쌓지 않도록 기존 홈까지
+        // 되돌린 뒤 그 자리를 마이페이지 탭으로 연 홈으로 바꾼다.
+        val goToLogin: () -> Unit = {
+            val loginHome = HomeScreen(initialTab = HomeTab.MYPAGE)
+            if (navigator.items.any { it is HomeScreen }) {
+                navigator.popUntil { it is HomeScreen }
+                navigator.replace(loginHome)
+            } else {
+                navigator.replaceAll(loginHome)
+            }
+        }
 
         LaunchedEffect(Unit) {
             paywallViewModel.sendIntent(PaywallContract.Intent.Viewed(trigger))
@@ -1220,8 +1226,8 @@ data class PaywallScreen(
             paywallViewModel.effect.collect { effect ->
                 when (effect) {
                     is PaywallContract.Effect.NavigateBack -> dismiss()
-                    is PaywallContract.Effect.RequireLogin -> navigator.push(HomeScreen(initialTab = HomeTab.MYPAGE))
-                    is PaywallContract.Effect.ShowToast -> launch { snackbarHostState.showSnackbar(effect.message) }
+                    is PaywallContract.Effect.RequireLogin -> showLoginRequired = true
+                    is PaywallContract.Effect.ShowToast -> launch { snackbarHostState.showInfo(effect.message) }
                 }
             }
         }
@@ -1236,9 +1242,29 @@ data class PaywallScreen(
                 onBackClick = dismiss,
                 onRestoreClicked = { paywallViewModel.sendIntent(PaywallContract.Intent.RestoreClicked) },
             )
-            SnackbarHost(
+            // 결제 실패 같은 에러는 화면 안 경고 상자(errorMessage)로 보이고, 여기는 구독·복원 결과 같은 안내만 온다.
+            SleepSnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding(),
+            )
+        }
+        if (showLoginRequired) {
+            CustomDialog(
+                onDismissRequest = { showLoginRequired = false },
+                title = stringResource(Res.string.guest_premium_login_title),
+                message = stringResource(Res.string.guest_premium_login_message),
+                confirm = DialogAction(
+                    text = stringResource(Res.string.guest_premium_login_confirm),
+                    emphasis = DialogEmphasis.Filled,
+                    onClick = {
+                        showLoginRequired = false
+                        goToLogin()
+                    },
+                ),
+                dismiss = DialogAction(
+                    text = stringResource(Res.string.common_cancel),
+                    onClick = { showLoginRequired = false },
+                ),
             )
         }
     }

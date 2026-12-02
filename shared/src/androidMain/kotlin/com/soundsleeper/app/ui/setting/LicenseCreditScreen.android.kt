@@ -62,7 +62,12 @@ actual fun LibraryListSection() {
     // 리소스 id 는 :androidApp 이 넘겨준다 (AboutLibrariesRes 주석 참고).
     val resId = AboutLibrariesRes.rawResId
     val libs = if (resId != null) produceLibraries(resId).value else null
-    val libraries = libs?.libraries.orEmpty()
+    // AndroidX 와 JetBrains Compose 포크처럼 같은 이름으로 여러 번 잡히는 항목은 하나만 보여 준다.
+    val libraries = remember(libs) {
+        libs?.libraries.orEmpty()
+            .sortedBy { it.name.lowercase() }
+            .distinctBy { it.name.trim().lowercase() }
+    }
 
     Box(
         modifier = Modifier

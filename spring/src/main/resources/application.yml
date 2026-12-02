@@ -46,6 +46,7 @@ management:
     health:
       probes:
         enabled: true
+      show-details: never
 
 jwt:
   secret-key: ${JWT_SECRET}
@@ -66,12 +67,6 @@ app:
   version:
     # 스토어에 올라간 최신 버전. 앱은 숫자 단위로 비교해 이 값이 더 높을 때만 "업데이트 가능"을 띄운다.
     latest: ${APP_VERSION_LATEST:1.0.0}
-  # 스토어 심사 전용 계정(/auth/reviewer). 둘 다 비어 있으면 엔드포인트가 꺼진다(404).
-  reviewer:
-    email: ${REVIEWER_EMAIL:}
-    password-bcrypt: ${REVIEWER_PASSWORD_BCRYPT:}
-    grant-premium: ${REVIEWER_GRANT_PREMIUM:true}
-  base-url: ${APP_BASE_URL}
   cors:
     allowed-origins: ${APP_CORS_ALLOWED_ORIGINS}
   google-play:
@@ -89,15 +84,3 @@ app:
     # Android CredentialManager(GetGoogleIdOption.setServerClientId)와 같은 값을 넣어야
     # 한다 — local.properties의 google.oauth.client.id와 동일.
     client-id: ${GOOGLE_OAUTH_CLIENT_ID}
-ai:
-  advice:
-    # 무료/체험 유저: OpenAI. api-key 매핑이 빠져 있어서 AiAdviceClient 가 빈 키를 받고
-    # LLM 호출을 통째로 건너뛰던 적이 있었다(= /api/sleep-advice 가 항상 5xx).
-    api-key: ${AI_ADVICE_API_KEY:}
-    model: ${AI_ADVICE_MODEL:gpt-4o-mini}
-    base-url: ${AI_ADVICE_BASE_URL:https://api.openai.com/v1/chat/completions}
-    # 유료 구독 유저: Anthropic Claude. 요청/응답 포맷이 OpenAI와 달라 AiAdviceClient 내부에서
-    # 별도 분기로 호출한다(AnthropicAdviceCaller 참고).
-    premium-api-key: ${AI_ADVICE_PREMIUM_API_KEY:}
-    premium-model: ${AI_ADVICE_PREMIUM_MODEL:claude-sonnet-5}
-    premium-base-url: ${AI_ADVICE_PREMIUM_BASE_URL:https://api.anthropic.com/v1/messages}

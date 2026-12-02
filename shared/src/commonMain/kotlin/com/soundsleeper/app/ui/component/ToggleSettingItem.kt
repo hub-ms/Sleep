@@ -1,5 +1,8 @@
 package com.soundsleeper.app.ui.component
 
+import com.soundsleeper.app.ui.theme.caption
+import com.soundsleeper.app.ui.theme.SleepTheme
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,23 +25,43 @@ import com.soundsleeper.app.ui.theme.SleepTheme.onPrimary
 fun ToggleSettingItem(
     title: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    /** 제목 오른쪽에 붙는 짧은 안내(예: "스마트 알람은 프리미엄 기능이에요"). */
+    trailingHint: String? = null,
+    /** false 면 스위치를 비활성으로 두고, 줄을 누르면 [onLockedClick] 을 부른다. */
+    enabled: Boolean = true,
+    onLockedClick: () -> Unit = {},
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .then(if (enabled) Modifier else Modifier.clickable(onClick = onLockedClick))
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = title,
-            fontWeight = FontWeight.Bold,
-            style = MaterialTheme.typography.bodyMedium,
-            color = onBackground,
-        )
+        Row(
+            modifier = Modifier.weight(1f),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = title,
+                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.bodyMedium,
+                color = onBackground,
+            )
+            if (trailingHint != null) {
+                Text(
+                    text = trailingHint,
+                    style = MaterialTheme.typography.caption,
+                    color = SleepTheme.textSecondary,
+                )
+            }
+        }
         Switch(
             checked = checked,
+            enabled = enabled,
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = onPrimary,

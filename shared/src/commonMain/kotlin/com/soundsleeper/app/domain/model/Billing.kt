@@ -53,7 +53,6 @@ data class BillingProductDetails(
 data class BillingPurchaseResult(
     val productId: String,
     val purchaseToken: String,
-    val orderId: String?,
     val state: BillingPurchaseState,
     val isAcknowledged: Boolean,
 )

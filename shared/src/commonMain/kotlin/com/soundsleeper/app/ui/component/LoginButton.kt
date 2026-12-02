@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -20,7 +19,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.enum_.AuthProvider
-import com.soundsleeper.app.enum_.LoginButtonType
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.auth_continue_google
 import com.soundsleeper.app.resources.auth_continue_kakao
@@ -46,24 +44,15 @@ data class LoginUi(
 @Composable
 fun LoginButton(
     method: AuthMethod,
-    shape: LoginButtonType,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
     val ui = method.toUi()
-    val shapeModifier = when (shape) {
-        LoginButtonType.Circle -> Modifier.size(64.dp)
-        LoginButtonType.FullWidth -> Modifier
-            .fillMaxWidth()
-            .height(56.dp)
-    }
-    val buttonShape = when (shape) {
-        LoginButtonType.Circle -> CircleShape
-        LoginButtonType.FullWidth -> RoundedCornerShape(12.dp)
-    }
-    // style 파라미터는 호출부 호환을 위해 남겨 두지만, 소셜 로그인 버튼은 모두 채워진 스타일로
-    // 통일한다. 테두리형과 채움형이 섞여 있으면 어느 쪽이 주된 선택인지 읽히지 않는다.
+    val shapeModifier = Modifier
+        .fillMaxWidth()
+        .height(56.dp)
+    val buttonShape = RoundedCornerShape(12.dp)
     Button(
         onClick = onClick,
         enabled = enabled,
@@ -78,7 +67,6 @@ fun LoginButton(
         )
     ) {
         LoginButtonContent(
-            shape = shape,
             method = method,
             ui = ui
         )
@@ -88,41 +76,28 @@ fun LoginButton(
 /** 버튼 모양([LoginButtonType])에 맞게 아이콘과 문구를 배치한다. */
 @Composable
 private fun LoginButtonContent(
-    shape: LoginButtonType,
     method: AuthMethod,
     ui: LoginUi
 ) {
-    when (shape) {
-        LoginButtonType.Circle -> {
-            Image(
-                painter = painterResource(ui.iconRes),
-                contentDescription = null,
-                modifier = Modifier.size(IconSize.Default)
-            )
-        }
-
-        LoginButtonType.FullWidth -> {
-            Box(
-                modifier = Modifier.fillMaxWidth(),
-                contentAlignment = Alignment.Center
-            ) {
-                Image(
-                    painter = painterResource(ui.iconRes),
-                    contentDescription = null,
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        // contentPadding 이 0이라 아이콘이 버튼 왼쪽 모서리에 붙어 있었다.
-                        .padding(start = 20.dp)
-                        .size(IconSize.Default)
-                )
-                Text(
-                    modifier = Modifier.align(Alignment.Center),
-                    text = method.getLabel(),
-                    style = MaterialTheme.typography.bodyHighlight,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-        }
+    Box(
+        modifier = Modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(ui.iconRes),
+            contentDescription = null,
+            modifier = Modifier
+                .align(Alignment.CenterStart)
+                // contentPadding 이 0이라 아이콘이 버튼 왼쪽 모서리에 붙어 있었다.
+                .padding(start = 20.dp)
+                .size(IconSize.Default)
+        )
+        Text(
+            modifier = Modifier.align(Alignment.Center),
+            text = method.getLabel(),
+            style = MaterialTheme.typography.bodyHighlight,
+            fontWeight = FontWeight.Bold
+        )
     }
 }
 

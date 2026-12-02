@@ -1,21 +1,18 @@
 package com.soundsleeper.app.ui.onboarding
 
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.systemBarsPadding
-import androidx.compose.material3.SnackbarHost
+import com.soundsleeper.app.ui.component.SleepSnackbarHost
+import com.soundsleeper.app.ui.component.showError
+import com.soundsleeper.app.ui.component.showInfo
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.input.pointer.pointerInput
-import kotlin.time.TimeSource
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.auth_restore_account
 import com.soundsleeper.app.resources.auth_unusable_account_title
@@ -39,9 +36,6 @@ import com.soundsleeper.app.ui.component.DialogAction
  *
  * 한때 위쪽 절반에 설문 결과(동물 유형) 카드를 띄웠지만 그 기능은 제품에서 빠졌다.
  * 지금은 로그인 블록이 화면을 다 쓴다.
- *
- * [onTripleTap] 이 있으면 버튼이 아닌 빈 곳을 연속 3번 탭할 때 호출한다(스토어 심사 계정 로그인).
- * 버튼은 탭을 스스로 소비하므로 버튼 위 탭은 세지 않는다 — 소셜 로그인이 같이 눌리지 않는다.
  */
 @Composable
 fun SignUpContent(
@@ -53,7 +47,6 @@ fun SignUpContent(
     onWithdrawnAccountRestore: () -> Unit,
     onWithdrawnAccountDismiss: () -> Unit,
     onMessageShown: () -> Unit = {},
-    onTripleTap: (() -> Unit)? = null,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -61,34 +54,12 @@ fun SignUpContent(
     // 그걸 전혀 그리지 않아서 버튼을 눌러도 실패했다는 걸 알 방법이 없었다.
     LaunchedEffect(authState.message) {
         authState.message?.let {
-            snackbarHostState.showSnackbar(it)
+            if (authState.isMessageInfo) snackbarHostState.showInfo(it) else snackbarHostState.showError(it)
             onMessageShown()
         }
     }
 
-    val currentOnTripleTap by rememberUpdatedState(onTripleTap)
-    val currentIsLoading by rememberUpdatedState(authState.isLoading)
-    val tripleTapDetector = remember { TripleTapDetector() }
-    val tapClockOrigin = remember { TimeSource.Monotonic.markNow() }
-    val tripleTapModifier = if (onTripleTap != null) {
-        Modifier.pointerInput(Unit) {
-            detectTapGestures(
-                onTap = {
-                    if (currentIsLoading) {
-                        tripleTapDetector.reset()
-                        return@detectTapGestures
-                    }
-                    if (tripleTapDetector.onTap(tapClockOrigin.elapsedNow().inWholeMilliseconds)) {
-                        currentOnTripleTap?.invoke()
-                    }
-                },
-            )
-        }
-    } else {
-        Modifier
-    }
-
-    Box(modifier = Modifier.fillMaxSize().then(tripleTapModifier)) {
+    Box(modifier = Modifier.fillMaxSize()) {
         OnboardingBackground()
         Column(
             modifier = Modifier
@@ -104,7 +75,7 @@ fun SignUpContent(
                 isLoading = authState.isLoading,
             )
         }
-        SnackbarHost(
+        SleepSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter),
         )

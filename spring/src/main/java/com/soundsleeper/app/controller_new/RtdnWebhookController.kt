@@ -34,7 +34,7 @@ class RtdnWebhookController(
      */
     @PostMapping("/google-play")
     fun receive(
-        @RequestHeader("Authorization") authorization: String?,
+        @RequestHeader("Authorization", required = false) authorization: String?,
         @RequestBody envelope: PubSubPushEnvelope,
     ): ResponseEntity<Unit> {
         if (!rtdnVerifier.verify(authorization)) {

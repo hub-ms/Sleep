@@ -1,7 +1,5 @@
 package com.soundsleeper.app.data.local.repository
 
-import com.russhwolf.settings.MapSettings
-import com.soundsleeper.app.data.remote.api.SleepAdviceApi
 import com.soundsleeper.app.data.remote.api.VersionApi
 import com.soundsleeper.app.testing.FakeServer
 import com.soundsleeper.app.testing.respondJson
@@ -12,7 +10,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
 
-/** 서버 호출만 하는 저장소들(버전, 위젯 브리핑)의 성공/실패/캐시 동작. */
+/** 서버 호출만 하는 저장소들(버전)의 성공/실패/캐시 동작. */
 class RemoteRepositoriesTest {
 
     @Test
@@ -31,27 +29,4 @@ class RemoteRepositoriesTest {
 
         assertNull(VersionRepositoryImpl(VersionApi(server.client)).getLatestVersion())
     }
-
-    @Test
-    fun `브리핑을 받으면 캐시하고, 이후 실패하면 마지막 브리핑을 돌려준다`() = runTest {
-        var fail = false
-        val server = FakeServer {
-            if (fail) respondError(HttpStatusCode.Forbidden)
-            else respondJson("""{"briefingText":"깊고 안정적인 밤이었어요."}""")
-        }
-        val repo = SleepAdviceRepositoryImpl(SleepAdviceApi(server.client), MapSettings())
-
-        assertEquals("깊고 안정적인 밤이었어요.", repo.getBriefing())
-        fail = true
-        assertEquals("깊고 안정적인 밤이었어요.", repo.getBriefing())
-        assertEquals("/api/sleep-advice/briefing", server.requests.first().url.encodedPath)
-    }
-
-    @Test
-    fun `받은 적 없는 브리핑이 실패하면 null`() = runTest {
-        val server = FakeServer { respondError(HttpStatusCode.Forbidden) }
-
-        assertNull(SleepAdviceRepositoryImpl(SleepAdviceApi(server.client), MapSettings()).getBriefing())
-    }
-
 }

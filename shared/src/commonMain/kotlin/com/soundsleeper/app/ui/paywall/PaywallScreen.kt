@@ -1,5 +1,26 @@
 package com.soundsleeper.app.ui.paywall
 
+import com.soundsleeper.app.resources.paywall_timeline_play_reminder_notice
+import com.soundsleeper.app.resources.paywall_feature_self_comparison_title
+import com.soundsleeper.app.resources.paywall_feature_ai_advice_title
+import com.soundsleeper.app.resources.paywall_feature_smart_alarm_title
+import com.soundsleeper.app.resources.paywall_feature_smart_alarm
+import com.soundsleeper.app.resources.paywall_feature_wake_cause_title
+import com.soundsleeper.app.resources.paywall_feature_wake_cause
+import com.soundsleeper.app.resources.ic_alarm
+import com.soundsleeper.app.resources.paywall_feature_premium_music_title
+import com.soundsleeper.app.resources.chopin_nocturne
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.shape.CircleShape
@@ -11,7 +32,6 @@ import kotlinx.datetime.number
 import kotlinx.datetime.todayIn
 import com.soundsleeper.app.resources.paywall_timeline_charge_title
 import com.soundsleeper.app.resources.paywall_timeline_renewal_title
-import com.soundsleeper.app.resources.paywall_timeline_renewal_desc
 import com.soundsleeper.app.resources.paywall_timeline_withdrawal
 import com.soundsleeper.app.resources.paywall_timeline_date_label
 import androidx.compose.foundation.Image
@@ -46,7 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -61,14 +81,14 @@ import com.soundsleeper.app.resources.bg_onboarding
 import com.soundsleeper.app.resources.common_close
 import com.soundsleeper.app.resources.common_privacy_policy
 import com.soundsleeper.app.resources.common_terms_of_service
-import com.soundsleeper.app.resources.ic_check
 import com.soundsleeper.app.resources.ic_close
 import com.soundsleeper.app.resources.paywall_cta_start_trial_7day
 import com.soundsleeper.app.resources.paywall_cta_subscribe
 import com.soundsleeper.app.resources.paywall_cycle_monthly
 import com.soundsleeper.app.resources.paywall_cycle_yearly
 import com.soundsleeper.app.resources.paywall_feature_ai_advice
-import com.soundsleeper.app.resources.paywall_feature_brainwave
+import com.soundsleeper.app.resources.paywall_purchasing
+import com.soundsleeper.app.ui.component.LoadingDialog
 import com.soundsleeper.app.resources.paywall_feature_premium_music
 import com.soundsleeper.app.resources.paywall_feature_self_comparison
 import com.soundsleeper.app.resources.paywall_header_title
@@ -79,10 +99,7 @@ import com.soundsleeper.app.resources.paywall_price_suffix_yearly
 import com.soundsleeper.app.resources.paywall_savings_percent
 import com.soundsleeper.app.resources.paywall_timeline_cancel
 import com.soundsleeper.app.resources.paywall_timeline_charge_today
-import com.soundsleeper.app.resources.paywall_timeline_step1_desc
 import com.soundsleeper.app.resources.paywall_timeline_step1_title
-import com.soundsleeper.app.resources.paywall_timeline_step2_desc
-import com.soundsleeper.app.resources.paywall_timeline_step2_title
 import com.soundsleeper.app.resources.paywall_timeline_step3_desc_intro
 import com.soundsleeper.app.resources.paywall_timeline_step3_desc_plain
 import com.soundsleeper.app.resources.paywall_timeline_step3_title
@@ -170,6 +187,10 @@ fun PaywallContent(
 
     Box(modifier = Modifier.fillMaxSize().background(SleepTheme.background)) {
         PaywallBackground()
+        // 결제 진행 중 안내 — 버튼 안 스피너 대신, 조작할 버튼이 없는 대화상자로 보여 준다.
+        if (state.isPurchasing) {
+            LoadingDialog(message = stringResource(Res.string.paywall_purchasing))
+        }
 
         Column(
             modifier = Modifier
@@ -284,9 +305,7 @@ fun PaywallContent(
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(containerColor = primary)
             ) {
-                if (state.isPurchasing) {
-                    LoadingIndicator(size = 20.dp, color = onPrimary)
-                } else {
+                run {
                     // 체험이 붙은 상품일 때만 체험 문구를 띄운다. Play 가 체험 offer 를 주지
                     // 않는 경우(이미 써버린 재구독자 등)에는 "구독 시작하기"로 떨어져야 거짓
                     // 약속이 되지 않는다. 실제 체험 기간은 바로 아래 고지문이 Play 가 내려준
@@ -493,71 +512,187 @@ private fun PlanCard(
     }
 }
 
-/** 페이월에 나열할 프리미엄 혜택 하나(아이콘과 문구). */
-data class PremiumFeatures(
-    val icon: DrawableResource,
-    val label: StringResource,
+/** 캐러셀 카드 한 장의 그림 종류. 기능 전용 일러스트가 없어 앱에 있는 에셋으로 그린다. */
+private enum class FeatureArt { SMART_ALARM, MUSIC, WAKE_CAUSE, ADVICE, TREND }
+
+/** 페이월 캐러셀의 프리미엄 혜택 하나(그림, 제목, 한 줄 설명). */
+private data class PremiumFeature(
+    val art: FeatureArt,
+    val title: StringResource,
+    val description: StringResource,
 )
 
+// 출시 빌드에 실제로 켜져 있는 프리미엄 기능만 내세운다(뇌파·사운드 믹스는 출시 범위에서 꺼져 있다).
 private val premiumFeatures = listOf(
-    PremiumFeatures(Res.drawable.ic_check, Res.string.paywall_feature_premium_music),
-    // 🎨 뇌파(바이노럴 비트)는 "프리미엄 음악" 한 줄에 묻혀 있어 전환 포인트로 보이지 않았다.
-    // 전용 불릿으로 분리해 명시적인 셀링포인트로 올린다.
-    PremiumFeatures(Res.drawable.ic_check, Res.string.paywall_feature_brainwave),
-    PremiumFeatures(Res.drawable.ic_check, Res.string.paywall_feature_ai_advice),
-    PremiumFeatures(Res.drawable.ic_check, Res.string.paywall_feature_self_comparison),
+    PremiumFeature(FeatureArt.SMART_ALARM, Res.string.paywall_feature_smart_alarm_title, Res.string.paywall_feature_smart_alarm),
+    PremiumFeature(FeatureArt.MUSIC, Res.string.paywall_feature_premium_music_title, Res.string.paywall_feature_premium_music),
+    PremiumFeature(FeatureArt.WAKE_CAUSE, Res.string.paywall_feature_wake_cause_title, Res.string.paywall_feature_wake_cause),
+    PremiumFeature(FeatureArt.ADVICE, Res.string.paywall_feature_ai_advice_title, Res.string.paywall_feature_ai_advice),
+    PremiumFeature(FeatureArt.TREND, Res.string.paywall_feature_self_comparison_title, Res.string.paywall_feature_self_comparison),
 )
 
 /**
- * 🎨 UI/UX 개편: "혜택 목록을 세로로 한 번에" — 하나씩 스와이프해야 보이던 캐러셀 대신,
- * 세 혜택을 전부 한 화면에서 바로 훑어볼 수 있게 세로로 나열한다.
+ * 프리미엄 혜택 캐러셀 — 가로로 넘기는 카드(그림 + 제목 + 한 줄 설명)와 아래 페이지 점.
+ *
+ * 예전에는 체크 아이콘 + 문장 다섯 줄을 세로로 늘어놓아, 글자만 많고 무엇을 받는지 한눈에 들어오지 않았다.
+ * 다음 카드가 오른쪽에 살짝 보이게 해서 넘길 수 있다는 걸 알린다.
  */
 @Composable
 private fun PlanComparison() {
-    Surface(
+    val shown = premiumFeatures
+    val pagerState = rememberPagerState(pageCount = { shown.size })
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        onBackground.copy(alpha = 0.05f)
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        Column(
-            modifier = Modifier.padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            premiumFeatures.forEach { feature ->
-                PremiumFeatureRow(
-                    icon = painterResource(feature.icon),
-                    label = stringResource(feature.label),
+        HorizontalPager(
+            state = pagerState,
+            contentPadding = PaddingValues(end = 40.dp),
+            pageSpacing = 8.dp,
+            modifier = Modifier.fillMaxWidth(),
+        ) { page ->
+            FeatureCard(shown[page])
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            repeat(shown.size) { i ->
+                val selected = pagerState.currentPage == i
+                Box(
+                    modifier = Modifier
+                        .size(width = if (selected) 16.dp else 6.dp, height = 6.dp)
+                        .background(
+                            if (selected) primary else onBackground.copy(alpha = 0.3f),
+                            CircleShape,
+                        )
                 )
             }
         }
     }
 }
 
-/** 혜택 한 줄. */
+/** 캐러셀 카드 한 장. */
 @Composable
-private fun PremiumFeatureRow(
-    icon: Painter,
-    label: String,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+private fun FeatureCard(feature: PremiumFeature) {
+    Surface(
+        modifier = Modifier.fillMaxWidth().height(FEATURE_CARD_HEIGHT),
+        shape = RoundedCornerShape(16.dp),
+        color = onBackground.copy(alpha = 0.06f),
     ) {
-        Icon(
-            painter = icon,
+        Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            FeatureIllustration(feature.art, Modifier.size(FEATURE_ART_SIZE))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = stringResource(feature.title),
+                    style = MaterialTheme.typography.bodyHighlight,
+                    fontWeight = FontWeight.Bold,
+                    color = onBackground,
+                )
+                Text(
+                    text = stringResource(feature.description),
+                    style = MaterialTheme.typography.caption,
+                    color = SleepTheme.textSecondary,
+                )
+            }
+        }
+    }
+}
+
+/** 기능별 그림. 곡 커버·로고 에셋과 간단한 Canvas 로 구성한다. */
+@Composable
+private fun FeatureIllustration(art: FeatureArt, modifier: Modifier) {
+    val shape = RoundedCornerShape(16.dp)
+    when (art) {
+        FeatureArt.MUSIC -> Image(
+            painter = painterResource(Res.drawable.chopin_nocturne),
             contentDescription = null,
-            tint = primary,
-            modifier = Modifier.size(20.dp)
+            contentScale = ContentScale.Crop,
+            modifier = modifier.clip(shape),
         )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyHighlight,
-            color = onBackground,
+
+        FeatureArt.SMART_ALARM -> Box(
+            modifier = modifier.clip(shape).background(primary.copy(alpha = 0.18f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                painter = painterResource(Res.drawable.ic_alarm),
+                contentDescription = null,
+                tint = primary,
+                modifier = Modifier.size(44.dp),
+            )
+        }
+
+        FeatureArt.WAKE_CAUSE -> WakeCauseArt(modifier = modifier.clip(shape).background(primary.copy(alpha = 0.12f)))
+
+        FeatureArt.ADVICE, FeatureArt.TREND -> MiniTrendArt(
+            comparison = art == FeatureArt.TREND,
+            modifier = modifier.clip(shape).background(primary.copy(alpha = 0.12f)),
         )
     }
 }
 
+/** 밤사이 수면 깊이 막대 중 하나가 튀어 오른 지점에 경고 점을 찍은 그림(깬 원인 분석). */
+@Composable
+private fun WakeCauseArt(modifier: Modifier) {
+    val bar = primary.copy(alpha = 0.55f)
+    val alert = SleepTheme.warning
+    Canvas(modifier = modifier.padding(14.dp)) {
+        val heights = listOf(0.35f, 0.6f, 0.8f, 0.15f, 0.7f, 0.5f)
+        val gap = size.width * 0.06f
+        val barW = (size.width - gap * (heights.size - 1)) / heights.size
+        heights.forEachIndexed { i, h ->
+            val isWake = i == 3
+            val x = i * (barW + gap)
+            // 깊을수록 아래로 긴 막대. 깬 순간(i=3)은 짧고 경고색이다.
+            drawRoundRect(
+                color = if (isWake) alert else bar,
+                topLeft = Offset(x, size.height * 0.3f),
+                size = Size(barW, size.height * 0.7f * h),
+                cornerRadius = CornerRadius(barW / 2f),
+            )
+            if (isWake) {
+                drawCircle(alert, radius = barW * 0.45f, center = Offset(x + barW / 2f, size.height * 0.14f))
+            }
+        }
+    }
+}
+
+/** 작은 꺾은선(조언) 또는 지난 기간 대비 막대 두 개(비교) 그림. */
+@Composable
+private fun MiniTrendArt(comparison: Boolean, modifier: Modifier) {
+    val line = primary
+    val faded = onBackground.copy(alpha = 0.3f)
+    Canvas(modifier = modifier.padding(14.dp)) {
+        if (comparison) {
+            val barW = size.width / 5f
+            listOf(0.45f to faded, 0.8f to line).forEachIndexed { i, (h, c) ->
+                val x = size.width * (0.25f + i * 0.35f) - barW / 2f
+                drawRoundRect(
+                    color = c,
+                    topLeft = Offset(x, size.height * (1f - h)),
+                    size = Size(barW, size.height * h),
+                    cornerRadius = CornerRadius(barW / 2f),
+                )
+            }
+        } else {
+            val ys = listOf(0.7f, 0.55f, 0.65f, 0.35f, 0.2f)
+            val step = size.width / (ys.size - 1)
+            val path = Path()
+            ys.forEachIndexed { i, y ->
+                val p = Offset(i * step, size.height * y)
+                if (i == 0) path.moveTo(p.x, p.y) else path.lineTo(p.x, p.y)
+            }
+            drawPath(path, line, style = Stroke(width = 4.dp.toPx(), cap = StrokeCap.Round))
+            ys.forEachIndexed { i, y -> drawCircle(line, radius = 4.dp.toPx(), center = Offset(i * step, size.height * y)) }
+        }
+    }
+}
+
+private val FEATURE_CARD_HEIGHT = 112.dp
+private val FEATURE_ART_SIZE = 88.dp
 
 /**
  * 무료체험·알림·결제가 **며칠에** 어떻게 진행되는지 보여주는 타임라인. 연간·월간 공통.
@@ -615,54 +750,36 @@ private fun SubscriptionTimeline(product: BillingProductDetails) {
 
     val todayLabel = stringResource(Res.string.paywall_timeline_today)
     val trialEnd = schedule.trialEnd
+    val hasTrial = trialLabel != null && trialEnd != null
     val steps = buildList {
-        if (trialLabel != null && trialEnd != null) {
-            add(
-                TimelineStepData(
-                    label = todayLabel,
-                    title = stringResource(Res.string.paywall_timeline_step1_title, trialLabel),
-                    description = stringResource(Res.string.paywall_timeline_step1_desc),
-                )
-            )
-            schedule.reminder?.let { reminder ->
-                add(
-                    TimelineStepData(
-                        label = monthDayLabel(reminder),
-                        title = stringResource(Res.string.paywall_timeline_step2_title),
-                        description = stringResource(Res.string.paywall_timeline_step2_desc),
-                    )
-                )
-            }
-            add(
-                TimelineStepData(
-                    label = monthDayLabel(trialEnd),
-                    title = stringResource(Res.string.paywall_timeline_step3_title),
-                    description = chargeDescription,
-                )
-            )
+        if (hasTrial) {
+            add(TimelineStepData(todayLabel, stringResource(Res.string.paywall_timeline_step1_title, trialLabel!!)))
+            add(TimelineStepData(monthDayLabel(trialEnd!!), stringResource(Res.string.paywall_timeline_step3_title)))
         } else {
             // 무료체험이 없으면 오늘 바로 결제되고, 다음 갱신일을 보여준다.
-            add(
-                TimelineStepData(
-                    label = todayLabel,
-                    title = stringResource(Res.string.paywall_timeline_charge_title),
-                    description = stringResource(
-                        Res.string.paywall_timeline_charge_today,
-                        product.formattedPrice,
-                        cycleLabel,
-                    ),
-                )
-            )
+            add(TimelineStepData(todayLabel, stringResource(Res.string.paywall_timeline_charge_title)))
             schedule.nextRenewal?.let { renewal ->
-                add(
-                    TimelineStepData(
-                        label = monthDayLabel(renewal),
-                        title = stringResource(Res.string.paywall_timeline_renewal_title),
-                        description = stringResource(Res.string.paywall_timeline_renewal_desc),
-                    )
-                )
+                add(TimelineStepData(monthDayLabel(renewal), stringResource(Res.string.paywall_timeline_renewal_title)))
             }
         }
+    }
+    // 단계 아래 안내: 체험 종료 알림, 구독 갱신, 해지, 청약철회.
+    val notices = buildList {
+        if (hasTrial) {
+            // 체험 종료 안내는 Google Play 가 직접 보내는 알림에 맡긴다.
+            add(stringResource(Res.string.paywall_timeline_play_reminder_notice))
+            add(chargeDescription)
+        } else {
+            add(
+                stringResource(
+                    Res.string.paywall_timeline_charge_today,
+                    product.formattedPrice,
+                    cycleLabel,
+                )
+            )
+        }
+        add(stringResource(Res.string.paywall_timeline_cancel))
+        add(stringResource(Res.string.paywall_timeline_withdrawal))
     }
 
     Surface(
@@ -680,75 +797,61 @@ private fun SubscriptionTimeline(product: BillingProductDetails) {
                 fontWeight = FontWeight.Bold,
                 color = onBackground,
             )
-
-            Column {
-                steps.forEachIndexed { index, step ->
-                    TimelineStepRow(step = step, isCurrent = index == 0, isLast = index == steps.lastIndex)
-                }
-            }
-
-            // 구독 취소·청약철회 안내(연간·월간 공통).
+            // 왼쪽에서 오른쪽으로 흐르는 가로 타임라인. 오늘 단계만 primary 로 강조한다.
+            HorizontalTimeline(steps = steps)
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                TimelineNotice(stringResource(Res.string.paywall_timeline_cancel))
-                TimelineNotice(stringResource(Res.string.paywall_timeline_withdrawal))
+                notices.forEach { TimelineNotice(it) }
             }
         }
     }
 }
 
-/** 타임라인 한 줄: 왼쪽 점과 세로 레일, 날짜, 제목과 설명. */
+/**
+ * 구독 일정 가로 타임라인. 단계마다 같은 폭의 열(날짜 → 점 → 제목)을 두고, 점들을 가로선으로 잇는다.
+ * 각 열이 자기 절반씩 선을 그려서 열 폭이 같으면 선이 끊기지 않는다.
+ */
 @Composable
-private fun TimelineStepRow(step: TimelineStepData, isCurrent: Boolean, isLast: Boolean) {
-    val accent = if (isCurrent) primary else SleepTheme.secondary
-    Row(
-        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        // 단계를 잇는 세로 레일. 마지막 단계는 점만 찍는다.
-        Column(
-            modifier = Modifier.fillMaxHeight().width(10.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            Box(
-                modifier = Modifier
-                    .padding(top = 3.dp)
-                    .size(10.dp)
-                    .background(accent, CircleShape)
-            )
-            if (!isLast) {
-                Box(
-                    modifier = Modifier
-                        .weight(1f)
-                        .width(2.dp)
-                        .background(onBackground.copy(alpha = 0.2f))
+private fun HorizontalTimeline(steps: List<TimelineStepData>) {
+    val lineColor = onBackground.copy(alpha = 0.18f)
+    Row(modifier = Modifier.fillMaxWidth()) {
+        steps.forEachIndexed { index, step ->
+            val accent = if (index == 0) primary else SleepTheme.secondary
+            Column(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Text(
+                    text = step.label,
+                    style = MaterialTheme.typography.caption,
+                    fontWeight = FontWeight.Bold,
+                    color = SleepTheme.textSecondary,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                )
+                Canvas(modifier = Modifier.fillMaxWidth().height(TIMELINE_DOT_SIZE)) {
+                    val cy = size.height / 2f
+                    val cx = size.width / 2f
+                    val stroke = TIMELINE_LINE_WIDTH.toPx()
+                    if (index > 0) drawLine(lineColor, Offset(0f, cy), Offset(cx, cy), stroke)
+                    if (index < steps.lastIndex) drawLine(lineColor, Offset(cx, cy), Offset(size.width, cy), stroke)
+                    drawCircle(accent, radius = size.height / 2f, center = Offset(cx, cy))
+                }
+                Text(
+                    text = step.title,
+                    style = MaterialTheme.typography.caption,
+                    color = onBackground,
+                    textAlign = TextAlign.Center,
+                    maxLines = 2,
+                    modifier = Modifier.padding(horizontal = 4.dp),
                 )
             }
         }
-        Text(
-            text = step.label,
-            modifier = Modifier.width(56.dp),
-            style = MaterialTheme.typography.caption,
-            fontWeight = FontWeight.Bold,
-            color = if (isCurrent) primary else SleepTheme.textSecondary,
-        )
-        Column(
-            modifier = Modifier.weight(1f).padding(bottom = if (isLast) 0.dp else 8.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                text = step.title,
-                style = MaterialTheme.typography.caption,
-                fontWeight = FontWeight.Bold,
-                color = if (isCurrent) primary else onBackground,
-            )
-            Text(
-                text = step.description,
-                style = MaterialTheme.typography.caption,
-                color = SleepTheme.textSecondary,
-            )
-        }
     }
 }
+
+private val TIMELINE_DOT_SIZE = 12.dp
+private val TIMELINE_LINE_WIDTH = 2.dp
 
 /** 타임라인 아래 "· 안내" 한 줄. */
 @Composable
@@ -765,10 +868,9 @@ private fun TimelineNotice(text: String) {
 private fun monthDayLabel(date: LocalDate): String =
     stringResource(Res.string.paywall_timeline_date_label, date.month.number, date.day)
 
-/** 타임라인 한 단계(시점 라벨, 제목, 설명). */
+/** 타임라인 한 단계(시점 라벨, 제목). */
 private data class TimelineStepData(
     val label: String,
     val title: String,
-    val description: String,
 )
 

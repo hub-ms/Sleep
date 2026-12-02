@@ -6,7 +6,6 @@ import com.soundsleeper.app.domain.model.PricingTier
 import com.soundsleeper.app.domain.model.User
 import com.soundsleeper.app.domain.repository.AuthRepository
 import com.soundsleeper.app.domain.repository.BillingRepository
-import com.soundsleeper.app.domain.premium.TrialReminderCoordinator
 import com.soundsleeper.app.platform.AnalyticsEvent
 import com.soundsleeper.app.platform.AnalyticsTracker
 import com.soundsleeper.app.platform.NoOpAnalyticsTracker
@@ -43,7 +42,6 @@ class PaywallViewModel(
     private val playBillingManager: PlayBillingManager,
     private val authRepository: AuthRepository,
     private val analytics: AnalyticsTracker = NoOpAnalyticsTracker,
-    private val trialReminder: TrialReminderCoordinator? = null,
     scope: CoroutineScope? = null,
 ) : AppScopedScreenModel(scope) {
 
@@ -170,8 +168,16 @@ class PaywallViewModel(
                 errorMessage = loadErrorMessage ?: it.errorMessage,
                 // 아무것도 선택되지 않은 화면을 보여주지 않는다. 이미 고른 플랜이 여전히
                 // 유효하면 지키고, 아니면 연간(정렬상 첫 번째)을 기본으로 고른다.
-                selectedPlanId = products
+                // 🐛 이전 선택은 planId 가 아니라 **결제 주기**로 이어 간다. ViewModel 이 싱글톤이라
+                // 예전에 체험 오퍼가 없던 base plan id("…-yearly")가 남아 있으면, 지금은 체험 오퍼
+                // ("…-yearly:free-trial")가 내려와도 base plan 이 계속 선택돼 "구독 시작하기"가 떴다.
+                selectedPlanId = it.products
                     .firstOrNull { p -> p.planId == it.selectedPlanId }
+                    ?.let { previous ->
+                        products.firstOrNull { p ->
+                            p.billingPeriodIso8601.equals(previous.billingPeriodIso8601, ignoreCase = true)
+                        }
+                    }
                     ?.planId
                     ?: products.firstOrNull()?.planId.orEmpty(),
             )
@@ -242,11 +248,6 @@ class PaywallViewModel(
             return
         }
 
-        // 체험 오퍼로 결제했으면 종료 추정 시각을 남긴다 — 검증 응답(BillingRepositoryImpl)이 이 값으로
-        // "체험 종료 2일 전" 알림을 예약한다. 검증보다 먼저 기록해야 한다.
-        if (purchase != null && hasTrial) {
-            trialReminder?.markTrialPurchase(BillingPeriod.approximateDays(selected?.freeTrialPeriodIso8601))
-        }
         val result = if (purchase != null) billingRepository.verifyPurchase(purchase)
         else billingRepository.restorePurchases(targets)
 

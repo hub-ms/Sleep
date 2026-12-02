@@ -1,4 +1,4 @@
-﻿@file:OptIn(ExperimentalStdlibApi::class)
+@file:OptIn(ExperimentalStdlibApi::class)
 
 package com.soundsleeper.app.ui.setting
 
@@ -51,11 +51,8 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
 import com.soundsleeper.app.resources.account_nickname_edit
 import com.soundsleeper.app.resources.account_nickname_save
-import com.soundsleeper.app.resources.account_streak_format
-import com.soundsleeper.app.resources.account_streak_none
 import com.soundsleeper.app.resources.ic_check
 import com.soundsleeper.app.resources.ic_edit
-import com.soundsleeper.app.resources.ic_flame
 import com.soundsleeper.app.resources.account_nickname_length_error
 import com.soundsleeper.app.resources.account_nickname_rule_guide
 import com.soundsleeper.app.resources.account_default_nickname
@@ -86,7 +83,9 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.SnackbarHost
+import com.soundsleeper.app.ui.component.SleepSnackbarHost
+import com.soundsleeper.app.ui.component.showError
+import com.soundsleeper.app.ui.component.showInfo
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -116,6 +115,18 @@ import com.soundsleeper.app.resources.auth_withdrawn_title
 import com.soundsleeper.app.resources.common_cancel
 import com.soundsleeper.app.resources.common_confirm_short
 import com.soundsleeper.app.ui.component.CustomDialog
+import com.soundsleeper.app.ui.component.LoadingDialog
+import com.soundsleeper.app.resources.ic_report
+import com.soundsleeper.app.resources.ic_profile
+import com.soundsleeper.app.resources.ic_alarm
+import com.soundsleeper.app.resources.ic_bookmark_filled
+import com.soundsleeper.app.resources.account_withdraw_loading
+import com.soundsleeper.app.resources.account_withdraw_loss_confirm
+import com.soundsleeper.app.resources.account_withdraw_loss_detail_report
+import com.soundsleeper.app.resources.account_withdraw_loss_detail_music
+import com.soundsleeper.app.resources.account_withdraw_loss_detail_alarm
+import com.soundsleeper.app.resources.account_withdraw_loss_detail_account
+import org.jetbrains.compose.resources.DrawableResource
 import com.soundsleeper.app.ui.component.DialogAction
 import com.soundsleeper.app.ui.component.LoadingIndicator
 import com.soundsleeper.app.resources.account_connect
@@ -139,13 +150,11 @@ import com.soundsleeper.app.resources.account_withdraw_immediate_warning
 import com.soundsleeper.app.resources.account_withdraw_other_action
 import com.soundsleeper.app.resources.account_withdraw_privacy_action
 import com.soundsleeper.app.resources.account_withdraw_reason_accuracy
-import com.soundsleeper.app.resources.account_withdraw_reason_battery
 import com.soundsleeper.app.resources.account_withdraw_reason_content
 import com.soundsleeper.app.resources.account_withdraw_reason_other
 import com.soundsleeper.app.resources.account_withdraw_reason_privacy
 import com.soundsleeper.app.resources.account_withdraw_reason_title
 import com.soundsleeper.app.resources.account_withdraw_solution_accuracy
-import com.soundsleeper.app.resources.account_withdraw_solution_battery
 import com.soundsleeper.app.resources.account_withdraw_solution_content
 import com.soundsleeper.app.resources.account_withdraw_solution_other
 import com.soundsleeper.app.resources.account_withdraw_solution_privacy
@@ -208,7 +217,7 @@ fun AccountSettingContent(
     // 400/401/5xx·네트워크 실패가 전부 조용히 묻히고 "눌러도 아무 반응 없음"으로 보였다.
     LaunchedEffect(authState.message) {
         authState.message?.let {
-            snackbarHostState.showSnackbar(it)
+            if (authState.isMessageInfo) snackbarHostState.showInfo(it) else snackbarHostState.showError(it)
             onMessageShown()
         }
     }
@@ -227,7 +236,6 @@ fun AccountSettingContent(
                     NicknameCard(
                         nickname = authState.user?.nickname
                             ?: stringResource(Res.string.account_default_nickname),
-                        streakDays = authState.sleepStreakDays,
                         calendarScores = authState.sleepCalendarScores,
                         isSaving = authState.isUpdatingNickname,
                         serverError = authState.nicknameError,
@@ -297,27 +305,12 @@ fun AccountSettingContent(
             }
         }
 
-        // 통일된 스낵바 디자인
-        SnackbarHost(
+        SleepSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 32.dp)
-        ) { data ->
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = surface),
-                modifier = Modifier.padding(horizontal = 16.dp)
-            ) {
-                Text(
-                    text = data.visuals.message,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                    color = onBackground,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
+        )
         // 마지막 로그인 수단 해제 차단 안내.
         //
         // 선제 차단(showLastAuthMethodDialog)과 서버 409(lastAuthMethodBlockMessage)는 사용자에게
@@ -444,7 +437,7 @@ fun AccountConnectItem(
             // (background 를 먼저 걸어야 padding 이 배경 안쪽에 생긴다.)
             Image(
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(36.dp)
                     .background(authMethodBackgroundColor, RoundedCornerShape(12.dp))
                     .padding(8.dp),
                 painter = painterResource(getAuthProviderIconRes(provider)),
@@ -510,10 +503,6 @@ enum class WithdrawAlternative(
         titleRes = Res.string.account_withdraw_solution_accuracy,
         actionLabelRes = Res.string.account_withdraw_accuracy_action
     ),
-    BATTERY(
-        titleRes = Res.string.account_withdraw_solution_battery,
-        actionLabelRes = Res.string.account_withdraw_accuracy_action
-    ),
     SUPPORT(
         titleRes = Res.string.account_withdraw_solution_content,
         actionLabelRes = Res.string.account_withdraw_content_action
@@ -552,11 +541,6 @@ private val withdrawReasons: List<WithdrawReasonOption> = listOf(
         WithdrawAlternative.GUIDE
     ),
     WithdrawReasonOption(
-        "battery",
-        Res.string.account_withdraw_reason_battery,
-        WithdrawAlternative.BATTERY
-    ),
-    WithdrawReasonOption(
         "content",
         Res.string.account_withdraw_reason_content,
         WithdrawAlternative.SUPPORT
@@ -590,7 +574,7 @@ fun withdrawReasonPayload(reasonKey: String, otherText: String): String {
 }
 
 /**
- * 회원탈퇴 1단계. 이유 카드 4개 아래에 **고정된 영역 하나**를 두고, 고른 이유에 따라
+ * 회원탈퇴 1단계. 이유 카드 아래에 **고정된 영역 하나**를 두고, 고른 이유에 따라
  * 그 안의 내용만 바뀐다(맞춤 대안 카드, 또는 "기타"의 자유 입력 칸).
  *
  * 예전에는 고른 카드 바로 아래에서 대안이 아코디언으로 펼쳐졌다. 그래서 이유를 바꿀 때마다
@@ -603,7 +587,8 @@ fun WithdrawalReasonContent(
     onAlternativeSelected: (WithdrawAlternative) -> Unit,
     onBackClick: () -> Unit
 ) {
-    var selectedReasonKey by remember { mutableStateOf<String?>(null) }
+    // 첫 번째 이유를 기본으로 골라 둔다. 이유 선택은 해제할 수 없고 다른 이유로만 바꾼다.
+    var selectedReasonKey by remember { mutableStateOf<String?>(withdrawReasons.first().key) }
     var otherText by remember { mutableStateOf("") }
     // 닉네임이 없다고 화면 전체(뒤로가기 버튼 포함)를 안 그리면 탈출구 없는 막다른 화면이
     // 된다. 호칭만 일반화해서 화면은 항상 그린다.
@@ -640,10 +625,7 @@ fun WithdrawalReasonContent(
                     SelectableCard(
                         text = stringResource(option.labelRes),
                         isSelected = selectedReasonKey == option.key,
-                        onClick = {
-                            selectedReasonKey =
-                                if (selectedReasonKey == option.key) null else option.key
-                        },
+                        onClick = { selectedReasonKey = option.key },
                         minHeight = LargeSelectableCardHeight,
                     )
                 }
@@ -761,7 +743,6 @@ private fun WithdrawActionRow(
     confirmLabel: String,
     confirmEnabled: Boolean,
     onConfirm: () -> Unit,
-    isLoading: Boolean = false,
 ) {
     Button(
         onClick = onConfirm,
@@ -773,21 +754,16 @@ private fun WithdrawActionRow(
         colors = ButtonDefaults.buttonColors(containerColor = warning),
         shape = RoundedCornerShape(50.dp)
     ) {
-        // 비활성화에는 두 가지 뜻이 섞여 있다 — "아직 이유를 안 골랐다"와 "지금 탈퇴
-        // 처리 중이다". 후자일 때만 스피너로 구분해 보여준다.
-        if (isLoading) {
-            LoadingIndicator(size = 20.dp, color = onBackground)
-        } else {
-            Text(
-                text = confirmLabel,
-                style = MaterialTheme.typography.sectionTitle,
-                color = onBackground
-            )
-        }
+        // 처리 중 안내는 버튼 안 스피너 대신 화면 위 [LoadingDialog]가 맡는다.
+        Text(
+            text = confirmLabel,
+            style = MaterialTheme.typography.sectionTitle,
+            color = onBackground
+        )
     }
 }
 
-/** 말풍선 모양 경고 — 꼬리가 아래 버튼을 향한다. */
+/** 탈퇴 버튼 위의 경고 상자(꼬리 없는 둥근 상자). */
 @Composable
 private fun WarningBubble(text: String, modifier: Modifier = Modifier) {
     val bubbleColor = warning.copy(alpha = 0.12f)
@@ -806,17 +782,6 @@ private fun WarningBubble(text: String, modifier: Modifier = Modifier) {
                 textAlign = TextAlign.Center,
             )
         }
-        Canvas(modifier = Modifier.size(width = 16.dp, height = 8.dp)) {
-            drawPath(
-                path = Path().apply {
-                    moveTo(0f, 0f)
-                    lineTo(size.width, 0f)
-                    lineTo(size.width / 2f, size.height)
-                    close()
-                },
-                color = borderColor,
-            )
-        }
     }
 }
 
@@ -833,14 +798,13 @@ fun WithdrawalConfirmDetailContent(
     // 다음 화면으로 넘어가 실패가 가려져 있었다.
     LaunchedEffect(authState.message) {
         authState.message?.let {
-            snackbarHostState.showSnackbar(it)
+            if (authState.isMessageInfo) snackbarHostState.showInfo(it) else snackbarHostState.showError(it)
             onMessageShown()
         }
     }
 
-    // 삭제되는 항목을 하나씩 눌러 확인해야 탈퇴 버튼이 켜진다.
-    val checkedLossItems = remember { mutableStateListOf<StringResource>() }
-    val allLossItemsChecked = withdrawLossItems.all { it in checkedLossItems }
+    // 삭제되는 항목을 한눈에 보여 주고, "모두 확인했어요" 한 번으로 탈퇴 버튼이 켜진다.
+    var lossConfirmed by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(
@@ -874,21 +838,20 @@ fun WithdrawalConfirmDetailContent(
                         modifier = Modifier.padding(bottom = 32.dp)
                     )
 
-                    SettingCard {
-                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                            withdrawLossItems.forEach { item ->
-                                val checked = item in checkedLossItems
-                                WithdrawLossItemRow(
-                                    text = stringResource(item),
-                                    checked = checked,
-                                    onToggle = {
-                                        if (checked) checkedLossItems.remove(item)
-                                        else checkedLossItems.add(item)
-                                    },
-                                )
+                    // 지워지는 데이터 4가지를 2×2 타일로 한눈에.
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        withdrawLossItems.chunked(2).forEach { rowItems ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                rowItems.forEach { item ->
+                                    WithdrawLossTile(item = item, modifier = Modifier.weight(1f))
+                                }
                             }
                         }
                     }
+                    WithdrawLossConfirmRow(
+                        checked = lossConfirmed,
+                        onToggle = { lossConfirmed = !lossConfirmed },
+                    )
                     // 재가입해도 복구 안 됨 + 구독은 스토어에서 직접 해지해야 한다는 안내. 체크 항목은
                     // 아니지만 놓치면 결제가 계속되는 중요한 정보라 리스트 아래에 남긴다.
                     Text(
@@ -905,73 +868,100 @@ fun WithdrawalConfirmDetailContent(
                     )
                     WithdrawActionRow(
                         confirmLabel = stringResource(Res.string.account_withdraw_final),
-                        confirmEnabled = allLossItemsChecked && !authState.isLoading,
+                        confirmEnabled = lossConfirmed && !authState.isLoading,
                         onConfirm = onWithdrawClick,
-                        isLoading = authState.isLoading,
                     )
+                    if (authState.isLoading) {
+                        LoadingDialog(message = stringResource(Res.string.account_withdraw_loading))
+                    }
                 }
             }
         }
 
-        SnackbarHost(
+        SleepSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 32.dp)
-        ) { data ->
-            Card(
-                shape = RoundedCornerShape(24.dp),
-                colors = CardDefaults.cardColors(containerColor = surface),
-                modifier = Modifier.padding(horizontal = 16.dp)
-            ) {
-                Text(
-                    text = data.visuals.message,
-                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp),
-                    color = onBackground,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center
-                )
-            }
+        )
+    }
+}
+
+/** 탈퇴하면 지워지는 데이터 하나: 아이콘, 이름, 한 줄 설명. */
+private data class WithdrawLossItem(
+    val icon: DrawableResource,
+    val title: StringResource,
+    val detail: StringResource,
+)
+
+/** 탈퇴하면 지워지는 데이터. */
+private val withdrawLossItems: List<WithdrawLossItem> = listOf(
+    WithdrawLossItem(Res.drawable.ic_report, Res.string.account_withdraw_loss_info_item_report, Res.string.account_withdraw_loss_detail_report),
+    WithdrawLossItem(Res.drawable.ic_bookmark_filled, Res.string.account_withdraw_loss_info_item_music, Res.string.account_withdraw_loss_detail_music),
+    WithdrawLossItem(Res.drawable.ic_alarm, Res.string.account_withdraw_loss_info_item_alarm, Res.string.account_withdraw_loss_detail_alarm),
+    WithdrawLossItem(Res.drawable.ic_profile, Res.string.account_withdraw_loss_info_item_account, Res.string.account_withdraw_loss_detail_account),
+)
+
+/** 삭제되는 데이터 타일. */
+@Composable
+private fun WithdrawLossTile(item: WithdrawLossItem, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(16.dp),
+        color = surface,
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                painter = painterResource(item.icon),
+                contentDescription = null,
+                tint = warning,
+                modifier = Modifier.size(IconSize.Default),
+            )
+            Text(
+                text = stringResource(item.title),
+                style = MaterialTheme.typography.bodyText,
+                fontWeight = FontWeight.Bold,
+                color = onBackground,
+            )
+            Text(
+                text = stringResource(item.detail),
+                style = MaterialTheme.typography.caption,
+                color = onBackground.copy(alpha = 0.7f),
+            )
         }
     }
 }
 
-/** 탈퇴하면 지워지는 항목. 확인 화면에서 하나씩 체크해야 탈퇴 버튼이 켜진다. */
-private val withdrawLossItems: List<StringResource> = listOf(
-    Res.string.account_withdraw_loss_info_item_report,
-    Res.string.account_withdraw_loss_info_item_music,
-    Res.string.account_withdraw_loss_info_item_alarm,
-    Res.string.account_withdraw_loss_info_item_account,
-)
-
-/** 삭제 항목 한 줄: 불릿 + 문구 + 오른쪽 체크 아이콘. 줄 전체를 누르면 체크가 토글된다. */
+/** "위 내용을 모두 확인했어요" 체크 한 줄. 줄 전체를 누르면 토글된다. */
 @Composable
-private fun WithdrawLossItemRow(
-    text: String,
+private fun WithdrawLossConfirmRow(
     checked: Boolean,
     onToggle: () -> Unit,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(top = 12.dp)
             .clip(RoundedCornerShape(12.dp))
             .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
-            .padding(horizontal = 12.dp, vertical = 12.dp),
+            .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Text(text = "\u2022", style = MaterialTheme.typography.bodyText, color = onBackground)
-        Text(
-            text = text,
-            style = MaterialTheme.typography.bodyText,
-            color = onBackground,
-            modifier = Modifier.weight(1f),
-        )
         Icon(
             painter = painterResource(Res.drawable.ic_check),
             contentDescription = null,
             tint = if (checked) primary else onBackground.copy(alpha = 0.25f),
             modifier = Modifier.size(20.dp),
+        )
+        Text(
+            text = stringResource(Res.string.account_withdraw_loss_confirm),
+            style = MaterialTheme.typography.bodyText,
+            fontWeight = if (checked) FontWeight.Bold else FontWeight.Normal,
+            color = onBackground,
         )
     }
 }
@@ -992,7 +982,6 @@ fun getAuthProviderDisplayName(provider: AuthProvider): String {
 @Composable
 private fun NicknameCard(
     nickname: String,
-    streakDays: Int,
     calendarScores: Map<LocalDate, Int>,
     isSaving: Boolean,
     serverError: String?,
@@ -1143,8 +1132,7 @@ private fun NicknameCard(
                     color = if (errorText != null) warning else onBackground.copy(alpha = 0.6f),
                 )
             }
-            StreakBadge(streakDays = streakDays)
-            // 연속 측정 배지 아래: 리포트 화면과 같은 달력 격자로 측정한 날과 점수를 보여 준다.
+            // 리포트 화면과 같은 달력 격자로 측정한 날과 점수를 보여 준다.
             SleepRecordCalendar(scores = calendarScores)
         }
     }
@@ -1213,31 +1201,3 @@ private const val NICKNAME_MIN_LENGTH = 2
 private const val NICKNAME_MAX_LENGTH = 12
 private const val NICKNAME_CHANGE_COOLDOWN_DAYS = 30
 
-@Composable
-/** 연속 수면 기록 배지. 표시 전용이다(예전 "레벨" 상세 화면은 미완성이라 제거했다). */
-private fun StreakBadge(streakDays: Int) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(primary.copy(alpha = if (streakDays > 0) 0.16f else 0.08f))
-            .padding(horizontal = 12.dp, vertical = 6.dp),
-    ) {
-        Icon(
-            painter = painterResource(Res.drawable.ic_flame),
-            contentDescription = null,
-            tint = if (streakDays > 0) primary else onBackground.copy(alpha = 0.5f),
-            modifier = Modifier.size(16.dp),
-        )
-        Text(
-            text = if (streakDays > 0) {
-                stringResource(Res.string.account_streak_format, streakDays)
-            } else {
-                stringResource(Res.string.account_streak_none)
-            },
-            style = MaterialTheme.typography.caption,
-            color = if (streakDays > 0) onBackground else onBackground.copy(alpha = 0.6f),
-        )
-    }
-}

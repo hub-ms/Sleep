@@ -28,4 +28,10 @@ interface TrackingManager {
     /** 측정을 취소하고(저장 없이) 세션을 폐기한다. */
     /** 측정 중 사용자가 알람(기상) 시각을 바꿨을 때 반영한다. */
     fun updateEndTime(hour: Int, minute: Int)
+
+    /**
+     * 측정 중 기상 알람을 켜고 끈다. 켜면 [hour]:[minute] 로 다시 예약하고, 끄면 예약(백업 알람 포함)을 지운다.
+     * 🐛 예전에는 알람 토글이 설정만 저장해서, 측정 중 "알람 꺼짐"으로 보여도 아침에 그대로 울렸다.
+     */
+    fun setWakeAlarmEnabled(enabled: Boolean, hour: Int, minute: Int)
 }

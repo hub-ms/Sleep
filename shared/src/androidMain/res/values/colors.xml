@@ -6,5 +6,5 @@
       용도가 달라 이름을 따로 둔다 — 아이콘 배경을 바꿀 때 창 배경이 함께 끌려가면 안 된다.
       SleepTheme.background(BackgroundDark)와 같은 값으로 맞춰 두어야 번쩍임이 없다.
     -->
-    <color name="app_background">#030418</color>
+    <color name="app_background">#0B0C1E</color>
 </resources>

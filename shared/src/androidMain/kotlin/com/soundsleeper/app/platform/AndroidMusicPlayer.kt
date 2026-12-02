@@ -63,7 +63,7 @@ class AndroidMusicPlayer : MusicPlayer, KoinComponent {
         }
 
         override fun onPlayerError(error: PlaybackException) {
-            Log.e(TAG, "재생 오류: ${error.errorCodeName}", error)
+            Log.e(TAG, "재생 오류: $currentFileName ${error.errorCodeName}", error)
             QaLog.log(QaEvent.MUSIC_PLAYER, "event" to "error", "file" to currentFileName, "errorCode" to error.errorCodeName)
             _sleepMusicPlaying.value = false
         }
@@ -153,7 +153,7 @@ class AndroidMusicPlayer : MusicPlayer, KoinComponent {
             }
             // 수면 음악만 오디오 포커스를 다룬다: 전화가 오거나 다른 앱이 음악을 틀면 멈추고(통화가
             // 끝나면 ExoPlayer 가 이어서 재생), 이어폰·블루투스가 빠지면 스피커로 크게 새지 않게 멈춘다.
-            // 초음파 캐리어·뇌파음은 별도 AudioTrack 이라 포커스를 요청하지 않으므로 이 설정과 무관하게 섞인다.
+            // 초음파 캐리어는 별도 AudioTrack 이라 포커스를 요청하지 않으므로 이 설정과 무관하게 섞인다.
             // 알람은 포커스를 잃어도 멈추면 안 되므로 그대로 둔다.
             val isAlarm = type == SoundType.ALARM
             setAudioAttributes(attributes, !isAlarm)

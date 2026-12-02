@@ -57,6 +57,10 @@ object FallbackGuard {
      * "중단된 세션"으로 치고 지워버린다. 복구가 그 값을 다 읽기 전에 사라지는 셈이라
      * 반드시 원시 접근으로 먼저 스냅샷을 떠야 한다.
      */
+    /** 진행 중 세션의 기상 알람이 꺼져 있으면 false(값이 없던 예전 세션은 켜진 것으로 본다). */
+    fun isActiveSessionAlarmEnabled(context: Context): Boolean =
+        prefs(context).getBoolean(PreferencesKeys.Session.KEY_ALARM_ENABLED, true)
+
     fun peekActiveSession(context: Context): ActiveSessionSnapshot? {
         val p = prefs(context)
         val sessionId = p.getString(PreferencesKeys.Session.KEY_SESSION_ID, null) ?: return null

@@ -14,9 +14,6 @@ interface SleepSessionSyncJpaRepository : JpaRepository<SleepSessionSyncEntity, 
     /** (사용자, 클라이언트 세션 ID) 쌍으로 기존 백업을 찾는다. 동기화 upsert 판단에 쓴다. */
     fun findByUserIdAndSessionId(userId: Long, sessionId: String): SleepSessionSyncEntity?
 
-    /** 해당 사용자의 가장 최근 세션 백업. 위젯 브리핑 문장 생성에 쓴다. */
-    fun findFirstByUserIdOrderByUpdatedAtDesc(userId: Long): SleepSessionSyncEntity?
-
     /**
      * 사용자 본인의 세션 하나만 지운다. userId 조건을 함께 걸어 다른 사용자의 기록은 지울 수 없다.
      * @return 실제로 지운 행 수(0이면 없는 세션이거나 남의 세션)

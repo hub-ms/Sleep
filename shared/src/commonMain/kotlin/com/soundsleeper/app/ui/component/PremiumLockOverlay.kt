@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.BlurredEdgeTreatment
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -49,8 +50,15 @@ fun PremiumLockOverlay(
         Box(modifier = modifier) { content() }
         return
     }
-    Box(modifier = modifier) {
-        Box(modifier = Modifier.blur(PREMIUM_LOCK_BLUR)) { content() }
+    // 블러는 잠긴 카드의 둥근 모서리(16dp) 안에서만 번지게 자른다. 예전에는 흐림이 카드 밖으로
+    // 사각형으로 번져 4방향 모서리가 카드 모양과 맞지 않았다.
+    Box(modifier = modifier.clip(PREMIUM_LOCK_SHAPE)) {
+        Box(
+            modifier = Modifier.blur(
+                radius = PREMIUM_LOCK_BLUR,
+                edgeTreatment = BlurredEdgeTreatment(PREMIUM_LOCK_SHAPE),
+            )
+        ) { content() }
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -89,6 +97,9 @@ fun PremiumLockOverlay(
         }
     }
 }
+
+/** 잠금 영역 모양(리포트 카드와 같은 모서리). */
+private val PREMIUM_LOCK_SHAPE = RoundedCornerShape(16.dp)
 
 /** 잠금 영역 블러 반경. */
 val PREMIUM_LOCK_BLUR = 6.dp

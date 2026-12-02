@@ -24,5 +24,3 @@ interface PermissionHandler {
 expect fun rememberPermissionHandler(
     onResult: (PermissionType, Boolean) -> Unit
 ): PermissionHandler
-
-expect val isAndroidPlatform: Boolean

@@ -10,7 +10,6 @@ import com.soundsleeper.app.domain.repository.SleepMusicRepository
 import com.soundsleeper.app.domain.premium.PremiumGate
 import com.soundsleeper.app.enum_.AuthProvider
 import com.soundsleeper.app.enum_.MusicCategory
-import com.soundsleeper.app.platform.BrainwaveEngine
 import com.soundsleeper.app.platform.MusicPlayer
 import com.soundsleeper.app.platform.SoundType
 import com.soundsleeper.app.platform.TrackingManager
@@ -56,7 +55,6 @@ class MusicViewModelPremiumTest {
             musicPlayer = player,
             trackingManager = FakeTrackingManager(),
             premiumGate = premiumGate,
-            brainwaveEngine = FakeBrainwaveEngine(),
             scope = backgroundScope,
         )
         val effects = mutableListOf<MusicContract.Effect>()
@@ -78,93 +76,80 @@ class MusicViewModelPremiumTest {
         effectCollector.cancel()
     }
 
-    @Test
-    fun `premium user toggles wave overlay on and off independently of main track`() = runTest {
-        val premiumUser = User(
-            userId = 1L,
-            email = "a@a.com",
-            nickname = "n",
-            isPremium = true,
-            isActive = true,
-            lastLoginAt = null,
-            createdAt = kotlinx.datetime.LocalDateTime(2026, 1, 1, 0, 0),
-            updatedAt = null,
-        )
-        val authRepository = FakeAuthRepository(
-            AuthStatus.LoggedIn(premiumUser, AuthProvider.GOOGLE, "token")
-        )
-        val premiumGate = PremiumGate(authRepository, backgroundScope)
-        runCurrent()
+    private val premiumUser = User(
+        userId = 1L,
+        email = "a@a.com",
+        nickname = "n",
+        isPremium = true,
+        isActive = true,
+        lastLoginAt = null,
+        createdAt = kotlinx.datetime.LocalDateTime(2026, 1, 1, 0, 0),
+        updatedAt = null,
+    )
 
-        val waveMusic = SleepMusic(
-            musicName = "delta",
-            title = "Delta",
-            category = MusicCategory.AMBIENT,
-            imageName = "delta",
-            duration = 1800,
-            volume = 0.7f,
-            isPremium = true,
-        )
-        val brainwaveEngine = FakeBrainwaveEngine()
+    private fun track(name: String, premium: Boolean = false) = SleepMusic(
+        musicName = name,
+        title = name,
+        category = MusicCategory.NATURE,
+        imageName = name,
+        duration = 1800,
+        volume = 0.7f,
+        isPremium = premium,
+    )
+
+    @Test
+    fun `turning music off stops playback and is remembered`() = runTest {
+        val premiumGate = PremiumGate(FakeAuthRepository(), backgroundScope)
+        runCurrent()
+        val main = track("rain")
+        val settings = MapSettings()
         val viewModel = MusicViewModel(
-            settings = MapSettings(),
-            musicRepository = FakeSleepMusicRepository(waveMusic),
+            settings = settings,
+            musicRepository = FakeMultiMusicRepository(listOf(main)),
             musicPlayer = RecordingMusicPlayer(),
             trackingManager = FakeTrackingManager(),
             premiumGate = premiumGate,
-            brainwaveEngine = brainwaveEngine,
             scope = backgroundScope,
         )
         runCurrent()
-
-        // 켠다: 합성 엔진이 재생되고, 메인 트랙(selectedMusic)은 전혀 건드리지 않는다.
-        viewModel.sendIntent(MusicContract.Intent.WaveOverlayToggled(waveMusic))
+        viewModel.sendIntent(MusicContract.Intent.MusicSelected(main))
         runCurrent()
-        assertEquals(listOf("delta"), brainwaveEngine.playedNames)
-        assertEquals(waveMusic, viewModel.state.value.selectedWaveMusic)
-        assertNull(viewModel.state.value.selectedMusic)
+        assertTrue(viewModel.state.value.isPlaying)
 
-        // 같은 트랙을 다시 탭하면 끈다.
-        viewModel.sendIntent(MusicContract.Intent.WaveOverlayToggled(waveMusic))
+        viewModel.sendIntent(MusicContract.Intent.SetMusicEnabled(false))
         runCurrent()
-        assertEquals(1, brainwaveEngine.stopCalls)
-        assertNull(viewModel.state.value.selectedWaveMusic)
+
+        assertFalse(viewModel.state.value.isMusicEnabled)
+        assertFalse(viewModel.state.value.isPlaying)
+        assertFalse(settings.getBoolean(com.soundsleeper.app.util.PreferencesKeys.SleepMusic.MUSIC_ENABLED, true))
     }
 
     @Test
-    fun `free user cannot toggle premium wave overlay`() = runTest {
-        val authRepository = FakeAuthRepository()
-        val premiumGate = PremiumGate(authRepository, backgroundScope)
+    fun `default selection picks a track without playing and never overrides a choice`() = runTest {
+        val premiumGate = PremiumGate(FakeAuthRepository(), backgroundScope)
         runCurrent()
-
-        val waveMusic = SleepMusic(
-            musicName = "delta",
-            title = "Delta",
-            category = MusicCategory.AMBIENT,
-            imageName = "delta",
-            duration = 1800,
-            volume = 0.7f,
-            isPremium = true,
-        )
-        val brainwaveEngine = FakeBrainwaveEngine()
+        val first = track("rain")
+        val other = track("fire")
+        val player = RecordingMusicPlayer()
         val viewModel = MusicViewModel(
             settings = MapSettings(),
-            musicRepository = FakeSleepMusicRepository(waveMusic),
-            musicPlayer = RecordingMusicPlayer(),
+            musicRepository = FakeMultiMusicRepository(listOf(first, other)),
+            musicPlayer = player,
             trackingManager = FakeTrackingManager(),
             premiumGate = premiumGate,
-            brainwaveEngine = brainwaveEngine,
             scope = backgroundScope,
         )
-        val effectCollector = backgroundScope.launch { viewModel.effect.first() }
         runCurrent()
 
-        viewModel.sendIntent(MusicContract.Intent.WaveOverlayToggled(waveMusic))
+        viewModel.sendIntent(MusicContract.Intent.SelectDefaultIfNone(first))
         runCurrent()
+        assertEquals(first, viewModel.state.value.selectedMusic)
+        assertFalse(viewModel.state.value.isPlaying)
+        assertEquals(0, player.playCalls)
 
-        assertTrue(brainwaveEngine.playedNames.isEmpty())
-        assertNull(viewModel.state.value.selectedWaveMusic)
-        effectCollector.cancel()
+        viewModel.sendIntent(MusicContract.Intent.SelectDefaultIfNone(other))
+        runCurrent()
+        assertEquals(first, viewModel.state.value.selectedMusic)
     }
 
     private class FakeMultiMusicRepository(private val musics: List<SleepMusic>) : SleepMusicRepository {
@@ -231,28 +216,20 @@ class MusicViewModelPremiumTest {
 
     private class RecordingMusicPlayer : MusicPlayer {
         var playCalls = 0
+        val playedNames = mutableListOf<String>()
+        var pauseCalls = 0
         override val isPlaying: Boolean = false
         override suspend fun play(musicName: String, type: SoundType, startSeconds: Int, volume: Float) {
             playCalls++
+            playedNames += musicName
         }
 
-        override suspend fun pause() = Unit
+        override suspend fun pause() { pauseCalls++ }
         override suspend fun resume() = Unit
         override suspend fun seek(seconds: Int) = Unit
         override fun stop() = Unit
         override fun setVolume(volume: Float) = Unit
         override suspend fun loadMusic(musicName: String?): SleepMusic? = null
-    }
-
-    private class FakeBrainwaveEngine : BrainwaveEngine {
-        var playedNames = mutableListOf<String>()
-        var stopCalls = 0
-        var pauseCalls = 0
-        var resumeCalls = 0
-        override fun play(musicName: String, volume: Float) { playedNames += musicName }
-        override fun pause() { pauseCalls++ }
-        override fun resume() { resumeCalls++ }
-        override fun stop() { stopCalls++ }
     }
 
     private class FakeTrackingManager : TrackingManager {
@@ -263,5 +240,6 @@ class MusicViewModelPremiumTest {
         override fun start(sessionId: String, durationMillis: Long, musicName: String?) = Unit
         override fun finish(sessionId: String, musicName: String?) = Unit
         override fun updateEndTime(hour: Int, minute: Int) = Unit
+        override fun setWakeAlarmEnabled(enabled: Boolean, hour: Int, minute: Int) = Unit
     }
 }

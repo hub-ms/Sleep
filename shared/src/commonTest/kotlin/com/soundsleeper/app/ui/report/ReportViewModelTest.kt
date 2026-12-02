@@ -138,9 +138,6 @@ class ReportViewModelTest {
         val state = vm.state.value
         assertTrue(state.isPreview)
         val demo = assertNotNull(state.previewDemo)
-        assertEquals(6, demo.longTermTrend.size) // ReportViewModel.LONG_TERM_TREND_MONTHS
-        // 장기 추세 데모는 나아지는 흐름이어야 한다.
-        assertTrue(demo.longTermTrend.zipWithNext().all { (a, b) -> b.averageScore >= a.averageScore })
         assertTrue(demo.monthData.dailyScores.isNotEmpty())
         assertTrue(demo.prevWeekData.dailyScores.isNotEmpty())
     }

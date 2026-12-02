@@ -9,7 +9,6 @@ import com.soundsleeper.app.entity_new.AuthInfoEntity
 import com.soundsleeper.app.exception.LastAuthMethodException
 import com.soundsleeper.app.exception.WithdrawnAccountException
 import com.soundsleeper.app.data.remote.dto.response.AuthInfoResponse
-import com.soundsleeper.app.domain.model.User
 import com.soundsleeper.app.enum_.AuthProvider
 import com.soundsleeper.app.util.NicknameGenerator
 import com.soundsleeper.app.util.AuthScenarioLogger
@@ -35,23 +34,34 @@ class AuthService(
     private val log = LoggerFactory.getLogger(javaClass)
 
     /**
-     * 탈퇴한 계정인지 보고, 유예 기간이 남았으면 되살리거나 거절한다.
+     * 탈퇴한 계정인지 보고, [WithdrawalPolicy] 에 따라 거절하거나 되살린다.
      *
-     * [restore] 가 false 인 1차 호출은 항상 거절한다. 앱이 그 응답을 받아 "복구할까요?"를
-     * 묻고, 사용자가 동의하면 restore=true 로 다시 부른다. 묻지 않고 되살리면 탈퇴가
-     * 조용히 취소돼 사용자가 자기 계정 상태를 오해한다.
+     * - 탈퇴 후 7일 안: 재가입·복구 모두 불가(isRestorable=false, restorableUntil=다시 가입할 수 있는 시각).
+     * - 7일~30일: [restore] 가 false 인 1차 호출은 거절해서 앱이 "복구할까요?"를 묻게 하고,
+     *   사용자가 동의해 restore=true 로 다시 부르면 되살린다. 묻지 않고 되살리면 탈퇴가 조용히
+     *   취소돼 사용자가 자기 계정 상태를 오해한다.
+     * - 30일 이후는 스케줄러가 영구 삭제하므로 여기까지 오지 않는다.
      */
     private fun ensureNotWithdrawn(user: UserEntity, restore: Boolean) {
         if (!user.isDeleted) return
 
         val now = LocalDateTime.now()
-        val deleteAfter = user.deleteAfter
+        // deletedAt 이 없는 예전 데이터는 deleteAfter(탈퇴+7일)에서 거꾸로 계산한다.
+        val deletedAt = user.deletedAt
+            ?: user.deleteAfter?.minusDays(WithdrawalPolicy.REJOIN_BLOCK_DAYS)
+            ?: now.minusDays(WithdrawalPolicy.REJOIN_BLOCK_DAYS)
+        val rejoinAt = WithdrawalPolicy.rejoinAvailableAt(deletedAt)
 
-        if (deleteAfter != null && now.isBefore(deleteAfter)) {
-            throw WithdrawnAccountException(restorableUntil = deleteAfter, isRestorable = false)
+        if (now.isBefore(rejoinAt)) {
+            throw WithdrawnAccountException(restorableUntil = rejoinAt, isRestorable = false)
         }
 
-        if (!restore) throw WithdrawnAccountException(restorableUntil = deleteAfter, isRestorable = true)
+        if (!restore) {
+            throw WithdrawnAccountException(
+                restorableUntil = WithdrawalPolicy.restorableUntil(deletedAt),
+                isRestorable = true,
+            )
+        }
 
         // 소셜 연결(AuthInfoEntity)과 수면 기록은 탈퇴해도 지우지 않으므로 되돌리기만 하면 된다.
         user.isDeleted = false
@@ -126,7 +136,6 @@ class AuthService(
             userJpaRepository.save(
                 UserEntity(
                     email = email,
-                    emailVerified = email != null,
                     nickname = nickname,
                 )
             )
@@ -265,17 +274,11 @@ class AuthService(
         val newRefreshToken = jwtTokenProvider.getRefreshToken(user.userId)
         AuthScenarioLogger.auth05_03(userId)
 
-        val userAuthInfo = User.AuthInfo.Member(
-            memberEmail = user.email,
-            authId = user.email ?: user.userId.toString(),
-            provider = user.connectedProviders.firstOrNull() ?: AuthProvider.GOOGLE
-        )
-
         return AuthInfoResponse(
             accessToken = accessToken,
             refreshToken = newRefreshToken,
             user = user.toResponse(),
-            authId = userAuthInfo.authId,
+            authId = user.email ?: user.userId.toString(),
             provider = user.connectedProviders.firstOrNull() ?: AuthProvider.GOOGLE
         )
     }
@@ -283,7 +286,6 @@ class AuthService(
     /** 변경: (Authentication, String?) -> (Long, String?) */
     fun logout(userId: Long, accessToken: String?) {
         AuthScenarioLogger.auth04_05(userId)
-        redisTemplate.delete("REFRESH_TOKEN:$userId")
         accessToken?.let { token ->
             val expiration = jwtTokenProvider.getRemainingTime(token)
             if (expiration > 0L) {
@@ -300,12 +302,13 @@ class AuthService(
             .orElseThrow { IllegalArgumentException("No existing user") }
 
         user.isDeleted = true
-        user.deletedAt = LocalDateTime.now()
-        user.deleteAfter = LocalDateTime.now().plusDays(7)
+        val now = LocalDateTime.now()
+        user.deletedAt = now
+        user.deleteAfter = WithdrawalPolicy.rejoinAvailableAt(now)
         userJpaRepository.save(user)
         AuthScenarioLogger.auth11_04(userId)
 
-        redisTemplate.delete("REFRESH_TOKEN:$userId")   // ← 탈퇴 후 재발급으로 계속 쓰던 구멍 차단
+        // 탈퇴 후 리프레시 토큰 재발급은 refreshToken() 의 ensureNotWithdrawn 이 막는다.
         accessToken?.let { token ->
             val expiration = jwtTokenProvider.getRemainingTime(token)
             if (expiration > 0L) {

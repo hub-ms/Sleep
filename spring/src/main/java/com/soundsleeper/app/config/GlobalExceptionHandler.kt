@@ -12,7 +12,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException
 import org.springframework.web.servlet.resource.NoResourceFoundException
 
-// 컨트롤러별 @ExceptionHandler가 없는 경로(SleepSessionSyncController, SleepAdviceController,
+// 컨트롤러별 @ExceptionHandler가 없는 경로(SleepSessionSyncController,
 // VersionController 등)에서 예상 못한 예외가 나면 Spring 기본 처리(바디 없는 500/403)로 떨어져
 // 클라이언트가 원인을 전혀 알 수 없었다. 여기서 최소한의 일관된 JSON 바디를 보장한다.
 // 컨트롤러 안에 더 구체적인 @ExceptionHandler(예: SubscriptionController의 BillingException)가

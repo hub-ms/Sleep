@@ -16,5 +16,3 @@ class JvmPermissionHandler: PermissionHandler {
 actual fun rememberPermissionHandler(
     onResult: (PermissionType, Boolean) -> Unit
 ): PermissionHandler = JvmPermissionHandler()
-
-actual val isAndroidPlatform: Boolean = true

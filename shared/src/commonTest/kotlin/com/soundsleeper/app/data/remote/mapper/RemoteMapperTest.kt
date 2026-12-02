@@ -47,8 +47,8 @@ class RemoteMapperTest {
     @Test
     fun `구매 복원 요청은 구매마다 검증 요청 하나씩 만든다`() {
         val purchases = listOf(
-            BillingPurchaseResult(productId = "p1", purchaseToken = "t1", orderId = "o1", state = BillingPurchaseState.PURCHASED, isAcknowledged = true),
-            BillingPurchaseResult(productId = "p2", purchaseToken = "t2", orderId = null, state = BillingPurchaseState.PURCHASED, isAcknowledged = false),
+            BillingPurchaseResult(productId = "p1", purchaseToken = "t1", state = BillingPurchaseState.PURCHASED, isAcknowledged = true),
+            BillingPurchaseResult(productId = "p2", purchaseToken = "t2", state = BillingPurchaseState.PURCHASED, isAcknowledged = false),
         )
 
         val request = purchases.toRestorePurchasesRequest()

@@ -27,8 +27,8 @@ interface UserJpaRepository : JpaRepository<UserEntity, Long> {
     @Query("select u from UserEntity u where u.userId = :userId")
     fun findByIdForUpdate(@Param("userId") userId: Long): UserEntity?
 
-    /** 탈퇴 유예 기간([UserEntity.deleteAfter])이 [time] 이전에 끝난 탈퇴 사용자 목록. 영구 삭제 스케줄러가 쓴다. */
-    fun findAllByIsDeletedTrueAndDeleteAfterBefore(
+    /** [time] 이전에 탈퇴한([UserEntity.deletedAt]) 사용자 목록. 영구 삭제 스케줄러가 쓴다. */
+    fun findAllByIsDeletedTrueAndDeletedAtBefore(
         time: LocalDateTime
     ): List<UserEntity>
 }

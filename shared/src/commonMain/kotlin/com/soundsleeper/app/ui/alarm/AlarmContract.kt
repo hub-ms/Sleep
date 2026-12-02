@@ -25,11 +25,12 @@ object AlarmContract {
         val selectedAlarmSound: Alarm.Sound = alarmSounds.first { it.titleRes == ResourceMapper.getAlarmTitleRes("bird").toString()},
         val systemVolume: Float = 0.3f,
         val appVolume: Float = 0.3f,
-        val isMute: Boolean = false,
 
         val isSmartAlarmEnabled: Boolean = false,
         /** 출시 범위 스위치. false면 스마트 알람 토글·범위 UI를 숨긴다. */
         val isSmartAlarmAvailable: Boolean = true,
+        /** 무료 사용자라 스마트 알람이 잠겨 있다(토글 꺼짐 고정 + 안내 문구). */
+        val isSmartAlarmLocked: Boolean = false,
         val smartAlarmRangeList: List<Int> = listOf(15, 30, 60),
         val selectedSmartAlarmRange: Int = smartAlarmRangeList.first(),
 
@@ -45,6 +46,11 @@ object AlarmContract {
         object ToggleAlarm : Intent()
         /** 알람 시(0~23)를 바꾼다. */
         data class ChangeAlarmHour(val hour: Int) : Intent()
+        /**
+         * 알람 시각을 한 번에 정한다(측정 중 확인 팝업·바텀시트에서). [enable] 이 true 면 꺼져 있던 알람도 켠다.
+         * 피커의 분 한 바퀴→시 넘김 계산 없이 고른 값 그대로 저장한다.
+         */
+        data class SetAlarmTime(val hour: Int, val minute: Int, val enable: Boolean = false) : Intent()
         /** 알람 분을 바꾼다. [globalIndex]는 무한 스크롤 피커의 위치로, 분이 한 바퀴 돌면 시를 넘기는 데 쓴다. */
         data class ChangeAlarmMinute(val minute: Int, val globalIndex: Int) : Intent()
         /** 취침 알림 시를 바꾼다. */
@@ -73,6 +79,8 @@ object AlarmContract {
     }
     /** 알람을 끈 뒤의 화면 이동. */
     sealed class Effect {
+        /** 무료 사용자가 프리미엄 전용 설정(스마트 알람)을 눌렀다. */
+        data object NavigateToPaywall : Effect()
         /** 측정 기록이 저장되지 않았으면 홈으로. */
         object NavigateToHome: Effect()
         /** 저장된 세션 리포트로. */

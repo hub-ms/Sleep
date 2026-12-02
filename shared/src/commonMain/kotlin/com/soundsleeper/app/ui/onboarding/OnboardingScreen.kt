@@ -29,7 +29,6 @@ import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.enum_.AuthProvider
-import com.soundsleeper.app.enum_.LoginButtonType
 import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.auth_guest_browse
 import com.soundsleeper.app.resources.auth_terms_prefix
@@ -201,7 +200,6 @@ fun AuthActions(
     ) {
         LoginButton(
             method = AuthMethod.Member(provider = AuthProvider.KAKAO),
-            shape = LoginButtonType.FullWidth,
             enabled = !isLoading,
             onClick = {
                 onSocialLogin(AuthProvider.KAKAO)
@@ -209,7 +207,6 @@ fun AuthActions(
         )
         LoginButton(
             method = AuthMethod.Member(provider = AuthProvider.GOOGLE),
-            shape = LoginButtonType.FullWidth,
             enabled = !isLoading,
             onClick = {
                 onSocialLogin(AuthProvider.GOOGLE)

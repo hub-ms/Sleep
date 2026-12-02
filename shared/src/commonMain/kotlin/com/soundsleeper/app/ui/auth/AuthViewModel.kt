@@ -1,9 +1,9 @@
 
 package com.soundsleeper.app.ui.auth
 
-import com.soundsleeper.app.resources.reviewer_login_disabled
-import com.soundsleeper.app.resources.reviewer_login_invalid
-import com.soundsleeper.app.data.remote.api.ReviewerLoginRejectedError
+import com.soundsleeper.app.resources.auth_re_registration_available_on
+import kotlinx.datetime.number
+import kotlinx.datetime.LocalDateTime
 import com.soundsleeper.app.util.FailureReason
 import com.soundsleeper.app.util.classifyFailure
 import org.jetbrains.compose.resources.StringResource
@@ -43,8 +43,6 @@ import com.soundsleeper.app.resources.auth_session_expired
 import com.soundsleeper.app.resources.auth_withdraw_failed
 import com.soundsleeper.app.resources.auth_withdrawn_restore_prompt
 import com.soundsleeper.app.ui.common.AppScopedScreenModel
-import com.soundsleeper.app.domain.streak.SleepStreakCalculator
-import com.soundsleeper.app.domain.insight.NoiseShieldStore
 import kotlinx.datetime.DatePeriod
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.minus
@@ -291,7 +289,6 @@ class AuthViewModel(
     /** 인텐트 하나를 처리한다. */
     private suspend fun processIntent(intent: AuthContract.Intent) = when (intent) {
         is AuthContract.Intent.SocialLoginClicked -> socialLogin(intent.provider)
-        is AuthContract.Intent.ReviewerLoginSubmitted -> reviewerLogin(intent.email, intent.password)
         is AuthContract.Intent.SocialConnectClicked -> connectSocial(intent.provider)
         is AuthContract.Intent.SocialDisConnectClicked -> {
             val jwt = tokenRepository.getAccessToken()
@@ -359,7 +356,7 @@ class AuthViewModel(
         }
         is AuthContract.Intent.UpdateNickname -> updateNickname(intent.nickname)
         is AuthContract.Intent.NicknameErrorCleared -> _state.update { it.copy(nicknameError = null) }
-        is AuthContract.Intent.MessageShown -> _state.update { it.copy(message = null) }
+        is AuthContract.Intent.MessageShown -> _state.update { it.copy(message = null, isMessageInfo = false) }
 
         is AuthContract.Intent.SelectWithdrawReason -> {
             _state.update { it.copy(withdrawReason = intent.reason) }
@@ -387,7 +384,7 @@ class AuthViewModel(
         // 돌아오면 화면이 옛 상태를 그대로 보여줬다.
         is AuthContract.Intent.AccountScreenShown -> {
             refreshConnectedProviders()
-            refreshSleepStreak()
+            refreshSleepCalendar()
         }
 
         // 탈퇴 대안. 화면 이동은 Effect 로 올려 AppScreens 가 처리한다.
@@ -434,8 +431,8 @@ class AuthViewModel(
         result
             .onSuccess {
                 clearSleepAdviceCache()
-                _state.update { it.copy(sleepStreakDays = 0) }
-                _state.update { it.copy(message = getString(Res.string.account_reset_data_success)) }
+                _state.update { it.copy(sleepCalendarScores = emptyMap()) }
+                _state.update { it.copy(message = getString(Res.string.account_reset_data_success), isMessageInfo = true) }
                 _effect.emit(AuthContract.Effect.DataResetCompleted)
             }
             .onFailure { error ->
@@ -449,22 +446,21 @@ class AuthViewModel(
             }
     }
 
-    /** 최근 1년 기록으로 연속 측정 일수를 다시 센다. 실패해도 화면에는 0으로 남는다. */
+    /** 최근 1년 기록으로 계정 화면 측정 기록 달력을 채운다. 실패하면 빈 달력으로 남는다. */
     @OptIn(kotlin.time.ExperimentalTime::class)
-    private fun refreshSleepStreak() {
+    private fun refreshSleepCalendar() {
         modelScope.launch {
             val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
             val sessions = runCatching {
                 sleepSessionRepository
-                    .getSessionByDateRange(today.minus(DatePeriod(days = STREAK_LOOKBACK_DAYS)), today)
+                    .getSessionByDateRange(today.minus(DatePeriod(days = CALENDAR_LOOKBACK_DAYS)), today)
             }.getOrElse {
-                Napier.w("연속 측정 일수 계산 실패: ${it.message}")
+                Napier.w("측정 기록 달력 조회 실패: ${it.message}")
                 emptyList()
             }
-            val streak = SleepStreakCalculator.calculate(sessions.map { it.date }, today)
             // 같은 날 기록이 여럿이면 리포트 달력처럼 마지막(최신) 기록의 점수를 쓴다.
             val scores = sessions.associate { it.date to it.sleepEfficiency }
-            _state.update { it.copy(sleepStreakDays = streak, sleepCalendarScores = scores) }
+            _state.update { it.copy(sleepCalendarScores = scores) }
         }
     }
 
@@ -478,39 +474,16 @@ class AuthViewModel(
         sleepSessionRepository.deleteAllLocalSessions()
             .onFailure { Napier.w("[$reason] 로컬 수면 기록 삭제 실패: ${it.message}") }
         clearSleepAdviceCache()
-        _state.update { it.copy(sleepStreakDays = 0) }
+        _state.update { it.copy(sleepCalendarScores = emptyMap()) }
         QaLog.log(QaEvent.DATA_CLEARED, "reason" to reason, "cleared" to "localSleepSessions,sleepAdviceCache")
     }
 
     private fun clearSleepAdviceCache() {
         runCatching {
-            // 조언 캐시와 소음 방어 실드 기록(세션별)도 함께 지운다 — 남겨 두면 지운 밤의 흔적이 남는다.
-            settings.keys.filter { it.startsWith("sleep_advice_") || it.startsWith(NoiseShieldStore.PREFIX) }
+            // 예전 조언 캐시도 함께 지운다 — 남겨 두면 지운 밤의 흔적이 남는다.
+            settings.keys.filter { it.startsWith("sleep_advice_") }
                 .forEach(settings::remove)
         }
-    }
-
-    /**
-     * 스토어 심사 계정 로그인(가입 화면 3탭).
-     *
-     * 성공하면 인증 상태 파이프라인이 가입 로딩 → 페이월 이동을 흘린다(저장소가 신규 가입 플래그를 세운다).
-     * 실패 문구는 가입 화면 스낵바(message)로 보여 준다.
-     */
-    private suspend fun reviewerLogin(email: String, password: String) {
-        if (_state.value.isLoading) return
-        _state.update { it.copy(isLoading = true, message = null) }
-        QaLog.log(QaEvent.LOGIN, "step" to "start", "provider" to "reviewer")
-        authRepository.loginAsReviewer(email, password)
-            .onFailure { error ->
-                val res = when ((error as? ReviewerLoginRejectedError)?.disabled) {
-                    false -> Res.string.reviewer_login_invalid
-                    true -> Res.string.reviewer_login_disabled
-                    null -> Res.string.auth_login_failed
-                }
-                QaLog.log(QaEvent.LOGIN, "step" to "final", "result" to "fail", "provider" to "reviewer",
-                    "error" to error::class.simpleName)
-                _state.update { it.copy(isLoading = false, message = getString(res)) }
-            }
     }
 
     /** 소셜 토큰을 받아 로그인한다. 탈퇴 계정이면 복구 안내를, 신규 가입이면 가입 화면 이동을 낸다. */
@@ -598,6 +571,7 @@ class AuthViewModel(
                             user = user,
                             isUpdatingNickname = false,
                             message = getString(Res.string.account_nickname_updated),
+                            isMessageInfo = true,
                         )
                     }
                 }
@@ -666,10 +640,18 @@ class AuthViewModel(
     /** 탈퇴 계정 로그인(410)을 복구 가능 여부에 맞는 안내 상태로 바꾼다. */
     private suspend fun handleWithdrawnAccountError(provider: AuthProvider, withdrawn: WithdrawnAccountError) {
         val isRestorable = withdrawn.isRestorable
-        val message = if (isRestorable) {
-            getString(Res.string.auth_withdrawn_restore_prompt)
-        } else {
-            getString(Res.string.auth_re_registration_forbidden)
+        // 재가입 불가(탈퇴 7일 이내)면 서버가 준 "다시 가입할 수 있는 시각"으로 날짜를 알려 준다.
+        val rejoinDate = withdrawn.restorableUntil
+            ?.takeIf { !isRestorable }
+            ?.let { runCatching { LocalDateTime.parse(it.take(19)).date }.getOrNull() }
+        val message = when {
+            isRestorable -> getString(Res.string.auth_withdrawn_restore_prompt)
+            rejoinDate != null -> getString(
+                Res.string.auth_re_registration_available_on,
+                rejoinDate.month.number,
+                rejoinDate.day,
+            )
+            else -> getString(Res.string.auth_re_registration_forbidden)
         }
         _state.update {
             it.copy(
@@ -729,4 +711,4 @@ class AuthViewModel(
         )
 }
 /** 연속 측정 일수를 셀 때 거슬러 볼 최대 기간(일). */
-private const val STREAK_LOOKBACK_DAYS = 365
+private const val CALENDAR_LOOKBACK_DAYS = 365

@@ -22,9 +22,6 @@ interface AuthRepository {
     /** refresh 토큰으로 새 access/refresh 토큰을 받는다. */
     suspend fun refreshToken(refreshToken: String): Result<AuthInfoResponse>
 
-    /** 스토어 심사 계정으로 로그인한다(이메일·비밀번호). 성공하면 소셜 로그인과 같은 방식으로 토큰을 저장한다. */
-    suspend fun loginAsReviewer(email: String, password: String): Result<AuthInfoResponse>
-        = Result.failure(UnsupportedOperationException("reviewer login not supported"))
     /** 서버 로그아웃(토큰 블랙리스트)을 요청하고, 결과와 상관없이 로컬 토큰·사용자 캐시·결제 식별자를 지운다. */
     suspend fun logout(): Result<Unit>
     /** 구글 계정 선택기를 띄워 토큰을 받고 로그인까지 한 번에 한다. */

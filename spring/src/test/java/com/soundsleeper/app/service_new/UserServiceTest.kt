@@ -4,9 +4,7 @@ import com.soundsleeper.app.entity_new.UserEntity
 import com.soundsleeper.app.enum_.AuthProvider
 import com.soundsleeper.app.repository_new.UserJpaRepository
 import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.mockito.ArgumentMatchers.any
 import org.mockito.Mockito.mock
@@ -88,14 +86,5 @@ class UserServiceTest {
 
         assertThrows(IllegalStateException::class.java) { service.getUserInfo(1L) }
         assertThrows(IllegalStateException::class.java) { service.updateNickname(1L, "새이름") }
-    }
-
-    @Test
-    fun `프리미엄 여부는 저장된 값을 따르고 사용자가 없으면 무료로 본다`() {
-        `when`(userRepository.findById(5L)).thenReturn(Optional.of(UserEntity(userId = 5L, nickname = "p", isPremium = true)))
-        `when`(userRepository.findById(6L)).thenReturn(Optional.empty())
-
-        assertTrue(service.isPremium(5L))
-        assertFalse(service.isPremium(6L))
     }
 }

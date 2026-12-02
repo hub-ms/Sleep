@@ -33,6 +33,7 @@ import com.soundsleeper.app.ui.onboarding.OnboardingButton
 import com.soundsleeper.app.ui.theme.SleepTheme.primary
 import com.soundsleeper.app.ui.theme.SleepTheme.surface
 import com.soundsleeper.app.ui.theme.SleepTheme.warning
+import com.soundsleeper.app.ui.theme.bodyHighlight
 import com.soundsleeper.app.ui.theme.bodyText
 import com.soundsleeper.app.ui.theme.caption
 import com.soundsleeper.app.ui.theme.sectionTitle
@@ -90,17 +91,23 @@ fun CustomDialog(
     buttonLayout: DialogButtonLayout = DialogButtonLayout.Auto,
     useFullWidth: Boolean = false,
     scrollableBody: Boolean = false,
+    /** false 면 뒤로가기·바깥 터치로 닫히지 않는다(진행 중 안내처럼 사용자가 조작할 게 없는 대화상자). */
+    dismissible: Boolean = true,
     content: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     Dialog(
         onDismissRequest = onDismissRequest,
-        properties = DialogProperties(usePlatformDefaultWidth = !useFullWidth),
+        properties = DialogProperties(
+            usePlatformDefaultWidth = !useFullWidth,
+            dismissOnBackPress = dismissible,
+            dismissOnClickOutside = dismissible,
+        ),
     ) {
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
                 .then(if (useFullWidth) Modifier.padding(horizontal = 24.dp) else Modifier)
-                .border(width = 1.dp, color = primary.copy(alpha = 0.2f), shape = DIALOG_SHAPE),
+                .border(width = 2.dp, color = primary.copy(alpha = 0.2f), shape = DIALOG_SHAPE),
             shape = DIALOG_SHAPE,
             color = surface,
         ) {
@@ -171,6 +178,33 @@ fun CustomDialog(
     }
 }
 
+/**
+ * 대화상자 본문에 넣는 설명 한 항목(굵은 제목 + 설명). [CustomDialog] 의 content 슬롯에서
+ * 권한처럼 여러 가지를 나눠 설명할 때 쓴다.
+ */
+@Composable
+fun DialogInfoItem(title: String, description: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(primary.copy(alpha = 0.08f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyHighlight,
+            fontWeight = FontWeight.Bold,
+            color = primary,
+        )
+        Text(
+            text = description,
+            style = MaterialTheme.typography.bodyText.copy(lineBreak = LineBreak.Paragraph),
+            color = onBackground.copy(alpha = 0.7f),
+        )
+    }
+}
+
 /** 확인·취소 버튼을 배치 규칙(가로·세로)에 맞게 놓는다. */
 @Composable
 private fun DialogButtons(
@@ -230,5 +264,25 @@ private fun DialogButton(action: DialogAction) {
                 fontWeight = FontWeight.Bold,
             )
         }
+    }
+}
+
+/**
+ * 결제·탈퇴처럼 서버 응답을 기다리는 동안 띄우는 안내. 버튼이 없고 닫을 수도 없다 — 처리가 끝나면
+ * 호출부가 표시 조건을 내려서 사라진다.
+ */
+@Composable
+fun LoadingDialog(message: String) {
+    CustomDialog(
+        onDismissRequest = {},
+        dismissible = false,
+    ) {
+        LoadingIndicator(size = 40.dp)
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyMedium,
+            color = onBackground,
+            textAlign = TextAlign.Center,
+        )
     }
 }

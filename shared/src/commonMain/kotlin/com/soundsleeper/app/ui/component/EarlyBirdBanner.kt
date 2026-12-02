@@ -1,5 +1,6 @@
 package com.soundsleeper.app.ui.component
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -47,15 +48,15 @@ fun EarlyBirdBanner(
         EarlyBirdStatus.OPEN_FOR_SIGNUP ->
             Res.string.paywall_early_bird_open_title to Res.string.paywall_early_bird_open_desc
     }
+    // 테두리는 Surface 자체에 2dp 로 둔다(앱 공통 다이얼로그·카드 테두리와 같은 두께).
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         color = primary.copy(alpha = 0.14f),
+        border = BorderStroke(2.dp, primary.copy(alpha = 0.5f)),
     ) {
         Row(
-            modifier = Modifier
-                .border(1.dp, primary.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
-                .padding(12.dp),
+            modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {

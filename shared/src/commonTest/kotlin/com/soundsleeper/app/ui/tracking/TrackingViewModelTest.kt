@@ -261,5 +261,6 @@ class TrackingViewModelTest {
             _trackingState.update { it.copy(isFinished = true, finishedSessionId = finishedSessionIdOnFinish) }
         }
         override fun updateEndTime(hour: Int, minute: Int) = Unit
+        override fun setWakeAlarmEnabled(enabled: Boolean, hour: Int, minute: Int) = Unit
     }
 }

@@ -134,7 +134,6 @@ object SleepAdviceAnalyzer {
     /**
      * 자정을 넘긴 취침은 "하루의 이른 시각"이 아니라 "그 밤의 늦은 시각"이다 — 00~11시대는
      * +24시간을 더해 전날 저녁~새벽을 하나의 축으로 이어 비교한다.
-     * ([ReportContract.ReportData.lateBedtimeDeepSleepRatioDeltaPp]와 같은 계산 방식.)
      */
     private fun bedMinutesIntoNight(bedTime: LocalDateTime): Int =
         bedTime.hour * 60 + bedTime.minute + if (bedTime.hour < 12) 24 * 60 else 0

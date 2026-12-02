@@ -1,6 +1,5 @@
 package com.soundsleeper.app.data.local.repository
 
-import com.soundsleeper.app.data.remote.dto.request.ReviewerLoginRequest
 import com.soundsleeper.app.data.auth.AuthStatusResolver
 import com.soundsleeper.app.data.auth.UserCacheManager
 import com.soundsleeper.app.data.local.dao.UserDao
@@ -74,7 +73,9 @@ class AuthRepositoryImpl(
             isAccessTokenValid = isAccessTokenValid,
         )
     }
-    private var lastSocialToken: String? = null
+    // 복구(restore=true) 재시도 때 SDK 로그인 창을 다시 띄우지 않도록 직전 소셜 토큰을 provider 별로 둔다.
+    // 예전에는 한 칸을 구글·카카오가 같이 써서, 카카오로 시도한 뒤 구글 복구를 누르면 카카오 토큰이 나갔다.
+    private val lastSocialTokens = mutableMapOf<AuthProvider, String>()
 
     override suspend fun socialLogin(
         provider: AuthProvider,
@@ -112,14 +113,16 @@ class AuthRepositoryImpl(
     }
 
     override suspend fun loginWithGoogle(restore: Boolean): Result<AuthInfoResponse> = runCatching {
-        val idToken = if (restore && !lastSocialToken.isNullOrBlank()) lastSocialToken!! else (socialAuthManager.getGoogleToken() ?: throw Exception("Google Login Cancelled"))
-        lastSocialToken = idToken
+        val idToken = lastSocialTokens[AuthProvider.GOOGLE]?.takeIf { restore && it.isNotBlank() }
+            ?: (socialAuthManager.getGoogleToken() ?: throw Exception("Google Login Cancelled"))
+        lastSocialTokens[AuthProvider.GOOGLE] = idToken
         socialLogin(AuthProvider.GOOGLE, idToken, restore).getOrThrow()
     }
 
     override suspend fun loginWithKakao(restore: Boolean): Result<AuthInfoResponse> = runCatching {
-        val token = if (restore && !lastSocialToken.isNullOrBlank()) lastSocialToken!! else (socialAuthManager.getKakaoToken() ?: throw Exception("카카오 토큰을 획득하지 못했습니다. (응답 Null)"))
-        lastSocialToken = token
+        val token = lastSocialTokens[AuthProvider.KAKAO]?.takeIf { restore && it.isNotBlank() }
+            ?: (socialAuthManager.getKakaoToken() ?: throw Exception("카카오 토큰을 획득하지 못했습니다. (응답 Null)"))
+        lastSocialTokens[AuthProvider.KAKAO] = token
         socialLogin(AuthProvider.KAKAO, token, restore).getOrThrow()
     }
 
@@ -132,19 +135,6 @@ class AuthRepositoryImpl(
                 "error" to it.exceptionOrNull()?.let { e -> e::class.simpleName },
             )
         }
-
-    override suspend fun loginAsReviewer(email: String, password: String): Result<AuthInfoResponse> =
-        authApi.reviewerLogin(ReviewerLoginRequest(email = email.trim(), password = password))
-            .onSuccess { authInfo ->
-                // 응답의 provider(서버가 심사 계정을 GOOGLE 연결 한 줄로 표현한다)를 그대로 저장한다.
-                appPreferencesManager.saveProvider(authInfo.provider)
-                // 심사 계정은 프리미엄이라 앱 안에서 페이월로 가는 길이 없다(마이페이지는 "구독 관리",
-                // 잠금 음악은 풀려 있음). 매번 신규 가입처럼 다뤄 로그인 직후 페이월을 한 번 보여 준다.
-                // 플래그는 토큰 저장(=로그인 상태 전환) 전에 기록돼야 해서 saveAuthInfo 안에서 정한다.
-                saveAuthInfo(authInfo.copy(isNewUser = true))
-                analytics.setUserId(authInfo.user.userId.toString())
-                Napier.i("[AUTH-REVIEWER] 심사 계정 로그인 성공")
-            }
 
     override suspend fun refreshToken(refreshToken: String): Result<AuthInfoResponse> =
         authApi.refreshToken(refreshToken)

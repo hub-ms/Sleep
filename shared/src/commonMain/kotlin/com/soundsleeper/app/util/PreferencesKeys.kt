@@ -21,13 +21,8 @@ object PreferencesKeys {
         // 매번 꺼진 상태로 돌아갔다. 기본값은 켬이다.
         const val AUTO_STOP_ENABLED = "sleep_music_auto_stop_enabled"
 
-        // 프리미엄 전용: 페이드아웃 길이(초). 기본 0(페이드 없음).
-        const val FADE_OUT_SECONDS = "sleep_music_fade_out_seconds"
-        // 맞춤 뇌파음(측정 중 단계별 바이노럴) 켜짐 여부. 기본 켬.
-        const val ADAPTIVE_BRAINWAVE_ENABLED = "sleep_music_adaptive_brainwave_enabled"
-        // 뇌파(WAVE) 트랙을 처음 재생할 때 "헤드폰이 있어야 효과가 있다" 안내를 한 번 보여줬는지.
-        // 바이노럴 비트는 좌우 채널에 다른 주파수를 내보내는 방식이라 스피커로는 효과가 없다.
-        const val WAVE_HEADPHONE_NOTICE_SHOWN = "sleep_music_wave_headphone_notice_shown"
+        // 측정할 때 수면 음악을 함께 틀지(홈 토글). 기본 켬.
+        const val MUSIC_ENABLED = "sleep_music_enabled"
     }
     /** 진행 중인 측정 세션(프로세스가 죽었다 살아날 때 복원용). */
     object Session {
@@ -38,6 +33,8 @@ object PreferencesKeys {
         // 복원된 세션이 sleep_<제목>.ogg 라는 없는 경로를 만들었다. 키를 함께 바꿔
         // 업그레이드 직후 남아 있는 옛 값(제목)은 그냥 무시되게 한다.
         const val KEY_MUSIC_NAME = "music_name"
+        /** 이 측정에서 기상 알람이 켜져 있는지. 꺼져 있으면 재부팅 후에도 백업 알람을 다시 걸지 않는다. */
+        const val KEY_ALARM_ENABLED = "alarm_enabled"
     }
 
     /**

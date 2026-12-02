@@ -1,7 +1,6 @@
 package com.soundsleeper.app.ui.report
 
 import com.soundsleeper.app.util.SleepAdviceAnalyzer
-import com.soundsleeper.app.domain.insight.MusicEffectAnalyzer
 import com.soundsleeper.app.domain.insight.SleepDebtCalculator
 import com.soundsleeper.app.domain.insight.WakeCauseAnalyzer
 import com.soundsleeper.app.domain.model.EnvironmentFeature
@@ -16,9 +15,6 @@ import kotlin.math.roundToInt
 
 /** 리포트 화면의 MVI 계약. */
 object ReportContract {
-    /** 취침시각 median-split 비교([ReportData.lateBedtimeDeepSleepRatioDeltaPp])에 필요한 최소 표본(쪽당). */
-    private const val MIN_CORRELATION_SAMPLES = 3
-
 
     /** 고른 날짜, 그날·이전 기간 리포트, 달력 표시, 미리보기 여부, AI 조언 상태. */
     data class State(
@@ -63,23 +59,20 @@ object ReportContract {
          * [recentAverage]는 7일이라 요일별 표본이 너무 적어 패턴을 잡기에는 짧다.
          */
         val monthlyPatternContext: ReportData? = null,
-        /**
-         * 월별 평균 점수/깊은잠 비율 추세(최근 6개월). "이번 달 vs 저번 달"을 넘어 "이 앱을
-         * 쓰기 시작한 뒤로 실제로 나아지고 있는지"를 보여준다.
-         */
-        val longTermTrend: List<MonthlyTrendPoint> = emptyList(),
         val sleepAdvice: SleepAdviceUiState = SleepAdviceUiState.Idle,
         /** 고른 날 밤의 "깨운 원인 타임라인"(+ 소음 방어 실드가 막아 낸 횟수). 실측 기록일 때만. */
         val wakeTimeline: WakeCauseAnalyzer.Timeline? = null,
-        /** 최근 기록으로 묶은 음원별 효과. 홈 화면 음악 추천에서 효과가 확인된 곡을 앞에 두는 데 쓴다. */
-        val musicEffects: MusicEffectAnalyzer.Result? = null,
         /** 오늘 기준 최근 7일 수면 빚. 측정 기록이 없으면 null. */
         val sleepDebt: SleepDebtCalculator.Debt? = null,
+        /** 온보딩 설문의 목표 수면 시간(분). 설문을 건너뛰면 기본 7시간 30분. "충분히 잤어요" 기준에 쓴다. */
+        val sleepGoalMinutes: Int = SleepDebtCalculator.targetMinutesFromSurvey(null),
+        /** 온보딩 설문에서 고른 수면 고민 key(sleep_latency 등). 리포트에서 "내가 고른 고민"과 오늘 값을 잇는다. */
+        val surveyConcerns: List<String> = emptyList(),
         /**
          * 측정 기록이 없을 때(예시 리포트) 프리미엄 섹션에 채울 데모 결과. 실측일 때는 null.
          *
-         * 실측용 필드(wakeTimeline, longTermTrend 등)에 넣지 않고 따로 두는 이유: 그 필드들을
-         * 채우는 로더(loadInsights, loadLongTermTrend)가 예시 로딩과 동시에 돌기 때문에,
+         * 실측용 필드(wakeTimeline 등)에 넣지 않고 따로 두는 이유: 그 필드들을
+         * 채우는 로더(loadInsights)가 예시 로딩과 동시에 돌기 때문에,
          * 늦게 끝난 쪽이 데모 값을 빈 값으로 덮어쓴다.
          */
         val previewDemo: PreviewDemo? = null,
@@ -97,7 +90,6 @@ object ReportContract {
         val prevWeekData: ReportData,
         val monthData: ReportData,
         val prevMonthData: ReportData,
-        val longTermTrend: List<MonthlyTrendPoint>,
     )
 
     /**
@@ -172,50 +164,7 @@ object ReportContract {
          * bedTime/wakeTime 은 이미 올바른 날짜가 박힌 LocalDateTime 이라, 자정을 넘겨도
          * Instant 로 바꿔 빼기만 하면 보정 없이 맞는 경과 시간이 나온다.
          */
-        /**
-         * 취침 시각이 평소보다 늦었던 날과 제때였던 날을 나눠, 깊은 잠 비율이 실제로
-         * 다른지를 본다(%p, 양수면 "늦게 잘수록 깊은 잠이 줄었다"는 뜻).
-         *
-         * 경쟁 앱 다수는 취침 시각과 수면단계 구성을 각각 보여주기만 하고 둘을 연결해
-         * 설명하지 않는다 — 이미 따로 쌓고 있는 두 지표([dailyBedTimes], [dailyDeepMinutes])를
-         * median-split 으로 묶어 "그래서 어떻다는 건지"까지 짚어 준다. 표본이 적으면
-         * (늦은 날/제때인 날 중 하나라도 [MIN_CORRELATION_SAMPLES] 미만) null.
-         */
-        val lateBedtimeDeepSleepRatioDeltaPp: Double? get() {
-            val dates = dailyBedTimes.keys
-                .intersect(dailyDeepMinutes.keys)
-                .intersect(dailySleepMinutes.keys)
-                .filter { (dailySleepMinutes[it] ?: 0.0) > 0.0 }
-            if (dates.size < MIN_CORRELATION_SAMPLES * 2) return null
-
-            // 자정을 넘긴 취침은 "하루의 이른 시각"이 아니라 "그 밤의 늦은 시각"이다 —
-            // 00~11시대는 +24시간을 더해 전날 저녁~새벽을 하나의 축으로 이어 비교한다.
-            fun bedMinutesIntoNight(date: LocalDate): Int {
-                val bed = dailyBedTimes[date]!!
-                return bed.hour * 60 + bed.minute + if (bed.hour < 12) 24 * 60 else 0
-            }
-            val sorted = dates.sortedBy(::bedMinutesIntoNight)
-            val median = bedMinutesIntoNight(sorted[sorted.size / 2])
-            val lateDates = dates.filter { bedMinutesIntoNight(it) > median }
-            val earlyDates = dates.filter { bedMinutesIntoNight(it) <= median }
-            if (lateDates.size < MIN_CORRELATION_SAMPLES || earlyDates.size < MIN_CORRELATION_SAMPLES) return null
-
-            /** 주어진 날짜들의 평균 깊은 잠 비율(%). */
-            fun avgDeepRatioPercent(ds: List<LocalDate>) = ds.map { date ->
-                (dailyDeepMinutes[date] ?: 0.0) / (dailySleepMinutes[date] ?: 1.0) * 100
-            }.average()
-
-            return avgDeepRatioPercent(earlyDates) - avgDeepRatioPercent(lateDates)
-        }
     }
-
-    /** [State.longTermTrend]의 한 달치 요약. */
-    data class MonthlyTrendPoint(
-        val month: LocalDate,
-        val averageScore: Int,
-        val averageDeepRatioPercent: Double,
-        val sessionCount: Int,
-    )
 
     /** 리포트 화면의 사용자 동작. */
     sealed class Intent {

@@ -209,5 +209,37 @@ class AlarmViewModelTest {
             }
         }
         override fun updateEndTime(hour: Int, minute: Int) = Unit
+        val wakeAlarmToggles = mutableListOf<Boolean>()
+        override fun setWakeAlarmEnabled(enabled: Boolean, hour: Int, minute: Int) {
+            wakeAlarmToggles += enabled
+        }
+    }
+
+    @Test
+    fun `측정 중 알람을 끄면 지금 세션의 기상 알람도 끈다`() = runTest {
+        val tracking = FakeTrackingManager(TrackingContract.State(isTracking = true))
+        val vm = viewModel(
+            sleepSettingRepository = FakeSleepSettingRepository(defaultSetting()),
+            trackingManager = tracking,
+            scope = backgroundScope,
+        )
+        runCurrent()
+        vm.sendIntent(AlarmContract.Intent.ToggleAlarm)
+        runCurrent()
+        assertEquals(listOf(false), tracking.wakeAlarmToggles)
+    }
+
+    @Test
+    fun `측정 중이 아니면 알람 토글은 설정만 바꾼다`() = runTest {
+        val tracking = FakeTrackingManager()
+        val vm = viewModel(
+            sleepSettingRepository = FakeSleepSettingRepository(defaultSetting()),
+            trackingManager = tracking,
+            scope = backgroundScope,
+        )
+        runCurrent()
+        vm.sendIntent(AlarmContract.Intent.ToggleAlarm)
+        runCurrent()
+        assertTrue(tracking.wakeAlarmToggles.isEmpty())
     }
 }

@@ -62,7 +62,6 @@ object DatabaseHolder {
 
     private val seedMusic = listOf(
         // 🟢 자연음 (Nature)
-        SeedMusic("sleeper_train_cabin", MusicCategory.NATURE, isPremium = false),
         SeedMusic("flowing_brook_stream", MusicCategory.NATURE, isPremium = false),
         SeedMusic("winter_night_wind", MusicCategory.NATURE, isPremium = false),
         SeedMusic("crackling_campfire", MusicCategory.NATURE, isPremium = false),
@@ -70,13 +69,27 @@ object DatabaseHolder {
         SeedMusic("rolling_ocean_waves", MusicCategory.NATURE, isPremium = false),
         SeedMusic("bamboo_forest_drizzle", MusicCategory.NATURE, isPremium = true),
         SeedMusic("dawn_lake_water", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("snow_footsteps", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("cat_purring_soft", MusicCategory.NATURE, isPremium = true),
         SeedMusic("tropical_rainforest_night", MusicCategory.NATURE, isPremium = true),
         SeedMusic("thunder_and_rain", MusicCategory.NATURE, isPremium = true),
         SeedMusic("roof_rain_sound", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("late_night_quiet_cafe", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("antique_clock_ticking", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("desert_sand_wind", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("glacier_ice_resonance", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("dry_reed_rustle", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("night_owl_hooting", MusicCategory.NATURE, isPremium = true),
+
+        // 🟢 일상 (Daily) — 기차·카페·시계·고양이처럼 생활 공간의 소리
+        SeedMusic("sleeper_train_cabin", MusicCategory.DAILY, isPremium = false),
+        SeedMusic("late_night_quiet_cafe", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("antique_clock_ticking", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("cat_purring_soft", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("snow_footsteps", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("dawn_airplane_cabin", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("deep_sea_hull_hum", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("quiet_library_room", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("distant_harbor_horn", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("soft_electric_fan", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("pen_writing_paper", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("slow_heartbeat", MusicCategory.DAILY, isPremium = true),
 
         // 🟢 멜로디 (Melody / Ambient)
         SeedMusic("bach_aria_melody", MusicCategory.AMBIENT, isPremium = false),
@@ -88,18 +101,12 @@ object DatabaseHolder {
         SeedMusic("chopin_nocturne", MusicCategory.AMBIENT, isPremium = true),
         SeedMusic("satie_gymnopedie_no1", MusicCategory.AMBIENT, isPremium = true),
         SeedMusic("brahms_lullaby", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("handpan_meditation", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("harmonium_lullaby", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("gentle_space_drone", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("nylon_guitar_solo", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("crystal_glass_resonance", MusicCategory.AMBIENT, isPremium = true),
 
-        // 🧠 뇌파 (Wave) — 음원 파일 없이 BrainwaveEngine 이 실시간 합성한다. 페이월 혜택이라 전부 프리미엄.
-        SeedMusic("delta", MusicCategory.WAVE, isPremium = true),
-        SeedMusic("low_delta", MusicCategory.WAVE, isPremium = true),
-        SeedMusic("theta", MusicCategory.WAVE, isPremium = true),
-        SeedMusic("high_theta", MusicCategory.WAVE, isPremium = true),
-        SeedMusic("low_alpha", MusicCategory.WAVE, isPremium = true),
-        SeedMusic("alpha", MusicCategory.WAVE, isPremium = true),
-        SeedMusic("high_alpha", MusicCategory.WAVE, isPremium = true),
-        SeedMusic("smr", MusicCategory.WAVE, isPremium = true),
-        SeedMusic("binaural", MusicCategory.WAVE, isPremium = true),
-        SeedMusic("gamma", MusicCategory.WAVE, isPremium = true),
     )
     private val premiumMusicNames: Set<String> =
         seedMusic.filter { it.isPremium }.map { it.musicName }.toSet()
@@ -110,7 +117,7 @@ object DatabaseHolder {
     }
 
     /**
-     * 시드 목록 기준으로 이미 저장된 곡들의 카테고리(자연/멜로디/뇌파)를 다시 맞춘다.
+     * 시드 목록 기준으로 이미 저장된 곡들의 카테고리(자연/일상/멜로디)를 다시 맞춘다.
      * INSERT OR IGNORE 라서 예전 분류로 들어간 기존 설치에는 시드 변경이 반영되지 않았다
      * (예: 예전 빌드에서 바흐가 자연, 텐트 빗소리·파도가 멜로디로 들어가 있던 기기).
      */
@@ -124,8 +131,7 @@ object DatabaseHolder {
     /** 시드 곡을 INSERT OR IGNORE로 넣는다. 음원 파일이 번들에 없는 곡은 건너뛴다. */
     private suspend fun prepopulateMusicCatalog(db: SleepDatabase) {
         seedMusic.forEach { seed ->
-            // 뇌파는 합성음이라 번들 음원이 없다 — 파일 검사를 건너뛴다.
-            if (seed.category != MusicCategory.WAVE && !isAssetAvailable(seed.musicName)) return@forEach
+            if (!isAssetAvailable(seed.musicName)) return@forEach
             db.sleepMusicEntityQueries.insertOrIgnoreMusic(
                 SleepMusicEntity(
                     musicName = seed.musicName,

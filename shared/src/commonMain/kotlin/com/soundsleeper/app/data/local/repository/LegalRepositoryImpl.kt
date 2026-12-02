@@ -6,6 +6,9 @@ import com.soundsleeper.app.domain.model.LegalDocument
 import com.soundsleeper.app.domain.repository.LegalRepository
 import com.soundsleeper.app.enum_.LegalType
 import io.github.aakira.napier.Napier
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.Duration.Companion.seconds
@@ -23,19 +26,20 @@ class LegalRepositoryImpl(
     private val pagesApi: LegalPagesApi? = null,
 ) : LegalRepository {
 
-    override suspend fun load(type: LegalType): LegalDocument {
+    // HTML 파싱(정규식 다수)과 캐시 JSON 디코딩이 메인 스레드에서 돌면 로딩 스피너가 멈춰 보인다.
+    override suspend fun load(type: LegalType): LegalDocument = withContext(Dispatchers.IO) {
         val remote = pagesApi?.let { fetch("pages") { it.getDocument(type) } }
             ?: fetch("server") { api.getDocument(type) }
 
         if (remote != null) {
             cache.save(type, remote)
-            return remote
+            return@withContext remote
         }
 
         // 원격 실패 → 캐시와 번들 중 더 최신 버전을 사용 (version 은 yyyy-MM-dd)
         val cached = cache.load(type)
         val fallback = bundled.load(type)
-        return if (cached != null && cached.version >= fallback.version) cached else fallback
+        if (cached != null && cached.version >= fallback.version) cached else fallback
     }
 
     private suspend fun fetch(source: String, block: suspend () -> LegalDocument): LegalDocument? = try {

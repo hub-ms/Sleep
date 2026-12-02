@@ -164,9 +164,6 @@ actual class PlayBillingManager(context: Context) {
                 purchaseToken =
                     rawPurchase?.purchaseToken.orEmpty(),
 
-                orderId =
-                    rawPurchase?.orderId,
-
                 state =
                     BillingPurchaseState.PURCHASED,
 
@@ -302,7 +299,6 @@ actual class PlayBillingManager(context: Context) {
         return BillingPurchaseResult(
             productId = productId,
             purchaseToken = purchaseToken,
-            orderId = orderId,
             state = when (purchaseState) {
                 Purchase.PurchaseState.PURCHASED ->
                     BillingPurchaseState.PURCHASED

@@ -2,8 +2,6 @@
 package com.soundsleeper.app.ui.report
 
 import kotlinx.datetime.daysUntil
-import com.soundsleeper.app.domain.insight.MusicEffectAnalyzer
-import com.soundsleeper.app.domain.insight.NoiseShieldStore
 import com.soundsleeper.app.domain.insight.SleepDebtCalculator
 import com.soundsleeper.app.domain.insight.WakeCauseAnalyzer
 import com.soundsleeper.app.ui.common.AppScopedScreenModel
@@ -76,7 +74,13 @@ class ReportViewModel(
     private val _state = MutableStateFlow(
         ReportContract.State(
             reportData = DemoReportFactory.createPreviewData(0L, initialDate),
-            weeklyChartData = DemoReportFactory.createPreviewData(0L, initialDate)
+            weeklyChartData = DemoReportFactory.createPreviewData(0L, initialDate),
+            sleepGoalMinutes = SleepDebtCalculator.targetMinutesFromSurvey(
+                settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey("sleep_goal"))
+                    ?.split(",")?.firstOrNull { it.isNotBlank() }
+            ),
+            surveyConcerns = settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey("sleep_concern"))
+                ?.split(",")?.filter { it.isNotBlank() }.orEmpty(),
         )
     )
     val state = _state.asStateFlow()
@@ -289,7 +293,6 @@ class ReportViewModel(
         loadInsights(date)
         loadRecentAverage(date)
         loadMonthlyPatternContext(date)
-        loadLongTermTrend(date)
         modelScope.launch {
             _state.update { it.copy(date = date) }
 
@@ -470,7 +473,6 @@ class ReportViewModel(
             prevWeekData = DemoReportFactory.createRangePreviewData(userId, range(prevMonday, 7), bias = demoProfileBias),
             monthData = DemoReportFactory.createRangePreviewData(userId, range(monthStart, daysIn(monthStart)), bias = demoProfileBias),
             prevMonthData = DemoReportFactory.createRangePreviewData(userId, range(prevMonthStart, daysIn(prevMonthStart)), bias = demoProfileBias),
-            longTermTrend = DemoReportFactory.createPreviewLongTermTrend(date, LONG_TERM_TREND_MONTHS),
         )
     }
 
@@ -521,39 +523,8 @@ class ReportViewModel(
     }
 
     /**
-     * 최근 [LONG_TERM_TREND_MONTHS]개월의 월별 평균 점수/깊은잠 비율 추세를 채운다.
-     *
-     * "이번 달 vs 저번 달"(1회 비교)을 넘어 더 긴 창에서의 흐름을 보여준다. [loadPeriodReportData]를
-     * 달마다 반복 호출하면 그만큼 DB 왕복이 늘어나므로, 전체 구간을 한 번에 읽어([getSessionByDateRange])
-     * 월 단위로 클라이언트에서 묶는다.
-     */
-    private fun loadLongTermTrend(date: LocalDate) {
-        modelScope.launch {
-            val start = date.minus(LONG_TERM_TREND_MONTHS, DateTimeUnit.MONTH)
-            val sessions = sleepSessionRepository.getSessionByDateRange(start, date)
-            val trend = sessions
-                .groupBy { LocalDate(it.date.year, it.date.month, 1) }
-                .toSortedMap()
-                .map { (month, monthSessions) ->
-                    val deepRatios = monthSessions.map { s ->
-                        val sleepMinutes = s.duration.lightMinutes + s.duration.deepMinutes + s.duration.remMinutes
-                        if (sleepMinutes > 0) s.duration.deepMinutes / sleepMinutes * 100 else 0.0
-                    }
-                    ReportContract.MonthlyTrendPoint(
-                        month = month,
-                        averageScore = monthSessions.map { it.sleepEfficiency }.average().toInt(),
-                        averageDeepRatioPercent = deepRatios.average(),
-                        sessionCount = monthSessions.size,
-                    )
-                }
-            _state.update { it.copy(longTermTrend = trend) }
-        }
-    }
-
-    /**
-     * 리포트·홈에 쓰는 인사이트 세 가지를 한 번의 조회로 만든다.
-     * - 깨운 원인 타임라인: 고른 날 세션 + 그 세션의 소음 방어 실드 발동 기록.
-     * - 내 음원 효과: 최근 [MUSIC_EFFECT_DAYS]일 세션을 들은 음원별로 묶는다.
+     * 리포트에 쓰는 인사이트 두 가지를 만든다.
+     * - 깨운 원인 타임라인: 고른 날 세션의 각성과 그 직전 소음.
      * - 수면 빚: 오늘 기준 최근 [SleepDebtCalculator.WINDOW_DAYS]일, 목표는 온보딩 설문의 목표 수면 시간.
      * 실패해도 리포트 본문에는 영향을 주지 않는다(각 카드만 비어 보인다).
      */
@@ -561,25 +532,13 @@ class ReportViewModel(
         modelScope.launch {
             runCatching {
                 val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
-                val shieldStore = NoiseShieldStore(settings)
 
                 val timeline = sleepSessionRepository.getSessionByDate(date)?.let { session ->
-                    WakeCauseAnalyzer.analyze(session.toReportData(), shieldStore.events(session.sessionId))
+                    WakeCauseAnalyzer.analyze(session.toReportData())
                 }
 
-                val recent = sleepSessionRepository.getSessionByDateRange(today.minus(MUSIC_EFFECT_DAYS, DateTimeUnit.DAY), today)
-                val effects = MusicEffectAnalyzer.analyze(
-                    recent.map { s ->
-                        MusicEffectAnalyzer.Night(
-                            musicName = s.playedMusicName,
-                            score = s.sleepEfficiency,
-                            latencyMinutes = s.duration.sleepLatencyMinutes,
-                            deepMinutes = s.duration.deepMinutes,
-                        )
-                    }
-                )
-
                 val debtWindowStart = today.minus(SleepDebtCalculator.WINDOW_DAYS - 1, DateTimeUnit.DAY)
+                val recent = sleepSessionRepository.getSessionByDateRange(debtWindowStart, today)
                 val debtNights = recent.filter { it.date >= debtWindowStart }.map { s ->
                     SleepDebtCalculator.Night(
                         sleepMinutes = s.duration.lightMinutes + s.duration.deepMinutes + s.duration.remMinutes,
@@ -592,7 +551,7 @@ class ReportViewModel(
                 )
                 val debt = SleepDebtCalculator.calculate(debtNights, target).takeIf { it.trackedNights > 0 }
 
-                _state.update { it.copy(wakeTimeline = timeline, musicEffects = effects, sleepDebt = debt) }
+                _state.update { it.copy(wakeTimeline = timeline, sleepDebt = debt) }
             }.onFailure { Napier.w("인사이트 계산 실패: ${it.message}") }
         }
     }
@@ -782,12 +741,6 @@ class ReportViewModel(
 
         /** 요일 패턴(평일/주말, 특정 요일) 판정 구간(일). 요일마다 4회 이상 들어가야 표본이 된다. */
         const val MONTHLY_PATTERN_DAYS = 28
-
-        /** "내 음원 효과"가 돌아보는 일수. */
-        const val MUSIC_EFFECT_DAYS = 90
-
-        /** 장기 트렌드([loadLongTermTrend])가 돌아보는 개월 수. */
-        const val LONG_TERM_TREND_MONTHS = 6
 
         /**
          * 측정 종료 직후의 세션 조회 재시도 예산(20 × 500ms = 10초).

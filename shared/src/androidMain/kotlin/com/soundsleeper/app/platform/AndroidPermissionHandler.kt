@@ -3,6 +3,7 @@ package com.soundsleeper.app.platform
 import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationManager
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -168,9 +169,16 @@ actual fun rememberPermissionHandler(
                     return@AndroidPermissionHandler
                 }
 
-                // 정책 위반 소지가 있는 ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS를 제거하고
-                // 안전한 Fallback 설정 화면으로 바로 이동시킵니다.
-                openBatteryOptimizationSettingsFallback(context, batteryLauncher)
+                // 앱 전용 "배터리 사용 제한 없음" 시스템 허용 팝업을 바로 띄운다. 삼성은 라디오
+                // (제한 없음/최적화/제한) 화면을 외부에서 직접 열 수 없어, 설정 화면으로 보내면 목록에서
+                // 앱을 한 번 더 찾아 눌러야 했다. 팝업을 못 여는 기기에서만 설정 화면 폴백으로 간다.
+                val requested = runCatching {
+                    batteryLauncher.launch(
+                        Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS)
+                            .setData("package:${context.packageName}".toUri())
+                    )
+                }.isSuccess
+                if (!requested) openBatteryOptimizationSettingsFallback(context, batteryLauncher)
             },
             onLaunchExactAlarm = {
                 if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) {
@@ -198,15 +206,14 @@ actual fun rememberPermissionHandler(
     }
 }
 
-actual val isAndroidPlatform: Boolean = true
-
 /**
  * "제한 없음 / 최적화 / 제한" 라디오 버튼이 있는 **앱별 배터리 사용 화면**으로 바로 보낸다.
  * 그 화면이 없는 기기에서만 배터리 최적화 목록 → 앱 정보 순으로 물러난다.
  *
  * 예전 1순위였던 삼성 디바이스 케어(com.samsung.android.lool) 화면은 앱별 설정이 아니라 기기 전체
  * 배터리 화면이라 사용자가 앱을 다시 찾아 들어가야 했다. 그래서 뺐다.
- * ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS 팝업은 정책 위반 소지가 있어 쓰지 않는다.
+ * 1순위는 호출부의 ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS 시스템 팝업이고, 이 함수는 그 팝업을
+ * 열 수 없을 때만 쓰는 폴백이다.
  */
 private fun openBatteryOptimizationSettingsFallback(
     context: Context,
@@ -214,7 +221,17 @@ private fun openBatteryOptimizationSettingsFallback(
 ) {
     val packageUri = "package:${context.packageName}".toUri()
     val candidates = buildList {
-        // AOSP·삼성(One UI)·픽셀 공통: 설정 > 앱 > 배터리 의 앱별 상세(AdvancedPowerUsageDetail).
+        // 삼성(One UI 6+)은 VIEW_ADVANCED_POWER_USAGE_DETAIL 이 AOSP 의 "백그라운드 사용 허용" 토글 화면으로
+        // 열리고, "제한 없음/최적화/제한" 라디오 화면은 "앱 배터리 사용량" 목록에서 앱을 눌러야 나온다.
+        // 이 목록은 package 데이터를 주면 우리 앱 줄로 스크롤해 강조해 준다(2026-11-30 SM-S921N 실측).
+        if (Build.MANUFACTURER.equals("samsung", ignoreCase = true)) {
+            add(
+                Intent().setComponent(
+                    ComponentName("com.android.settings", "com.android.settings.Settings\$AppBatteryUsageActivity")
+                ).setData(packageUri)
+            )
+        }
+        // AOSP·픽셀: 설정 > 앱 > 배터리 의 앱별 상세(AdvancedPowerUsageDetail).
         add(Intent("android.settings.VIEW_ADVANCED_POWER_USAGE_DETAIL").setData(packageUri))
         // API 31+ 공개 액션. 기기에 따라 위와 같은 화면으로 열린다.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {

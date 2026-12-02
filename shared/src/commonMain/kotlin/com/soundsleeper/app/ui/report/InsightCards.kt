@@ -1,5 +1,7 @@
 package com.soundsleeper.app.ui.report
 
+import com.soundsleeper.app.ui.component.VerticalTimelineItem
+import com.soundsleeper.app.ui.component.VerticalTimeline
 import com.soundsleeper.app.resources.insight_wake_tap_hint
 import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.clickable
@@ -27,7 +29,6 @@ import com.soundsleeper.app.resources.Res
 import com.soundsleeper.app.resources.insight_wake_cause_noise
 import com.soundsleeper.app.resources.insight_wake_cause_none
 import com.soundsleeper.app.resources.insight_wake_cause_unknown
-import com.soundsleeper.app.resources.insight_wake_shielded
 import com.soundsleeper.app.resources.insight_wake_title
 import com.soundsleeper.app.resources.insight_wake_row_time
 import com.soundsleeper.app.ui.theme.SleepTheme
@@ -56,8 +57,7 @@ private fun InsightCardFrame(title: String, content: @Composable () -> Unit) {
 
 /**
  * "깨운 원인 타임라인": 잠든 뒤 깬 순간을 시간순 세로 타임라인으로 보여 주고, 각 각성 옆에
- * 그 직전에 잡힌 원인(소음 dB) 또는 "뚜렷한 원인 없음"을 적는다. 소음 방어 실드가 가려서
- * 깨지 않고 넘어간 소음 횟수를 맨 위에 요약한다.
+ * 그 직전에 잡힌 원인(소음 dB) 또는 "뚜렷한 원인 없음"을 적는다.
  */
 @Composable
 fun WakeCauseTimelineCard(
@@ -68,17 +68,6 @@ fun WakeCauseTimelineCard(
     onEventClick: ((WakeCauseAnalyzer.WakeEvent) -> Unit)? = null,
 ) {
     InsightCardFrame(title = stringResource(Res.string.insight_wake_title)) {
-        if (timeline.shieldTotal > 0) {
-            Text(
-                text = stringResource(Res.string.insight_wake_shielded, timeline.shieldedCount, timeline.shieldTotal),
-                style = MaterialTheme.typography.caption,
-                color = SleepTheme.primary,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(50))
-                    .background(SleepTheme.primary.copy(alpha = 0.12f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            )
-        }
         if (timeline.events.isEmpty()) {
             Text(
                 text = stringResource(Res.string.insight_wake_cause_none),
@@ -94,53 +83,27 @@ fun WakeCauseTimelineCard(
                 color = SleepTheme.textSecondary,
             )
         }
-        timeline.events.forEachIndexed { index, event ->
-            val isSelected = event == selectedEvent
-            Row(
-                verticalAlignment = Alignment.Top,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(if (isSelected) SleepTheme.warning.copy(alpha = 0.12f) else Color.Transparent)
-                    .then(if (onEventClick != null) Modifier.clickable { onEventClick(event) } else Modifier)
-                    .padding(horizontal = 4.dp),
-            ) {
-                // 세로 타임라인: 점 + 다음 항목까지 잇는 선
-                Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(12.dp)) {
-                    Box(
-                        Modifier
-                            .padding(top = 4.dp)
-                            .size(10.dp)
-                            .clip(RoundedCornerShape(50))
-                            .background(if (event.cause == WakeCauseAnalyzer.Cause.NOISE) SleepTheme.warning else SleepTheme.textSecondary)
-                    )
-                    if (index != timeline.events.lastIndex) {
-                        Box(Modifier.width(2.dp).height(28.dp).background(SleepTheme.onBackground.copy(alpha = 0.15f)))
-                    }
-                }
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = stringResource(
-                            Res.string.insight_wake_row_time,
-                            event.start.hour.toString().padStart(2, '0'),
-                            event.start.minute.toString().padStart(2, '0'),
-                            event.durationMinutes,
-                        ),
-                        style = MaterialTheme.typography.bodyText,
-                        color = SleepTheme.onBackground,
-                    )
-                    Text(
-                        text = when (event.cause) {
-                            WakeCauseAnalyzer.Cause.NOISE ->
-                                stringResource(Res.string.insight_wake_cause_noise, event.noiseDb ?: 0)
-                            WakeCauseAnalyzer.Cause.UNKNOWN -> stringResource(Res.string.insight_wake_cause_unknown)
-                        },
-                        style = MaterialTheme.typography.caption,
-                        color = if (event.cause == WakeCauseAnalyzer.Cause.NOISE) SleepTheme.warning else SleepTheme.textSecondary,
-                    )
-                }
-            }
-        }
+        // 하나로 이어진 세로 막대 위에 깬 순간을 점으로 찍는다(페이월 구독 일정과 같은 컴포넌트).
+        VerticalTimeline(
+            items = timeline.events.map { event ->
+                val isNoise = event.cause == WakeCauseAnalyzer.Cause.NOISE
+                VerticalTimelineItem(
+                    label = stringResource(
+                        Res.string.insight_wake_row_time,
+                        event.start.hour.toString().padStart(2, '0'),
+                        event.start.minute.toString().padStart(2, '0'),
+                        event.durationMinutes,
+                    ),
+                    title = when (event.cause) {
+                        WakeCauseAnalyzer.Cause.NOISE ->
+                            stringResource(Res.string.insight_wake_cause_noise, event.noiseDb ?: 0)
+                        WakeCauseAnalyzer.Cause.UNKNOWN -> stringResource(Res.string.insight_wake_cause_unknown)
+                    },
+                    accent = if (isNoise) SleepTheme.warning else SleepTheme.textSecondary,
+                    isHighlighted = event == selectedEvent,
+                    onClick = onEventClick?.let { click -> { click(event) } },
+                )
+            },
+        )
     }
 }

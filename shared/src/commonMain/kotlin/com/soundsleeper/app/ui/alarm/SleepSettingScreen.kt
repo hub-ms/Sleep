@@ -1,5 +1,17 @@
-﻿package com.soundsleeper.app.ui.alarm
+package com.soundsleeper.app.ui.alarm
 
+import androidx.compose.foundation.basicMarquee
+import com.soundsleeper.app.resources.smart_alarm_premium_hint
+import com.soundsleeper.app.resources.home_sleep_setting_short
+import com.soundsleeper.app.resources.ic_edit
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.border
+import com.soundsleeper.app.ui.component.SleepNoticeBar
+import com.soundsleeper.app.ui.component.SleepBottomSheet
+import com.soundsleeper.app.ui.component.SleepSnackbarHost
+import com.soundsleeper.app.ui.component.SleepSnackbarKind
+import com.soundsleeper.app.ui.component.showInfo
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,6 +51,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import com.soundsleeper.app.resources.wake_alarm_reliability_action
 import com.soundsleeper.app.resources.wake_alarm_reliability_hint
+import com.soundsleeper.app.resources.alarm_volume_hint_off
+import com.soundsleeper.app.resources.alarm_volume_hint_very_low
+import com.soundsleeper.app.resources.alarm_volume_hint_mid
+import com.soundsleeper.app.resources.alarm_volume_hint_high
+import com.soundsleeper.app.resources.alarm_volume_hint_max
+import androidx.compose.material3.SnackbarDefaults
+import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -165,6 +184,8 @@ fun SleepSettingContent(
 ) {
     var showSoundSelection by remember { mutableStateOf(false) }
     val soundSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    // 취침 알림 켜고 끔 안내 스낵바. 예전에는 상태만 만들고 SnackbarHost 를 그리지 않아 보이지 않았다.
+    val snackbarHostState = remember { SnackbarHostState() }
 
     Box(
         modifier = Modifier
@@ -188,32 +209,14 @@ fun SleepSettingContent(
                     showSoundSelection = true
                 }
             )
-            // 정확한 알람·전체화면 알림 권한이 없으면(안드로이드 14+ 에서 기본 거부되기도 한다)
-            // 기상 알람이 늦게 울리거나 잠금화면 위로 뜨지 않는다. 계산만 되고 그려지지 않던 안내.
-            if (showWakeAlarmReliabilityHint && alarmState.isAlarmEnabled) {
-                WakeAlarmReliabilityBanner(onRequest = onRequestWakeAlarmReliability)
-            }
             if (showSoundSelection) {
-                ModalBottomSheet(
+                SleepBottomSheet(
                     onDismissRequest = {
                         showSoundSelection = false
                         onStopAlarmPreview()
                     },
                     sheetState = soundSheetState,
-                    containerColor = surface,
-                    contentColor = onBackground,
-                    dragHandle = {
-                        Box(
-                            modifier = Modifier
-                                .padding(vertical = 12.dp)
-                                .width(40.dp)
-                                .height(4.dp)
-                                .background(
-                                    onBackground,
-                                    RoundedCornerShape(2.dp)
-                                )
-                        )
-                    }
+                    handleAlpha = 1f,
                 ) {
                     var currentVolume by remember { mutableFloatStateOf(alarmState.appVolume) }
                     var selectedVolume by remember { mutableFloatStateOf(snapVolume(currentVolume)) }
@@ -304,13 +307,15 @@ fun SleepSettingContent(
                         }
                         Spacer(modifier = Modifier.height(16.dp))
                         val volumePercent = (selectedVolume * 100).roundToInt()
-                        val volumeHint = when {
-                            volumePercent == 0 -> "볼륨이 꺼져 있어 알람을 들을 수 없어요"
-                            volumePercent <= 20 -> "볼륨이 매우 낮아요. 알람을 놓칠 수 있어요"
-                            volumePercent <= 50 -> "볼륨이 중간이에요. 조용한 환경에서는 충분할 수 있어요"
-                            volumePercent <= 80 -> "볼륨이 높아요. 대부분의 환경에서 알람을 들을 수 있어요"
-                            else -> "볼륨이 최대예요. 확실히 알람을 들을 수 있어요"
-                        }
+                        val volumeHint = stringResource(
+                            when {
+                                volumePercent == 0 -> Res.string.alarm_volume_hint_off
+                                volumePercent <= 20 -> Res.string.alarm_volume_hint_very_low
+                                volumePercent <= 50 -> Res.string.alarm_volume_hint_mid
+                                volumePercent <= 80 -> Res.string.alarm_volume_hint_high
+                                else -> Res.string.alarm_volume_hint_max
+                            }
+                        )
                         Text(
                             text = volumeHint,
                             style = MaterialTheme.typography.caption,
@@ -374,7 +379,22 @@ fun SleepSettingContent(
                 onToggleSmartAlarm = onToggleSmartAlarm,
                 onSelectSmartAlarmRange = onSelectSmartAlarmRange,
                 onToggleSleepReminder = onToggleSleepReminder,
+                snackbarHostState = snackbarHostState,
             )
+        }
+        // 화면 아래(토스트 자리): 스낵바와, 정확한 알람·전체화면 알림 권한 안내.
+        // 권한이 없으면(안드로이드 14+ 에서 기본 거부되기도 한다) 기상 알람이 늦게 울리거나 잠금화면 위로 뜨지 않는다.
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(bottom = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            SleepSnackbarHost(hostState = snackbarHostState)
+            if (showWakeAlarmReliabilityHint && alarmState.isAlarmEnabled) {
+                WakeAlarmReliabilityBanner(onRequest = onRequestWakeAlarmReliability)
+            }
         }
     }
 }
@@ -388,11 +408,10 @@ fun AlarmTopStatusSection(
     onToggleSmartAlarm: () -> Unit,
     onSelectSmartAlarmRange: (Int) -> Unit,
     onToggleSleepReminder: (Boolean) -> Unit,
+    snackbarHostState: SnackbarHostState = remember { SnackbarHostState() },
 ) {
     val scrollState = rememberScrollState()
 
-
-    val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val permissionHandler = rememberPermissionHandler(onResult = { _, _ -> })
     val sleepReminderOnMessage = stringResource(Res.string.sleep_reminder_on_message)
@@ -425,10 +444,7 @@ fun AlarmTopStatusSection(
                     }
                     onToggleSleepReminder(it)
                     scope.launch {
-                        snackbarHostState.showSnackbar(
-                            if (it) sleepReminderOnMessage else sleepReminderOffMessage,
-                            duration = SnackbarDuration.Short
-                        )
+                        snackbarHostState.showInfo(if (it) sleepReminderOnMessage else sleepReminderOffMessage)
                     }
                 }
             )
@@ -441,15 +457,19 @@ fun AlarmTopStatusSection(
             )
 
             if (alarmState.isAlarmEnabled && alarmState.isSmartAlarmAvailable) {
+                // 무료 사용자는 꺼짐 고정 + 안내. 줄을 누르면 페이월(ToggleSmartAlarm 이 NavigateToPaywall 효과를 낸다).
                 ToggleSettingItem(
                     title = stringResource(Setting.SMART_ALARM.labelRes),
-                    checked = alarmState.isSmartAlarmEnabled,
+                    checked = alarmState.isSmartAlarmEnabled && !alarmState.isSmartAlarmLocked,
                     onCheckedChange = {
                         onToggleSmartAlarm()
-                    }
+                    },
+                    trailingHint = if (alarmState.isSmartAlarmLocked) stringResource(Res.string.smart_alarm_premium_hint) else null,
+                    enabled = !alarmState.isSmartAlarmLocked,
+                    onLockedClick = onToggleSmartAlarm,
                 )
 
-                if (alarmState.isSmartAlarmEnabled) {
+                if (alarmState.isSmartAlarmEnabled && !alarmState.isSmartAlarmLocked) {
                     val sortedRanges = remember(alarmState.smartAlarmRangeList) { alarmState.smartAlarmRangeList.sorted() }
 
                     if (sortedRanges.isNotEmpty()) {
@@ -498,34 +518,18 @@ fun AlarmTopStatusSection(
  * 꺼지면 숫자와 같이 흐려지고, 켜지면 하단 탭바의 선택 아이콘과 같은 방식
  * (흐린 복제본을 아래 깔아 번지게 하는 것)으로 주위를 빛나게 한다.
  */
-/** 기상 알람 신뢰성(권한) 안내 한 줄 배너 — 문구 + "허용하기" 버튼. */
+/**
+ * 기상 알람 신뢰성(권한) 안내 — 화면 아래 토스트 자리에 뜨는 고정 바(문구 + "허용하기").
+ * 허용하지 않으면 알람이 늦게 울릴 수 있는 경고라 공통 스낵바의 경고(Error) 색으로 그린다.
+ */
 @Composable
 private fun WakeAlarmReliabilityBanner(onRequest: () -> Unit) {
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-        shape = RoundedCornerShape(12.dp),
-        color = warning.copy(alpha = 0.12f),
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 16.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Text(
-                text = stringResource(Res.string.wake_alarm_reliability_hint),
-                style = MaterialTheme.typography.caption,
-                color = onBackground,
-                modifier = Modifier.weight(1f),
-            )
-            TextButton(onClick = onRequest) {
-                Text(
-                    text = stringResource(Res.string.wake_alarm_reliability_action),
-                    style = MaterialTheme.typography.caption,
-                    color = primary,
-                    fontWeight = FontWeight.Bold,
-                )
-            }
-        }
-    }
+    SleepNoticeBar(
+        message = stringResource(Res.string.wake_alarm_reliability_hint),
+        kind = SleepSnackbarKind.Error,
+        actionLabel = stringResource(Res.string.wake_alarm_reliability_action),
+        onAction = onRequest,
+    )
 }
 
 @Composable
@@ -568,8 +572,7 @@ fun PickerStateIcon(
  * "취침 시각 알림" 토글에만 흩어져 있었다. 그래서 카드만 보면 몇 시에 자기로 했는지 알 수
  * 없었다. 수면은 취침과 기상 두 끝이 한 쌍이므로 둘을 같은 높이에 나란히 놓는다.
  *
- * [onClick] 은 홈에서 쓴다. 홈에서는 이 카드가 수면 설정으로 가는 진입점이고, 설정 화면
- * 안에서는 이미 그 화면이라 null 로 두어 클릭되지 않게 한다.
+ * 홈에서 수면 설정으로 가는 버튼은 카드 밖, 카드 바로 아래의 [SleepSettingBadge] 다.
  */
 @Composable
 fun AlarmStatusCard(
@@ -584,7 +587,8 @@ fun AlarmStatusCard(
             .background(
                 color = surface,
                 shape = RoundedCornerShape(16.dp)
-            ),
+            )
+            .border(2.dp, primary.copy(alpha = 0.4f), RoundedCornerShape(16.dp)),
         shape = RoundedCornerShape(16.dp),
         color = Color.Transparent
     ) {
@@ -611,7 +615,7 @@ fun AlarmStatusCard(
             AlarmSoundRow(
                 alarmState = alarmState,
                 selectedAlarm = alarmState.selectedAlarmSound,
-                onChangeAlarmSound = onChangeAlarmSound
+                onChangeAlarmSound = onChangeAlarmSound,
             )
         }
     }
@@ -723,10 +727,6 @@ private fun StatusColumn(
  * 비활성 색으로 두고 제목 자리에 먼저 알람을 켜라는 안내를 넣는다. 비활성 색은 같은
  * 화면의 취침·기상 아이콘(PickerStateIcon / BedtimeStatusColumn / WakeStatusColumn)이
  * 쓰는 `White 40%` 와 **같은 값**이어야 "꺼져 있다"가 한 가지 모양으로 읽힌다.
- *
- * [onEditClick]은 [AlarmStatusCard]가 받은 것과 같은 콜백이다(수면 및 알람 설정 화면으로
- * 이동) — 카드 전체를 눌러도 같은 곳으로 가지만, 연필 아이콘이 "여기서 바꿀 수 있다"는
- * 걸 더 뚜렷하게 보여준다. 이미 설정 화면 안(onEditClick == null)이면 숨긴다.
  */
 @Composable
 private fun AlarmSoundRow(
@@ -764,6 +764,9 @@ private fun AlarmSoundRow(
             else stringResource(Res.string.alarm_sound_enable_first_hint),
             style = MaterialTheme.typography.bodyText,
             color = if (isEnabled) onBackground else DISABLED_TINT,
+            maxLines = 1,
+            // 긴 알람음 제목은 잘리지 않고 옆으로 흐르게 한다.
+            modifier = Modifier.weight(1f, fill = false).basicMarquee(),
         )
         if (onChangeAlarmSound != null && alarmState.isAlarmEnabled) {
             Icon(
@@ -775,6 +778,37 @@ private fun AlarmSoundRow(
                 tint = onBackground
             )
         }
+    }
+}
+
+/**
+ * 홈의 "취침 및 기상 설정 ✎" 알약 버튼. [AlarmStatusCard] 바로 아래에 두고 수면 설정 화면으로 보낸다.
+ * 눈에 띄도록 primary 3dp 테두리를 두른다.
+ */
+@Composable
+fun SleepSettingBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val shape = RoundedCornerShape(50.dp)
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(primary.copy(alpha = 0.15f))
+            .border(3.dp, primary, shape)
+            .clickable { onClick() }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.home_sleep_setting_short),
+            style = MaterialTheme.typography.caption,
+            color = onBackground,
+        )
+        Icon(
+            painter = painterResource(Res.drawable.ic_edit),
+            contentDescription = null,
+            tint = primary,
+            modifier = Modifier.size(16.dp),
+        )
     }
 }
 
@@ -882,6 +916,15 @@ fun CommonTimePicker(
             isStopped to currentCenterIndex
         }.collect { (isStopped, centerIndex) ->
             if (isStopped && centerIndex != null) {
+                // 스냅이 끝까지 못 가고(느리게 끌다 놓기, 플링 중단 등) 칸 사이에 멈췄으면 가장 가까운 칸으로
+                // 마저 맞춘 뒤 값을 내보낸다. snapshotFlow 는 같은 (정지, 칸) 값을 다시 내보내지 않으므로
+                // 맞춘 다음 여기서 바로 이어 간다. 맞추는 도중 사용자가 다시 잡으면 애니메이션이 취소된다.
+                if (centerOffsetPx(listState, centerIndex) > 1f) {
+                    runCatching {
+                        listState.animateScrollToItem((centerIndex - centerIndexOffset).coerceAtLeast(0))
+                    }
+                    if (listState.isScrollInProgress || isDragged) return@collect
+                }
                 val newSelectedValue = items[centerIndex % items.size]
                 if (lastEmittedIndex != centerIndex) {
                     lastEmittedIndex = centerIndex
@@ -948,6 +991,14 @@ fun CommonTimePicker(
             }
         }
     }
+}
+
+/** [index] 항목의 중심이 뷰포트 중심에서 몇 px 떨어져 있는지. 화면에 없으면 0. */
+private fun centerOffsetPx(listState: LazyListState, index: Int): Float {
+    val layoutInfo = listState.layoutInfo
+    val item = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return 0f
+    val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2
+    return abs((item.offset + item.size / 2) - viewportCenter).toFloat()
 }
 
 /** 한 번에 너무 많이 넘어가지 않도록 플링 속도를 제한한 스냅 동작. */

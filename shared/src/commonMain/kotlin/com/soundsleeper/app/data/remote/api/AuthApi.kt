@@ -32,37 +32,14 @@ class AuthApi(
             header("X-Social-Token", accessToken)
             if (restore) parameter("restore", "true")
         }
-        val errorBody = runCatching { response.bodyAsText() }.getOrDefault("")
-        if (response.status == HttpStatusCode.Gone || response.status.value >= 400) {
-            val body = runCatching { Json.decodeFromString<WithdrawnAccountResponse>(errorBody) }.getOrNull()
-            if (body != null || errorBody.contains("isRestorable") || errorBody.contains("restorableUntil") || errorBody.contains("탈퇴")) {
-                throw WithdrawnAccountError(
-                    message = body?.message ?: "탈퇴한 계정입니다.",
-                    isRestorable = body?.isRestorable ?: true,
-                    restorableUntil = body?.restorableUntil,
-                )
-            }
-            if (response.status.value >= 400) {
-                Napier.e("socialLogin API 에러 - Status: ${response.status}, Body: $errorBody")
-                throw Exception("Social login failed: ${response.status} - $errorBody")
-            }
+        if (response.status.value >= 400) {
+            val errorBody = runCatching { response.bodyAsText() }.getOrDefault("")
+            throwIfWithdrawn(response.status, errorBody)
+            Napier.e("socialLogin API 에러 - Status: ${response.status}, Body: $errorBody")
+            throw Exception("Social login failed: ${response.status} - $errorBody")
         }
         response.body<AuthInfoResponse>().also { Napier.i("API: socialLogin 성공") }
     }.onFailure { Napier.e("API: socialLogin 예외 - ${it.message}", it) }
-
-    /** `POST /auth/reviewer` — 스토어 심사 계정 이메일 로그인. */
-    suspend fun reviewerLogin(request: ReviewerLoginRequest): Result<AuthInfoResponse> = runCatching {
-        val response = client.post("auth/reviewer") {
-            contentType(ContentType.Application.Json)
-            setBody(request)
-        }
-        when {
-            response.status == HttpStatusCode.Unauthorized -> throw ReviewerLoginRejectedError(disabled = false)
-            response.status == HttpStatusCode.NotFound -> throw ReviewerLoginRejectedError(disabled = true)
-            response.status.value >= 400 -> throw Exception("Reviewer login failed: ${response.status}")
-        }
-        response.body<AuthInfoResponse>()
-    }.onFailure { Napier.w("API: reviewerLogin 실패 - ${it::class.simpleName}") }
 
     /** `POST /auth/connect/social` — 로그인한 계정에 소셜 수단을 연결한다. */
     suspend fun connectSocial(request: SocialConnectRequest): Result<Unit> = runCatching {
@@ -70,16 +47,9 @@ class AuthApi(
             contentType(ContentType.Application.Json)
             setBody(request)
         }
-        val errorBody = runCatching { response.bodyAsText() }.getOrDefault("")
         if (response.status.value >= 400) {
-            val body = runCatching { Json.decodeFromString<WithdrawnAccountResponse>(errorBody) }.getOrNull()
-            if (body != null || errorBody.contains("isRestorable") || errorBody.contains("restorableUntil") || errorBody.contains("탈퇴")) {
-                throw WithdrawnAccountError(
-                    message = body?.message ?: "탈퇴한 계정입니다.",
-                    isRestorable = body?.isRestorable ?: true,
-                    restorableUntil = body?.restorableUntil,
-                )
-            }
+            val errorBody = runCatching { response.bodyAsText() }.getOrDefault("")
+            throwIfWithdrawn(response.status, errorBody)
             Napier.e("connectSocial 에러 - Status: ${response.status}, Body: $errorBody")
             throw Exception("Connect social failed: ${response.status} - $errorBody")
         }
@@ -149,12 +119,33 @@ class AuthApi(
     }.onFailure { Napier.w("updateNickname 실패: ${it.message}") }
 
     /**
+     * 서버는 탈퇴한 계정을 **410 Gone** 과 [WithdrawnAccountResponse] 본문으로만 알린다(AuthController).
+     *
+     * 🐛 예전에는 상태코드와 상관없이 본문에 "탈퇴"·"isRestorable" 같은 글자만 있어도 탈퇴 계정으로 보고,
+     * 본문을 못 읽으면 `isRestorable = true` 로 떨어졌다. 그래서 재가입이 막힌(탈퇴 7일 이내) 계정에도
+     * "복구할까요?"가 뜨고, 복구를 눌러도 서버가 다시 410 을 주니 같은 다이얼로그가 끝없이 반복됐다.
+     * 이제 410 일 때만 해석하고, 본문을 못 읽으면 복구할 수 없는 쪽(안전한 쪽)으로 본다.
+     */
+    private fun throwIfWithdrawn(status: HttpStatusCode, errorBody: String) {
+        if (status != HttpStatusCode.Gone) return
+        val body = runCatching { lenientJson.decodeFromString<WithdrawnAccountResponse>(errorBody) }.getOrNull()
+        throw WithdrawnAccountError(
+            message = body?.message ?: "탈퇴한 계정이에요.",
+            isRestorable = body?.isRestorable ?: false,
+            restorableUntil = body?.restorableUntil,
+        )
+    }
+
+    /** 서버가 응답에 필드를 더해도 탈퇴 안내를 놓치지 않도록 모르는 키는 건너뛴다. */
+    private val lenientJson = Json { ignoreUnknownKeys = true }
+
+    /**
      * 클라이언트에 expectSuccess가 꺼져 있어 409도 예외 없이 돌아온다. 그대로 두면 호출부가
      * Result.success로 받아 해제되지 않은 provider를 UI에서 지워버리므로 여기서 상태를 해석한다.
      */
     private suspend fun HttpResponse.orThrowDisconnectFailure(what: String): HttpResponse {
         if (status == HttpStatusCode.Conflict) {
-            throw LastAuthMethodError(bodyAsText().ifBlank { "마지막 로그인 수단은 해제할 수 없습니다." })
+            throw LastAuthMethodError(bodyAsText().ifBlank { "마지막 로그인 수단은 해제할 수 없어요." })
         }
         if (!status.isSuccess()) {
             val errorBody = bodyAsText()

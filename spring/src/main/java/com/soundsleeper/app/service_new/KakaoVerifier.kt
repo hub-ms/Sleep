@@ -8,7 +8,6 @@ import org.springframework.http.HttpMethod
 import org.springframework.stereotype.Component
 import org.springframework.web.client.RestClientException
 import org.springframework.web.client.RestTemplate
-import kotlin.collections.get
 
 /** 카카오 access 토큰으로 사용자 정보(`/v2/user/me`)를 조회해 소셜 ID와 이메일을 얻는다. */
 @Component

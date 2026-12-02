@@ -1,6 +1,7 @@
 package com.soundsleeper.app.platform
 
 import com.russhwolf.settings.ObservableSettings
+import com.soundsleeper.app.util.PreferencesKeys.Session.KEY_ALARM_ENABLED
 import com.soundsleeper.app.util.PreferencesKeys.Session.KEY_DURATION
 import com.soundsleeper.app.util.PreferencesKeys.Session.KEY_MUSIC_NAME
 import com.soundsleeper.app.util.PreferencesKeys.Session.KEY_SESSION_ID
@@ -54,8 +55,19 @@ class ActiveSessionStore(
         )
     }
 
+    /** 측정 중 기상 알람을 켜고 끈 상태를 남긴다(재부팅 복구가 꺼진 알람을 되살리지 않도록). */
+    fun setAlarmEnabled(enabled: Boolean) {
+        settings.putBoolean(KEY_ALARM_ENABLED, enabled)
+    }
+
+    /** 측정 중 기상 시각을 바꾸면 재부팅 복구가 새 시각으로 알람을 걸도록 목표 시간(분)도 갱신한다. */
+    fun updateDuration(durationMinutes: Int) {
+        if (settings.getStringOrNull(KEY_SESSION_ID) != null) settings.putInt(KEY_DURATION, durationMinutes)
+    }
+
     /** 정상 종료·취소 시 저장된 진행 중 세션 정보를 지운다. */
     fun clear() {
+        settings.remove(KEY_ALARM_ENABLED)
         settings.remove(KEY_SESSION_ID)
         settings.remove(KEY_START_TIME)
         settings.remove(KEY_DURATION)

@@ -15,6 +15,11 @@ object TrackingContract {
         val trackingStartTime: LocalDateTime = LocalDateTime(2000, 1, 1, 23, 0, 0),
         val trackingEndTime: LocalDateTime = LocalDateTime(2000, 1, 2, 7, 0, 0),
         val isAlarmTriggered: Boolean = false,
+        /**
+         * 이 측정에서 기상 알람을 울릴지. 측정 시작 시 저장된 알람 설정으로 정해지고, 측정 중 켜고 끌 수 있다.
+         * false 면 종료 시각이 와도·스마트 알람 판정이 나와도 울리지 않는다.
+         */
+        val isWakeAlarmEnabled: Boolean = true,
         val musicName: String? = null,
 
         val sleepLatencyMinutes: Int = 0,
@@ -25,24 +30,7 @@ object TrackingContract {
         val currentSleepStageType: PredictionStageType = PredictionStageType.AWAKE,
 
         val avgNoise: Float = 32f,
-        val avgTemperature: Float = 22.5f,
-        val avgHumidity: Float = 40f,
-
-        val stddevNoise: Float = 0.0f,
-        val stddevTemp: Float = 0.0f,
-        val stddevHumidity: Float = 0.0f,
-
-        val maxNoise: Float = 0.0f,
-        val maxTemp: Float = 0.0f,
-        val maxHumidity: Float = 0.0f,
-
-        val minNoise: Float = 0.0f,
-        val minTemp: Float = 0.0f,
-        val minHumidity: Float = 0.0f,
-
         val isNoiseDanger: Boolean = false,
-        val isTempExtreme: Boolean = false,
-        val isHumidityExtreme: Boolean = false,
 
         val environmentHistory: List<EnvironmentFeature.Snapshot> = emptyList(),
 

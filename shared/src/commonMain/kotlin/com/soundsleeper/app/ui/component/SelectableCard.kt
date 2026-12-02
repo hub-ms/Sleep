@@ -98,5 +98,5 @@ fun SelectableCard(
     }
 }
 
-/** 온보딩 설문·회원탈퇴 사유 카드의 최소 높이 — 기본 카드(약 44dp)의 두 배. */
-val LargeSelectableCardHeight: Dp = 88.dp
+/** 온보딩 설문·회원탈퇴 사유 카드의 최소 높이(예전 88dp의 2/3). */
+val LargeSelectableCardHeight: Dp = 59.dp

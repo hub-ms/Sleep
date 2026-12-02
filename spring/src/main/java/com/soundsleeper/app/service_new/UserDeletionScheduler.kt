@@ -8,7 +8,7 @@ import org.springframework.stereotype.Component
 import org.springframework.transaction.annotation.Transactional
 import java.time.LocalDateTime
 
-/** 탈퇴 유예 기간(deleteAfter)이 지난 계정을 매일 새벽 3시에 영구 삭제한다. 서버에 백업된 수면 기록도 함께 지운다. */
+/** 탈퇴 후 [WithdrawalPolicy.RETENTION_DAYS]일(복구 가능 기간)이 지난 계정을 매일 새벽 3시에 영구 삭제한다. 서버에 백업된 수면 기록도 함께 지운다. */
 @Component
 class UserDeletionScheduler(
     private val userJpaRepository: UserJpaRepository,
@@ -25,7 +25,9 @@ class UserDeletionScheduler(
         val now = timeProvider()
 
         // 1. 삭제 대상 유저 일괄 조회
-        val targets = userJpaRepository.findAllByIsDeletedTrueAndDeleteAfterBefore(now)
+        val targets = userJpaRepository.findAllByIsDeletedTrueAndDeletedAtBefore(
+            now.minusDays(WithdrawalPolicy.RETENTION_DAYS)
+        )
 
         if (targets.isEmpty()) {
             log.info("[Scheduler] 삭제 대상 유저가 없습니다.")

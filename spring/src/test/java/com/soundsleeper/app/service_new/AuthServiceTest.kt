@@ -49,7 +49,7 @@ class AuthServiceTest {
             userId = 10L,
             nickname = "withdrawnUser",
             isDeleted = true,
-            deleteAfter = LocalDateTime.now().plusDays(5),
+            deletedAt = LocalDateTime.now().minusDays(10),
         )
         val authInfo = AuthInfoEntity(
             id = 100L,
@@ -96,7 +96,6 @@ class AuthServiceTest {
             userId = 20L,
             nickname = "KakaoUser",
             email = "kakao@example.com",
-            emailVerified = true,
         )
         `when`(userJpaRepository.save(org.mockito.Mockito.any())).thenReturn(newUser)
         val savedAuthInfo = AuthInfoEntity(
@@ -114,5 +113,57 @@ class AuthServiceTest {
         assertNotNull(response)
         assertEquals("access-token", response.accessToken)
         assertEquals("refresh-token", response.refreshToken)
+    }
+
+    /** 탈퇴한 [daysAgo]일 전 사용자가 구글로 로그인하는 상황을 준비한다. */
+    private fun givenWithdrawnUser(daysAgo: Long): UserEntity {
+        val provider = AuthProvider.GOOGLE
+        val user = UserEntity(
+            userId = 30L,
+            nickname = "withdrawn",
+            isDeleted = true,
+            deletedAt = LocalDateTime.now().minusDays(daysAgo),
+            deleteAfter = LocalDateTime.now().minusDays(daysAgo).plusDays(WithdrawalPolicy.REJOIN_BLOCK_DAYS),
+        )
+        val authInfo = AuthInfoEntity(id = 300L, provider = provider, authId = "sub-w", user = user)
+        `when`(socialVerifierFactory.get(provider)).thenReturn(socialVerifier)
+        `when`(socialVerifier.verify("tok")).thenReturn(
+            SocialLoginInfo(socialId = "sub-w", email = null, nickname = "W", provider = provider)
+        )
+        `when`(authInfoJpaRepository.findByAuthIdAndProvider("sub-w", provider)).thenReturn(authInfo)
+        return user
+    }
+
+    @Test
+    fun `탈퇴 후 7일 안에는 restore 를 보내도 복구되지 않고 재가입 불가로 거절한다`() {
+        val user = givenWithdrawnUser(daysAgo = 3)
+        val e = assertThrows(WithdrawnAccountException::class.java) {
+            authService.socialLogin(AuthProvider.GOOGLE, "tok", restore = true)
+        }
+        assertEquals(false, e.isRestorable)
+        assertEquals(true, user.isDeleted)
+    }
+
+    @Test
+    fun `탈퇴 후 7일이 지나면 먼저 복구 여부를 묻는다`() {
+        givenWithdrawnUser(daysAgo = 10)
+        val e = assertThrows(WithdrawnAccountException::class.java) {
+            authService.socialLogin(AuthProvider.GOOGLE, "tok", restore = false)
+        }
+        assertEquals(true, e.isRestorable)
+    }
+
+    @Test
+    fun `탈퇴 후 7일이 지나고 복구에 동의하면 계정을 되살려 로그인시킨다`() {
+        val user = givenWithdrawnUser(daysAgo = 20)
+        `when`(userJpaRepository.save(user)).thenReturn(user)
+        `when`(jwtTokenProvider.getAccessToken(30L)).thenReturn("a")
+        `when`(jwtTokenProvider.getRefreshToken(30L)).thenReturn("r")
+
+        val response = authService.socialLogin(AuthProvider.GOOGLE, "tok", restore = true)
+
+        assertEquals("a", response.accessToken)
+        assertEquals(false, user.isDeleted)
+        assertEquals(null, user.deletedAt)
     }
 }

@@ -1,4 +1,4 @@
-﻿package com.soundsleeper.app.ui.auth
+package com.soundsleeper.app.ui.auth
 
 import com.soundsleeper.app.domain.model.User
 import com.soundsleeper.app.enum_.AuthProvider
@@ -20,8 +20,9 @@ object AuthContract {
          */
         val hasResolvedInitialAuthStatus: Boolean = false,
         val message: String? = null,
+        /** [message] 가 완료 안내(닉네임 변경·데이터 초기화)면 false. 나머지(로그인·연결 실패 등)는 에러로 보여 준다. */
+        val isMessageInfo: Boolean = false,
         val userType: User.AuthInfo = User.AuthInfo.Guest,
-        val primaryProvider: AuthProvider? = null,
         val connectedProviders: Set<AuthProvider > = emptySet(),
         /** 서버가 마지막 로그인 수단 해제를 거부했을 때(409) 띄우는 차단 안내 문구. */
         val lastAuthMethodBlockMessage: String? = null,
@@ -34,7 +35,6 @@ object AuthContract {
         val isWithdrawnAccountRestorable: Boolean = false,
         /** 복구 확인을 받고 다시 로그인할 때 쓸 provider. */
         val withdrawnAccountProvider: AuthProvider? = null,
-        val isProfileImageUploading: Boolean = false,
 
         val withdrawStep: WithdrawStep = WithdrawStep.NONE,
         val withdrawReason: String? = null,
@@ -46,9 +46,7 @@ object AuthContract {
         val isUpdatingNickname: Boolean = false,
         /** 마지막 닉네임 변경이 실패한 이유. null 이 아니면 실패 안내 팝업을 띄우고, 닫거나 다시 입력하면 지운다. */
         val nicknameError: String? = null,
-        /** 오늘(또는 어제)부터 거슬러 연속으로 수면을 측정한 날수. 계정 화면 닉네임 카드에 보여 준다. */
-        val sleepStreakDays: Int = 0,
-        /** 최근 1년 측정한 날 → 그날 점수. 계정 화면 연속 측정 배지 아래 달력이 쓴다. */
+        /** 최근 1년 측정한 날 → 그날 점수. 계정 화면 측정 기록 달력이 쓴다. */
         val sleepCalendarScores: Map<kotlinx.datetime.LocalDate, Int> = emptyMap(),
     )
     /** 로그인·계정 화면의 사용자 동작. */
@@ -61,8 +59,6 @@ object AuthContract {
         data class SocialDisConnectClicked(val provider: AuthProvider) : Intent()
         // 게스트 로그인
         object GuestLoginClicked: Intent()
-        // 스토어 심사 계정 로그인(가입 화면 3탭). 자격증명은 빌드에 주입된 AppConfig 값이다.
-        data class ReviewerLoginSubmitted(val email: String, val password: String) : Intent()
 
         // 계정 복구 취소
         object WithdrawnAccountDismissed : Intent()

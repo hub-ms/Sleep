@@ -569,7 +569,7 @@ class AndroidTrackingManager(
      */
     private suspend fun maybeTriggerSmartWake(stage: PredictionStageType) {
         val state = _trackingState.value
-        if (!state.isTracking || state.isAlarmTriggered) return
+        if (!state.isTracking || state.isAlarmTriggered || !state.isWakeAlarmEnabled) return
         val tz = TimeZone.currentSystemDefault()
         val nowMillis = System.currentTimeMillis()
         val endMillis = state.trackingEndTime.toInstant(tz).toEpochMilliseconds()
@@ -648,7 +648,7 @@ class AndroidTrackingManager(
                     .toInstant(TimeZone.currentSystemDefault())
                 val endMillis = endInstant.toEpochMilliseconds()
 
-                if (!_trackingState.value.isAlarmTriggered && nowMillis >= endMillis) {
+                if (_trackingState.value.isWakeAlarmEnabled && !_trackingState.value.isAlarmTriggered && nowMillis >= endMillis) {
                     Log.d("AndroidTrackingManager", "기상 시간 도달! 알람 트리거 시작")
                     QaLog.log(
                         QaEvent.ALARM_FIRE, "path" to "primary", "sessionId" to _trackingState.value.sessionId,
@@ -807,9 +807,10 @@ class AndroidTrackingManager(
             if (!initializeModel()) return@launch
             QaLog.log(QaEvent.TRACK_START, "sessionId" to sessionId, "step" to "model_ready", "mock" to classifier.isMockMode())
 
-            sleepSettingRepository.observeSettings().first().alarm.let {
+            val wakeAlarmEnabled = sleepSettingRepository.observeSettings().first().alarm.let {
                 smartAlarmEnabled = smartAlarmAvailable && it.isSmartAlarmEnabled
                 smartAlarmRangeMinutes = it.smartAlarmRange
+                it.isEnabled
             }
 
             playMusic(musicName)
@@ -819,6 +820,7 @@ class AndroidTrackingManager(
                 it.copy(
                     isTracking = true,
                     isAlarmTriggered = false,
+                    isWakeAlarmEnabled = wakeAlarmEnabled,
                     trackingStartTime = startTime.toLocalDateTime(TimeZone.currentSystemDefault()),
                     trackingEndTime = endTime,
                     durationMillis = durationMillis,
@@ -839,9 +841,13 @@ class AndroidTrackingManager(
                 duration = (durationMillis / 60000).toInt(), // Keeping Int minutes for store if needed, or update store
                 musicName = musicName
             )
+            activeSessionStore.setAlarmEnabled(wakeAlarmEnabled)
             // 서비스가 살아있는 한 아래 startElapsedTimeUpdater()가 정각에 알람을 울리고
             // 이 예약을 취소한다. 여기서는 그게 안 됐을 경우를 위한 백업만 건다.
-            wakeAlarmScheduler.schedule(sessionId, endTime.toInstant(tz).toEpochMilliseconds())
+            // 기상 알람을 꺼 둔 채 시작했으면 백업도 걸지 않는다.
+            if (wakeAlarmEnabled) {
+                wakeAlarmScheduler.schedule(sessionId, endTime.toInstant(tz).toEpochMilliseconds())
+            }
             QaLog.log(
                 QaEvent.TRACK_START, "sessionId" to sessionId, "step" to "started",
                 "startAt" to startTime.toEpochMilliseconds(), "wakeAt" to endTime.toInstant(tz).toEpochMilliseconds(),
@@ -970,8 +976,23 @@ class AndroidTrackingManager(
 
         // 이 함수는 측정 중(isTracking)일 때만 불린다(AlarmViewModel 쪽 가드) — sessionId는
         // 항상 있다. 기상 시각이 바뀌었으니 백업 알람도 새 시각으로 다시 건다.
+        val startMillis = _trackingState.value.trackingStartTime.toInstant(tz).toEpochMilliseconds()
+        activeSessionStore.updateDuration(((endTime.toInstant(tz).toEpochMilliseconds() - startMillis) / 60_000).toInt())
+        if (!_trackingState.value.isWakeAlarmEnabled) return
         _trackingState.value.sessionId?.let { sessionId ->
             wakeAlarmScheduler.schedule(sessionId, endTime.toInstant(tz).toEpochMilliseconds())
+        }
+    }
+
+    override fun setWakeAlarmEnabled(enabled: Boolean, hour: Int, minute: Int) {
+        if (!_trackingState.value.isTracking) return
+        _trackingState.update { it.copy(isWakeAlarmEnabled = enabled, isAlarmTriggered = false) }
+        activeSessionStore.setAlarmEnabled(enabled)
+        QaLog.log(QaEvent.ALARM_FIRE, "path" to "toggle_in_session", "enabled" to enabled, "hour" to hour, "minute" to minute)
+        if (enabled) {
+            updateEndTime(hour, minute)
+        } else {
+            wakeAlarmScheduler.cancel()
         }
     }
     /** 가속도/자이로/소음 센서와 음악/진동을 모두 멈춘다. 멱등(idempotent) — 두 번 불려도 안전하다. */

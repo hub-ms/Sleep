@@ -1,12 +1,11 @@
-﻿package com.soundsleeper.app.ui.music
+package com.soundsleeper.app.ui.music
 
-import com.soundsleeper.app.domain.brainwave.AdaptiveBrainwaveSelector
 import com.soundsleeper.app.domain.model.SleepMusic
 import kotlinx.datetime.LocalDateTime
 
 /** 수면 음악 재생·타이머 화면의 MVI 계약. */
 object MusicContract {
-    /** 카탈로그, 선택 곡, 재생 상태, 타이머·페이드아웃·자동 추천 설정. */
+    /** 카탈로그, 선택 곡, 재생 상태, 타이머 설정. */
     data class State(
         val musicList: List<SleepMusic> = emptyList(),
         val selectedMusic: SleepMusic? = null,
@@ -17,16 +16,8 @@ object MusicContract {
         val timerMinutes: Int? = 30,
         val remainingSeconds: Int? = null,
         val isAutoStopEnabled: Boolean = true,
-        val fadeOutSeconds: Int = 0,
-        // 뇌파(WAVE) 프리셋은 자연음/멜로디 트랙과 별개로 배경에 겹쳐 재생되는 레이어다.
-        // selectedMusic과 독립된 슬롯으로 둬서 메인 트랙 선택/정지 로직을 건드리지 않는다.
-        val selectedWaveMusic: SleepMusic? = null,
-        // 프리미엄 "맞춤 실시간 뇌파음": 측정 중 수면 단계에 맞춰 바이노럴 비트를 함께 들려줄지(설정).
-        val isAdaptiveBrainwaveEnabled: Boolean = true,
-        /** 출시 범위 스위치. false면 맞춤 뇌파 칩을 숨기고 자동 재생도 하지 않는다. */
-        val isAdaptiveBrainwaveAvailable: Boolean = true,
-        // 지금 실제로 합성 중인 대역. 측정 중이 아니거나 꺼져 있으면 null.
-        val adaptiveBrainwaveBand: AdaptiveBrainwaveSelector.Band? = null,
+        /** 측정할 때 수면 음악을 함께 틀지(홈 토글). 끄면 음악 없이 측정한다. */
+        val isMusicEnabled: Boolean = true,
     )
     /** 음악 화면의 사용자 동작. */
     sealed class Intent {
@@ -43,23 +34,15 @@ object MusicContract {
         data class SetTimer(val minutes: Int?) : Intent()
         /** 깊은 잠에 들면 자동으로 끄는 모드로 바꾼다. */
         object SetAutoStopTimer : Intent()
-        /** 종료 전 페이드아웃 길이(초)를 정한다(프리미엄). */
-        data class ChangeFadeOut(val seconds: Int) : Intent()
-        /** 측정 중 맞춤 실시간 뇌파음을 켜고 끈다(프리미엄 — 무료 사용자는 페이월로). */
-        object ToggleAdaptiveBrainwave : Intent()
-        /** 무료 사용자가 프리미엄 전용 설정(페이드아웃 등)을 눌렀다 — 페이월로 보낸다. */
-        object PremiumSettingClicked : Intent()
-        /** WAVE 카테고리 카드를 탭했을 때. 같은 트랙이면 끄고, 다르면 바꿔 켠다. */
-        data class WaveOverlayToggled(val music: SleepMusic) : Intent()
+        /** 측정 중 수면 음악을 함께 틀지 켜고 끈다. */
+        data class SetMusicEnabled(val enabled: Boolean) : Intent()
+        /** 음악 탭에 들어왔는데 고른 곡이 없으면 [music]을 재생하지 않고 선택만 해 둔다. */
+        data class SelectDefaultIfNone(val music: SleepMusic) : Intent()
     }
 
     /** 음악 화면의 일회성 결과. */
     sealed class Effect {
         /** 잠긴 기능을 눌러 페이월로 간다. */
         object NavigateToPaywall : Effect()
-        /** 뇌파(WAVE) 트랙을 처음 켤 때 한 번만: 헤드폰이 있어야 효과가 있다는 안내. */
-        object ShowWaveHeadphoneNotice : Effect()
     }
 }
-
-

@@ -28,7 +28,6 @@ fun PricingTierResponse.toDomain(): PricingTier = PricingTier(
 fun BillingPurchaseResult.toPurchaseVerifyRequest(): PurchaseVerifyRequest = PurchaseVerifyRequest(
     productId = productId,
     purchaseToken = purchaseToken,
-    orderId = orderId,
 )
 /** 구매 목록을 복원 요청으로 바꾼다. */
 fun List<BillingPurchaseResult>.toRestorePurchasesRequest(): RestorePurchasesRequest = RestorePurchasesRequest(

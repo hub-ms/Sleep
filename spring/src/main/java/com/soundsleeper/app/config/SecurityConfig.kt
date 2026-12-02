@@ -40,32 +40,14 @@ class SecurityConfig(
             // 아무 보호된 API도 호출할 수 없게 된다.
             .exceptionHandling { it.authenticationEntryPoint(HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)) }
             .authorizeHttpRequests {
-                // 플랫폼 헬스체크. 인증을 걸면 로드밸런서가 멀쩡한 인스턴스를 죽은 것으로 본다.
                 it.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
-                // 에러 디스패치까지 막혀 있으면 공개 엔드포인트의 미처리 예외가 전부 빈 403 으로
-                // 나온다. 진짜 원인(400/500)이 가려져서 원격 호스트에서는 손도 못 댄다.
                 it.requestMatchers("/error").permitAll()
-                it.requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()
                 it.requestMatchers(HttpMethod.GET, "/legal/**").permitAll()
-                // 🐛 버그 수정: 로그인 전(또는 토큰 만료 뒤) 앱 버전 체크가 안 되면 강제
-                // 업데이트 안내가 아예 못 뜬다. SettingViewModel은 이 호출이 실패(401)하면
-                // latestVersion을 null로 받아 "최신 버전"으로 오판하므로, 업데이트가 있어도
-                // 게스트/만료 사용자에게는 조용히 묻힌다.
                 it.requestMatchers(HttpMethod.GET, "/api/v1/version/**").permitAll()
-                it.requestMatchers("/auth/social/disconnect/**", "/auth/connect/**", "/auth/withdraw",
-                    "/user/**").authenticated()
+                it.requestMatchers("/auth/social/disconnect/**", "/auth/connect/**", "/auth/withdraw", "/user/**").authenticated()
                 it.requestMatchers(HttpMethod.POST, "/auth/social/*").permitAll()
                 it.requestMatchers(HttpMethod.POST, "/auth/refresh").permitAll()
-                // 스토어 심사 계정 로그인. 설정이 없으면 컨트롤러가 404 로 응답한다.
-                it.requestMatchers(HttpMethod.POST, "/auth/reviewer").permitAll()
-                // Google Play RTDN(Pub/Sub 푸시). RtdnWebhookController 주석은 permitAll 이라고
-                // 적혀 있었지만 실제 규칙에는 없어서 anyRequest().authenticated() 에 걸렸다.
-                // Pub/Sub 가 붙여 보내는 OIDC 토큰은 JwtAuthenticationFilter 가 검증할 수 있는
-                // JWT 가 아니라, 모든 배달이 컨트롤러에 닿기도 전에 401 을 받고 무한 재시도됐다.
-                // 실제 발신자 검증은 RtdnPushVerifier 가 따로 한다.
                 it.requestMatchers(HttpMethod.POST, "/api/billing/rtdn/**").permitAll()
-                // 게스트 페이월이 "지금 가입하면 얼리버드 요금"인지 판단하는 공개 요금제 분기.
-                // 계정 정보를 전혀 담지 않는다(전환 시각과 그 시각이 지났는지뿐).
                 it.requestMatchers(HttpMethod.GET, "/api/billing/pricing-tier/public").permitAll()
                 it.anyRequest().authenticated()
             }

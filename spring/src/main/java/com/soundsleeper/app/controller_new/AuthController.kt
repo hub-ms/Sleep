@@ -4,10 +4,6 @@ import com.soundsleeper.app.dto_new.response.WithdrawnAccountResponse
 import com.soundsleeper.app.exception.LastAuthMethodException
 import com.soundsleeper.app.exception.WithdrawnAccountException
 import com.soundsleeper.app.service_new.AuthService
-import com.soundsleeper.app.service_new.ReviewerAuthService
-import com.soundsleeper.app.service_new.ReviewerLoginDisabledException
-import com.soundsleeper.app.service_new.ReviewerLoginFailedException
-import com.soundsleeper.app.data.remote.dto.request.ReviewerLoginRequest
 import com.soundsleeper.app.data.remote.dto.request.SocialConnectRequest
 import com.soundsleeper.app.data.remote.dto.response.AuthInfoResponse
 import com.soundsleeper.app.enum_.AuthProvider
@@ -26,7 +22,6 @@ import org.springframework.web.client.RestClientException
 @RequestMapping("/auth")
 class AuthController(
     private val authService: AuthService,
-    private val reviewerAuthService: ReviewerAuthService,
 ) {
     private val log = LoggerFactory.getLogger(AuthController::class.java)
 
@@ -45,21 +40,6 @@ class AuthController(
             authService.socialLogin(provider, socialToken.removePrefix("Bearer "), restore)
         )
     }
-
-    /**
-     * 스토어 심사 계정 로그인(이메일·비밀번호). 설정(REVIEWER_EMAIL / REVIEWER_PASSWORD_BCRYPT)이
-     * 없으면 404, 자격 증명이 틀리면 401. 무작위 대입을 늦추려고 실패 응답은 잠시 지연한다.
-     */
-    @PostMapping("/reviewer")
-    fun reviewerLogin(@RequestBody request: ReviewerLoginRequest): ResponseEntity<AuthInfoResponse> =
-        try {
-            ResponseEntity.ok(reviewerAuthService.login(request.email, request.password))
-        } catch (e: ReviewerLoginDisabledException) {
-            ResponseEntity.notFound().build()
-        } catch (e: ReviewerLoginFailedException) {
-            Thread.sleep(REVIEWER_FAILURE_DELAY_MILLIS)
-            ResponseEntity.status(HttpStatus.UNAUTHORIZED).build()
-        }
 
     /** AuthApi.refreshToken — Authorization: Bearer {refreshToken} */
     @PostMapping("/refresh")
@@ -180,6 +160,3 @@ internal fun sanitizeWithdrawReason(reason: String?): String =
         ?.takeIf { it.isNotEmpty() } ?: "-"
 
 private const val MAX_WITHDRAW_REASON_LOG = 250
-
-/** 심사 계정 로그인 실패 응답 지연(ms). */
-private const val REVIEWER_FAILURE_DELAY_MILLIS = 1_000L

@@ -7,15 +7,16 @@ import org.slf4j.LoggerFactory
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken
 import org.springframework.security.core.context.SecurityContextHolder
 import org.springframework.security.core.userdetails.User
-import org.springframework.stereotype.Component
 import org.springframework.web.filter.OncePerRequestFilter
 
 /**
  * 요청마다 `Authorization: Bearer <JWT>`를 확인해, 유효하면 userId를 사용자 이름으로 하는 인증 정보를
  * SecurityContext에 넣는 필터. 토큰이 없거나 잘못되면 익명으로 그대로 통과시키고, 접근 허용 여부는
  * SecurityConfig의 경로 규칙이 정한다.
+ *
+ * 빈으로 등록하지 않는다 — SecurityConfig 가 직접 만들어 보안 필터 체인에만 넣는다. `@Component` 로
+ * 두면 Spring Boot 가 서블릿 필터로도 자동 등록해 같은 필터가 체인 밖에 한 번 더 걸린다.
  */
-@Component
 class JwtAuthenticationFilter(
     private val jwtTokenProvider: JwtTokenProvider
 ) : OncePerRequestFilter() {

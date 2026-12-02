@@ -19,6 +19,11 @@ class MusicRecommendationRulesTest {
         "snow_footsteps", "cat_purring_soft", "gentle_harp_melody", "cosmic_space_ambient",
         "tropical_rainforest_night", "thunder_and_rain", "roof_rain_sound", "chopin_nocturne",
         "late_night_quiet_cafe", "antique_clock_ticking", "satie_gymnopedie_no1", "brahms_lullaby",
+        // Pond5 추가 16종(전부 프리미엄)
+        "desert_sand_wind", "glacier_ice_resonance", "dry_reed_rustle", "night_owl_hooting",
+        "dawn_airplane_cabin", "deep_sea_hull_hum", "quiet_library_room", "distant_harbor_horn",
+        "soft_electric_fan", "pen_writing_paper", "slow_heartbeat", "handpan_meditation",
+        "harmonium_lullaby", "gentle_space_drone", "nylon_guitar_solo", "crystal_glass_resonance",
     )
     private val freeTracks = setOf(
         "bach_aria_melody", "sleeper_train_cabin", "flowing_brook_stream", "winter_night_wind",

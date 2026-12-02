@@ -20,9 +20,6 @@ import com.soundsleeper.app.platform.SocialAuthManager
 import com.soundsleeper.app.platform.AndroidAudioSystem
 import com.soundsleeper.app.platform.BedtimeReminderScheduler
 import com.soundsleeper.app.platform.AndroidBedtimeReminderScheduler
-import com.soundsleeper.app.platform.AndroidTrialReminderScheduler
-import com.soundsleeper.app.platform.TrialReminderScheduler
-import com.soundsleeper.app.domain.premium.TrialReminderCoordinator
 import com.soundsleeper.app.platform.WakeAlarmScheduler
 import com.soundsleeper.app.platform.AndroidWakeAlarmScheduler
 import com.soundsleeper.app.platform.ChatSupportManager
@@ -36,7 +33,6 @@ import com.soundsleeper.app.data.local.generated.SleepDatabase
 import com.soundsleeper.app.data.local.repository.AuthRepositoryImpl
 import com.soundsleeper.app.data.local.repository.BillingRepositoryImpl
 import com.soundsleeper.app.data.local.repository.LegalRepositoryImpl
-import com.soundsleeper.app.data.local.repository.SleepAdviceRepositoryImpl
 import com.soundsleeper.app.data.local.repository.SleepMusicRepositoryImpl
 import com.soundsleeper.app.data.local.repository.SleepSessionRepositoryImpl
 import com.soundsleeper.app.data.local.repository.TokenRepositoryImpl
@@ -44,8 +40,6 @@ import com.soundsleeper.app.data.local.repository.VersionRepositoryImpl
 import com.soundsleeper.app.data.remote.api.AuthApi
 import com.soundsleeper.app.data.remote.api.BillingApi
 import com.soundsleeper.app.data.remote.api.LegalApi
-import com.soundsleeper.app.domain.repository.SleepAdviceRepository
-import com.soundsleeper.app.data.remote.api.SleepAdviceApi
 import com.soundsleeper.app.data.remote.api.SleepSessionApi
 import com.soundsleeper.app.data.remote.api.VersionApi
 import com.soundsleeper.app.platform.PlayBillingManager
@@ -54,12 +48,9 @@ import com.soundsleeper.app.data.remote.dto.response.AuthInfoResponse
 import com.soundsleeper.app.platform.AesGcmSecureStorage
 import com.soundsleeper.app.platform.AndroidTrackingManager
 import com.soundsleeper.app.platform.AndroidMusicPlayer
-import com.soundsleeper.app.platform.AndroidBrainwaveEngine
-import com.soundsleeper.app.platform.AndroidMaskingSoundPlayer
-import com.soundsleeper.app.platform.MaskingSoundPlayer
-import com.soundsleeper.app.platform.BrainwaveEngine
 import com.soundsleeper.app.platform.AudioSystem
 import com.soundsleeper.app.platform.MusicPlayer
+import org.koin.core.qualifier.named
 import com.soundsleeper.app.platform.SocialAuthService
 import com.soundsleeper.app.util.SleepAnalyzer
 import com.soundsleeper.app.domain.repository.*
@@ -235,28 +226,18 @@ fun androidModule(appConfig: AppConfig) = module {
     // ── API ─────────────────────────────────────────────────
     single { AuthApi(get()) }
     single { BillingApi(get()) }
-    single { SleepAdviceApi(get()) }
     single { SleepSessionApi(get()) }
     single { LegalApi(get()) }
     single { VersionApi(get()) }
 
     single { PlayBillingManager(androidContext()) }
     single { PurchaseIdentityManager() }
-    single<TrialReminderScheduler> { AndroidTrialReminderScheduler(androidContext()) }
-    // 출시 범위 스위치(LaunchFeatures.trialReminder). 꺼져 있으면 코디네이터를 아예 등록하지 않는다 —
-    // PaywallViewModel·BillingRepositoryImpl 은 null 이면 예약하지 않으므로 알림이 한 번도 걸리지 않는다.
-    if (appConfig.features.trialReminder) {
-        single { TrialReminderCoordinator(get<ObservableSettings>(), get()) }
-    }
-    single<BillingRepository> { BillingRepositoryImpl(get(), get(), trialReminder = getOrNull()) }
-    single<SleepAdviceRepository> { SleepAdviceRepositoryImpl(get(), get()) }
+    single<BillingRepository> { BillingRepositoryImpl(get(), get()) }
 
     single<TokenRepository> {
         TokenRepositoryImpl(get(), get(), get())
     }
     single<MusicPlayer> { AndroidMusicPlayer() }
-    single<BrainwaveEngine> { AndroidBrainwaveEngine() }
-    single<MaskingSoundPlayer> { AndroidMaskingSoundPlayer() }
     single<AuthRepository> {
         AuthRepositoryImpl(get(), get(), get(), get(), get(), get(), get(), get(), get(), analytics = get())
     }

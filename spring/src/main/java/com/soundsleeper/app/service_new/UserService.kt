@@ -73,10 +73,6 @@ class UserService(
         return userJpaRepository.save(user).toResponse(authService.connectedAuthMethods(user))
     }
 
-    /** 유저가 없거나 조회에 실패하면 무료로 간주한다(LLM 등급 분기처럼 실패 시 더 싼 쪽으로 fallback). */
-    fun isPremium(userId: Long): Boolean =
-        userJpaRepository.findById(userId).map { it.isPremium }.orElse(false)
-
     /** 존재하고 탈퇴 처리되지 않은 사용자를 찾는다. 없으면 [IllegalArgumentException], 탈퇴했으면 [IllegalStateException]. */
     private fun findActiveUser(userId: Long): UserEntity {
         val user = userJpaRepository.findById(userId)

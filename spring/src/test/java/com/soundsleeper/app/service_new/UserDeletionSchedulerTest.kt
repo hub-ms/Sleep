@@ -23,7 +23,7 @@ class UserDeletionSchedulerTest {
     fun `만료된 사용자마다 서버 수면 백업과 계정을 지운다`() {
         val a = UserEntity(userId = 1L, nickname = "a", isDeleted = true)
         val b = UserEntity(userId = 2L, nickname = "b", isDeleted = true)
-        `when`(userRepository.findAllByIsDeletedTrueAndDeleteAfterBefore(fixedTime)).thenReturn(listOf(a, b))
+        `when`(userRepository.findAllByIsDeletedTrueAndDeletedAtBefore(fixedTime.minusDays(WithdrawalPolicy.RETENTION_DAYS))).thenReturn(listOf(a, b))
 
         scheduler.deleteExpiredUsers()
 
@@ -35,7 +35,7 @@ class UserDeletionSchedulerTest {
 
     @Test
     fun `대상이 없으면 아무것도 지우지 않는다`() {
-        `when`(userRepository.findAllByIsDeletedTrueAndDeleteAfterBefore(fixedTime)).thenReturn(emptyList())
+        `when`(userRepository.findAllByIsDeletedTrueAndDeletedAtBefore(fixedTime.minusDays(WithdrawalPolicy.RETENTION_DAYS))).thenReturn(emptyList())
 
         scheduler.deleteExpiredUsers()
 

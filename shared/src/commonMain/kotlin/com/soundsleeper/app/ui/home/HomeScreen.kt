@@ -1,4 +1,4 @@
-﻿package com.soundsleeper.app.ui.home
+package com.soundsleeper.app.ui.home
 
 import com.soundsleeper.app.domain.insight.SleepDebtCalculator
 import kotlinx.datetime.LocalTime
@@ -65,20 +65,29 @@ import androidx.compose.ui.unit.dp
 import com.soundsleeper.app.domain.model.SleepMusic
 import com.soundsleeper.app.enum_.MusicCategory
 import com.soundsleeper.app.resources.Res
-import com.soundsleeper.app.resources.button_sleep_start
+import com.soundsleeper.app.resources.button_sleep_start_with_music
+import com.soundsleeper.app.resources.button_sleep_start_without_music
+import com.soundsleeper.app.resources.home_music_toggle_title
+import com.soundsleeper.app.resources.music_timer_select_first
+import com.soundsleeper.app.ui.component.ToggleSettingItem
+import com.soundsleeper.app.ui.component.SleepSnackbarHost
+import com.soundsleeper.app.ui.component.showInfo
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import com.soundsleeper.app.resources.common_cancel
 import com.soundsleeper.app.resources.home_recommended_music_title
+import com.soundsleeper.app.resources.home_recommended_music_title_named
 import com.soundsleeper.app.resources.ic_alarm
 import com.soundsleeper.app.resources.ic_bookmark_filled
 import com.soundsleeper.app.resources.ic_bookmark_outlined
-import com.soundsleeper.app.resources.ic_edit
 import com.soundsleeper.app.resources.ic_lock
 import com.soundsleeper.app.resources.ic_music_note
 import com.soundsleeper.app.resources.ic_profile
 import com.soundsleeper.app.resources.ic_report
 import com.soundsleeper.app.resources.ic_sleep
 import com.soundsleeper.app.resources.music_category_empty
-import com.soundsleeper.app.resources.music_wave_overlay_hint
 import com.soundsleeper.app.resources.music_empty_card_description
 import com.soundsleeper.app.resources.music_empty_card_title
 import com.soundsleeper.app.resources.music_favorite_add
@@ -86,7 +95,6 @@ import com.soundsleeper.app.resources.music_favorite_remove
 import com.soundsleeper.app.resources.music_favorites_empty
 import com.soundsleeper.app.resources.music_premium_lock_description
 import com.soundsleeper.app.resources.music_timer_settings
-import com.soundsleeper.app.resources.mypage_sleep_alarm_setting
 import com.soundsleeper.app.resources.short_sleep_dialog_confirm
 import com.soundsleeper.app.resources.short_sleep_dialog_message
 import com.soundsleeper.app.resources.short_sleep_dialog_title
@@ -96,12 +104,14 @@ import com.soundsleeper.app.resources.tab_mypage
 import com.soundsleeper.app.resources.tab_report
 import com.soundsleeper.app.ui.alarm.AlarmContract
 import com.soundsleeper.app.ui.alarm.AlarmStatusCard
+import com.soundsleeper.app.ui.alarm.SleepSettingBadge
 import com.soundsleeper.app.ui.component.CARD_HEIGHT
 import com.soundsleeper.app.ui.component.CurrentMusicCard
 import com.soundsleeper.app.ui.component.CustomDialog
 import com.soundsleeper.app.ui.component.DialogAction
 import com.soundsleeper.app.ui.component.MusicTimerSheetContent
 import com.soundsleeper.app.ui.component.SelectableTabGroup
+import com.soundsleeper.app.ui.component.SleepBottomSheet
 import com.soundsleeper.app.ui.music.MusicContract
 import com.soundsleeper.app.ui.theme.IconSize
 import com.soundsleeper.app.ui.theme.SleepTheme
@@ -160,6 +170,8 @@ fun HomeContent(
     onSendMusicIntent: (MusicContract.Intent) -> Unit = {},
     sleepDebt: SleepDebtCalculator.Debt? = null,
     onSetBedtimeReminder: (LocalTime) -> Unit = {},
+    /** 로그인한 사용자 닉네임. 있으면 "○○님을 위한 추천 음악"으로 부른다. */
+    nickname: String? = null,
 ) {
     Column(
         modifier = Modifier
@@ -181,37 +193,12 @@ fun HomeContent(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            AlarmStatusCard(
-                alarmState = alarmState,
+            AlarmStatusCard(alarmState = alarmState)
+            // 수면 설정으로 가는 버튼은 알람 카드 바로 아래, 카드 오른쪽 끝에 맞춘다.
+            SleepSettingBadge(
+                onClick = onNavigateToSleepSetting,
+                modifier = Modifier.align(Alignment.End).padding(horizontal = 8.dp),
             )
-            Surface(
-                modifier = Modifier
-                    .clickable {
-                        onNavigateToSleepSetting()
-                    }
-                    .clip(RoundedCornerShape(50.dp)),
-                color = surface,
-                shape = RoundedCornerShape(50.dp),
-
-                ) {
-                Row(
-                    modifier = Modifier.padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    Text(
-                        text = stringResource(Res.string.mypage_sleep_alarm_setting),
-                        style = MaterialTheme.typography.bodyText,
-                        color = onBackground
-                    )
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_edit),
-                        contentDescription = stringResource(Res.string.mypage_sleep_alarm_setting),
-                        tint = primary
-                    )
-                }
-
-            }
             // 수면 빚 + 취침 코칭 — 측정 기록이 있을 때만. 알람 시각 기준으로 오늘 누울 시각을 권한다.
             if (sleepDebt != null) {
                 SleepDebtCard(
@@ -228,6 +215,7 @@ fun HomeContent(
             // 다져주는 트랙을 추천하고, 측정 기록이 없을 때만 섹션 자체를 숨긴다.
             if (recommendedMusic.isNotEmpty()) {
                 RecommendedMusicSection(
+                    nickname = nickname?.takeIf { !isGuest && it.isNotBlank() },
                     recommendedMusic = recommendedMusic,
                     selectedMusic = musicState.selectedMusic,
                     isUserPremium = isUserPremium,
@@ -236,16 +224,24 @@ fun HomeContent(
                     onLockedTrackClicked = onLockedTrackClicked,
                 )
             }
-            // 현재 재생 카드 — 음악 탭에서 선택한 곡이 무엇인지 홈 화면에서도 한눈에 알 수
-            // 있게 합니다. 전용 미니 플레이어 바를 따로 두지 않고, 음악 탭과 같은
-            // CurrentMusicCard를 축소(compact) 모드로 재사용해 UI를 하나로 통일한다.
+            // 측정 중 음악을 함께 틀지 — 알람 설정 화면과 같은 토글. 곡을 골랐을 때만 의미가 있다.
             if (musicState.selectedMusic != null) {
+                ToggleSettingItem(
+                    title = stringResource(Res.string.home_music_toggle_title),
+                    checked = musicState.isMusicEnabled,
+                    onCheckedChange = { onSendMusicIntent(MusicContract.Intent.SetMusicEnabled(it)) },
+                )
+            }
+            // 현재 재생 카드 — 음악 탭에서 선택한 곡을 홈에서도 보여 준다. 고른 곡이 없거나 음악을 끈
+            // 사용자에게는 그 자리에 잠들기 전 호흡 가이드를 보여 준다.
+            if (musicState.selectedMusic == null || !musicState.isMusicEnabled) {
+                BreathingGuideCard()
+            } else {
                 CurrentMusicCard(
                     musicState = musicState,
                     elapsedSleepMusicSeconds = elapsedSleepMusicSeconds,
                     onTogglePlaying = onTogglePlaying,
                     onToggleFavorite = onToggleFavorite,
-                    isUserPremium = isUserPremium,
                     onSendIntent = onSendMusicIntent,
                     compact = true,
                 )
@@ -267,6 +263,7 @@ fun HomeContent(
  */
 @Composable
 private fun RecommendedMusicSection(
+    nickname: String?,
     recommendedMusic: List<SleepMusic>,
     selectedMusic: SleepMusic?,
     isUserPremium: Boolean,
@@ -279,8 +276,9 @@ private fun RecommendedMusicSection(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         Text(
-            text = stringResource(Res.string.home_recommended_music_title),
-            style = MaterialTheme.typography.sectionTitle,
+            text = nickname?.let { stringResource(Res.string.home_recommended_music_title_named, it) }
+                ?: stringResource(Res.string.home_recommended_music_title),
+            style = MaterialTheme.typography.bodyHighlight,
             color = onBackground,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
@@ -317,17 +315,11 @@ fun MusicBrowserSection(
     isUserPremium: Boolean = false,
     gridState: LazyStaggeredGridState = rememberLazyStaggeredGridState(),
     onMusicSelected: (SleepMusic?) -> Unit,
-    onWaveOverlayToggled: (SleepMusic) -> Unit,
     onToggleFavorite: (SleepMusic) -> Unit,
     onLockedTrackClicked: () -> Unit = {},
 ) {
     var selectedCategory by remember { mutableStateOf(MusicCategory.NATURE) }
-    val categories = listOf(
-        MusicCategory.FAVORITE,
-        MusicCategory.NATURE,
-        MusicCategory.AMBIENT,
-        MusicCategory.WAVE,
-    )
+    val categories = MUSIC_TAB_CATEGORIES
 
     Column(
         // 높이는 호출부가 정한다(홈은 weight, 측정 화면은 페이지 전체).
@@ -356,18 +348,7 @@ fun MusicBrowserSection(
         }
 
         val filteredMusicList = remember(musicState.musicList, selectedCategory) {
-            if (selectedCategory == MusicCategory.FAVORITE) musicState.musicList.filter { it.isFavorite }
-            else musicState.musicList.filter { it.category == selectedCategory }
-        }
-
-        if (selectedCategory == MusicCategory.WAVE) {
-            Text(
-                text = stringResource(Res.string.music_wave_overlay_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = textSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
+            musicState.musicList.inTab(selectedCategory)
         }
 
         // 빈 상태 안내 — 즐겨찾기가 비었거나 카탈로그가 빈 카테고리일 때.
@@ -400,15 +381,12 @@ fun MusicBrowserSection(
                 contentPadding = PaddingValues(bottom = 16.dp)
             ) {
                 items(filteredMusicList) { music ->
-                    // 뇌파는 메인 트랙을 바꾸지 않고 그 위에 겹쳐 켜고 끈다(MusicViewModel.WaveOverlayToggled).
-                    val isWave = music.category == MusicCategory.WAVE
                     MusicCompactCard(
                         music = music,
-                        isSelected = if (isWave) music.musicName == musicState.selectedWaveMusic?.musicName
-                        else music == musicState.selectedMusic,
+                        isSelected = music == musicState.selectedMusic,
                         isUserPremium = isUserPremium,
                         modifier = Modifier.fillMaxWidth().aspectRatio(1f),
-                        onMusicSelected = { if (isWave) onWaveOverlayToggled(music) else onMusicSelected(it) },
+                        onMusicSelected = onMusicSelected,
                         onToggleFavorite = onToggleFavorite,
                         onLockedTrackClicked = onLockedTrackClicked,
                     )
@@ -433,35 +411,48 @@ fun MusicListContent(
     isUserPremium: Boolean,
     onTogglePlaying: () -> Unit,
     onMusicSelected: (SleepMusic?) -> Unit,
-    onWaveOverlayToggled: (SleepMusic) -> Unit,
     onToggleFavorite: (SleepMusic) -> Unit,
     onLockedTrackClicked: () -> Unit,
     onSendMusicIntent: (MusicContract.Intent) -> Unit = {},
 ) {
     var selectedCategory by remember { mutableStateOf(MusicCategory.NATURE) }
     var showTimerSheet by remember { mutableStateOf(false) }
-    val categories = listOf(
-        MusicCategory.FAVORITE,
-        MusicCategory.NATURE,
-        MusicCategory.AMBIENT,
-        MusicCategory.WAVE,
-    )
+    val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val selectMusicFirstMessage = stringResource(Res.string.music_timer_select_first)
+    val categories = MUSIC_TAB_CATEGORIES
     val filteredMusicList = remember(musicState.musicList, selectedCategory) {
-        if (selectedCategory == MusicCategory.FAVORITE) musicState.musicList.filter { it.isFavorite }
-        else musicState.musicList.filter { it.category == selectedCategory }
+        musicState.musicList.inTab(selectedCategory)
     }
 
+    // 음악 탭에 들어왔는데 고른 곡이 없으면 기본 카테고리의 첫 곡을 골라 둔다(재생은 하지 않는다).
+    val defaultMusic = remember(musicState.musicList, isUserPremium) {
+        musicState.musicList.inTab(MusicCategory.NATURE).firstOrNull { !it.isPremium || isUserPremium }
+    }
+    // 고른 곡이 비면(첫 진입, 고른 곡이 목록에서 사라짐 등) 언제든 첫 곡으로 채운다.
+    LaunchedEffect(defaultMusic, musicState.selectedMusic == null) {
+        if (musicState.selectedMusic == null && defaultMusic != null) {
+            onSendMusicIntent(MusicContract.Intent.SelectDefaultIfNone(defaultMusic))
+        }
+    }
+
+    Box(modifier = modifier) {
     Column(
-        modifier = modifier,
+        modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (musicState.selectedMusic != null) {
+        // 기본 선택이 반영되기 전 한 프레임에도 빈 카드가 보이지 않게 첫 곡을 미리 그린다.
+        val cardState = if (musicState.selectedMusic == null && defaultMusic != null) {
+            musicState.copy(selectedMusic = defaultMusic)
+        } else {
+            musicState
+        }
+        if (cardState.selectedMusic != null) {
             CurrentMusicCard(
-                musicState = musicState,
+                musicState = cardState,
                 elapsedSleepMusicSeconds = elapsedSleepMusicSeconds,
                 onTogglePlaying = onTogglePlaying,
                 onToggleFavorite = onToggleFavorite,
-                isUserPremium = isUserPremium,
                 onSendIntent = onSendMusicIntent,
             )
         } else {
@@ -512,16 +503,6 @@ fun MusicListContent(
             }
         }
 
-        if (selectedCategory == MusicCategory.WAVE) {
-            Text(
-                text = stringResource(Res.string.music_wave_overlay_hint),
-                style = MaterialTheme.typography.bodySmall,
-                color = textSecondary,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth(),
-            )
-        }
-
         if (filteredMusicList.isEmpty()) {
             Box(
                 modifier = Modifier.fillMaxWidth().weight(1f),
@@ -558,44 +539,38 @@ fun MusicListContent(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 items(filteredMusicList, key = { it.musicName }) { music ->
-                    val isWave = music.category == MusicCategory.WAVE
+                    val isSelected = music.musicName == musicState.selectedMusic?.musicName
                     MusicListItem(
                         music = music,
-                        isSelected = if (isWave) music.musicName == musicState.selectedWaveMusic?.musicName
-                        else music == musicState.selectedMusic,
+                        isSelected = isSelected,
                         isUserPremium = isUserPremium,
-                        onMusicSelected = { if (isWave) onWaveOverlayToggled(music) else onMusicSelected(it) },
-                        onWaveOverlayToggled = onWaveOverlayToggled,
+                        onMusicSelected = onMusicSelected,
                         onToggleFavorite = onToggleFavorite,
                         onLockedTrackClicked = onLockedTrackClicked,
-                        onOpenTimerSettings = { showTimerSheet = true },
+                        onOpenTimerSettings = {
+                            // 재생 설정은 지금 고른 곡의 것이다. 고르지 않은 곡의 시계를 누르면 먼저 고르도록 안내한다.
+                            if (isSelected) {
+                                showTimerSheet = true
+                            } else {
+                                coroutineScope.launch { snackbarHostState.showInfo(selectMusicFirstMessage) }
+                            }
+                        },
                     )
                 }
             }
         }
     }
+        SleepSnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
+        )
+    }
 
     // 재생 설정 바텀시트 — MusicListItem에서 재생 설정 아이콘을 눌렀을 때 열립니다.
     if (showTimerSheet && musicState.selectedMusic != null) {
-        val sheetState = rememberModalBottomSheetState()
-        ModalBottomSheet(
-            onDismissRequest = { showTimerSheet = false },
-            sheetState = sheetState,
-            containerColor = SleepTheme.surface,
-            contentColor = onBackground,
-            dragHandle = {
-                Box(
-                    modifier = Modifier
-                        .padding(vertical = 12.dp)
-                        .width(40.dp)
-                        .height(4.dp)
-                        .background(onBackground.copy(alpha = 0.4f), RoundedCornerShape(2.dp)),
-                )
-            },
-        ) {
+        SleepBottomSheet(onDismissRequest = { showTimerSheet = false }) {
             MusicTimerSheetContent(
                 musicState = musicState,
-                isUserPremium = isUserPremium,
                 onSendIntent = onSendMusicIntent,
             )
         }
@@ -609,7 +584,6 @@ private fun MusicListItem(
     isSelected: Boolean,
     isUserPremium: Boolean,
     onMusicSelected: (SleepMusic?) -> Unit,
-    onWaveOverlayToggled: (SleepMusic) -> Unit,
     onToggleFavorite: (SleepMusic) -> Unit,
     onLockedTrackClicked: () -> Unit,
     onOpenTimerSettings: () -> Unit = {},
@@ -623,9 +597,9 @@ private fun MusicListItem(
             .clip(RoundedCornerShape(12.dp))
             .background(if (isSelected) primary.copy(alpha = 0.12f) else Color.Transparent)
             .clickable {
+                // 음악은 늘 하나가 골라져 있다(선택 해제 없음). 이미 고른 곡을 다시 누르면 그대로 둔다.
                 if (isLocked) onLockedTrackClicked()
-                else if (isSelected) onMusicSelected(null)
-                else onMusicSelected(music)
+                else if (!isSelected) onMusicSelected(music)
             }
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -674,17 +648,14 @@ private fun MusicListItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // 재생 설정(타이머)은 메인 트랙용이다 — 겹쳐 트는 뇌파에는 보이지 않는다.
-                if (music.category != MusicCategory.WAVE) {
-                    IconButton(onClick = onOpenTimerSettings) {
-                        Icon(
-                            painter = painterResource(Res.drawable.ic_alarm),
-                            contentDescription = stringResource(Res.string.music_timer_settings),
-                            // 옆 북마크와 같은 강조색(알파 없이)으로 맞춘다.
-                            tint = primary,
-                            modifier = Modifier.size(IconSize.Default)
-                        )
-                    }
+                // 재생 설정(타이머)은 고른 곡에만 적용된다 — 고르지 않은 곡은 시계를 흐리게 보여 준다.
+                IconButton(onClick = onOpenTimerSettings) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_alarm),
+                        contentDescription = stringResource(Res.string.music_timer_settings),
+                        tint = if (isSelected) primary else primary.copy(alpha = 0.35f),
+                        modifier = Modifier.size(IconSize.Default)
+                    )
                 }
                 IconButton(onClick = { onToggleFavorite(music) }) {
                     Icon(
@@ -700,6 +671,19 @@ private fun MusicListItem(
         }
     }
 }
+
+/** 음악 탭·측정 화면 음악 페이지의 카테고리. 뇌파는 프리미엄 측정 중 자동으로 겹치므로 탭으로 두지 않는다. */
+private val MUSIC_TAB_CATEGORIES = listOf(
+    MusicCategory.FAVORITE,
+    MusicCategory.NATURE,
+    MusicCategory.DAILY,
+    MusicCategory.AMBIENT,
+)
+
+/** [category] 탭에 보일 곡. 즐겨찾기 탭에서도 뇌파 프리셋은 뺀다. */
+private fun List<SleepMusic>.inTab(category: MusicCategory): List<SleepMusic> =
+    if (category == MusicCategory.FAVORITE) filter { it.isFavorite && it.category != MusicCategory.WAVE }
+    else filter { it.category == category }
 
 /**
  * 카테고리 칩 영역을 좌우로 끌면 카테고리가 순환한다(마지막에서 다음으로 넘기면 처음으로).
@@ -762,9 +746,9 @@ fun MusicCompactCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable {
+                // 음악은 늘 하나가 골라져 있다(선택 해제 없음). 이미 고른 곡을 다시 누르면 그대로 둔다.
                 if (isLocked) onLockedTrackClicked()
-                else if (isSelected) onMusicSelected(null)
-                else onMusicSelected(music)
+                else if (!isSelected) onMusicSelected(music)
             },
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -868,12 +852,15 @@ fun SleepStartButton(
                 showShortSleepDialog = true
             } else {
                 // 선택된 음악 이름과 함께 트래킹 시작을 요청한다 (실제 시작 로직은 AppScreens.beginTracking).
-                onStartTracking(musicState.selectedMusic?.musicName)
+                onStartTracking(musicState.trackingMusicName())
             }
         },
     ) {
         Text(
-            text = stringResource(Res.string.button_sleep_start),
+            text = stringResource(
+                if (musicState.trackingMusicName() != null) Res.string.button_sleep_start_with_music
+                else Res.string.button_sleep_start_without_music
+            ),
             style = MaterialTheme.typography.sectionTitle,
             textAlign = TextAlign.Center,
         )
@@ -890,7 +877,7 @@ fun SleepStartButton(
                 text = stringResource(Res.string.short_sleep_dialog_confirm),
                 onClick = {
                     showShortSleepDialog = false
-                    onStartTracking(musicState.selectedMusic?.musicName)
+                    onStartTracking(musicState.trackingMusicName())
                 },
             ),
             dismiss = DialogAction(
@@ -900,6 +887,10 @@ fun SleepStartButton(
         )
     }
 }
+
+/** 측정과 함께 틀 곡 이름. 음악 토글을 껐거나 고른 곡이 없으면 null(음악 없이 측정). */
+private fun MusicContract.State.trackingMusicName(): String? =
+    selectedMusic?.musicName?.takeIf { isMusicEnabled }
 
 /**
  * 알람이 켜져 있을 때, 지금 시각부터 알람이 울리는 시각까지 남은 시간을(분 단위) 계산한다.

@@ -36,7 +36,10 @@ enum class LegalType(val path: String) {
     PRIVACY("privacy");
 
     companion object {
-        /** URL 경로 조각("terms" 등)으로 문서 종류를 찾는다. 모르면 null. */
+        /**
+         * URL 경로 조각("terms" 등)으로 문서 종류를 찾는다. 모르면 null.
+         * 앱은 쓰지 않지만 spring 모듈의 LegalController 가 쓴다 — 지우면 서버 빌드가 깨진다.
+         */
         fun fromPath(path: String): LegalType? = entries.firstOrNull { it.path == path }
     }
 }

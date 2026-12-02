@@ -1,10 +1,7 @@
 package com.soundsleeper.app.controller_new
 
 import com.soundsleeper.app.config.JwtTokenProvider
-import com.soundsleeper.app.data.remote.dto.response.SleepBriefingResponse
 import com.soundsleeper.app.data.remote.dto.response.UserResponse
-import com.soundsleeper.app.service_new.SleepAdviceService
-import com.soundsleeper.app.service_new.SleepBriefingService
 import com.soundsleeper.app.service_new.SleepService
 import com.soundsleeper.app.service_new.UserService
 import org.junit.jupiter.api.AfterEach
@@ -13,7 +10,6 @@ import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.verifyNoInteractions
 import org.mockito.Mockito.`when`
-import org.mockito.ArgumentMatchers.anyLong
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
@@ -25,25 +21,22 @@ import org.springframework.security.core.userdetails.User
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
-import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 
 /**
- * 수면 기록 삭제, 위젯 브리핑, 닉네임 변경 API 의 라우팅·인증 가드·상태코드 매핑.
+ * 수면 기록 삭제, 닉네임 변경 API 의 라우팅·인증 가드·상태코드 매핑.
  * 서비스는 목으로 대체한다([AuthControllerTest]와 같은 슬라이스 구성).
  */
-@WebMvcTest(controllers = [SleepController::class, SleepAdviceController::class, UserController::class])
+@WebMvcTest(controllers = [SleepController::class, UserController::class])
 @AutoConfigureMockMvc(addFilters = false)
 @EnableWebSecurity
 class SleepAndUserControllerTest {
 
     @Autowired private lateinit var mockMvc: MockMvc
     @MockitoBean private lateinit var sleepService: SleepService
-    @MockitoBean private lateinit var sleepAdviceService: SleepAdviceService
-    @MockitoBean private lateinit var sleepBriefingService: SleepBriefingService
     @MockitoBean private lateinit var userService: UserService
     @MockitoBean private lateinit var jwtTokenProvider: JwtTokenProvider
 
@@ -83,30 +76,6 @@ class SleepAndUserControllerTest {
     fun `로그인하지 않으면 삭제는 401`() {
         mockMvc.perform(delete("/api/sleep-session/x")).andExpect(status().isUnauthorized)
         verifyNoInteractions(sleepService)
-    }
-
-    // ── 위젯 브리핑 ─────────────────────────────────────────
-
-    @Test
-    fun `브리핑은 비로그인 401, 무료 사용자 403`() {
-        mockMvc.perform(get("/api/sleep-advice/briefing")).andExpect(status().isUnauthorized)
-
-        authenticateAs("3")
-        `when`(userService.isPremium(3L)).thenReturn(false)
-        mockMvc.perform(get("/api/sleep-advice/briefing")).andExpect(status().isForbidden)
-        verify(sleepBriefingService, never()).latestBriefing(anyLong())
-    }
-
-    @Test
-    fun `프리미엄 사용자는 최근 기록 브리핑을 받는다`() {
-        authenticateAs("3")
-        `when`(userService.isPremium(3L)).thenReturn(true)
-        `when`(sleepBriefingService.latestBriefing(3L)).thenReturn(SleepBriefingResponse("요약", "소음", "2026-11-21"))
-
-        mockMvc.perform(get("/api/sleep-advice/briefing"))
-            .andExpect(status().isOk)
-            .andExpect(jsonPath("$.briefingText").value("요약"))
-            .andExpect(jsonPath("$.sessionDate").value("2026-11-21"))
     }
 
     // ── 닉네임 변경 ─────────────────────────────────────────

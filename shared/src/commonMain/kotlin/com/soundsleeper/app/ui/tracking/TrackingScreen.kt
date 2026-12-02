@@ -1,19 +1,35 @@
-﻿@file:OptIn(ExperimentalMaterial3Api::class)
+@file:OptIn(ExperimentalMaterial3Api::class)
 
 package com.soundsleeper.app.ui.tracking
 
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.fillMaxWidth
+import com.soundsleeper.app.ui.onboarding.OnboardingButton
+import kotlinx.datetime.LocalDateTime
+import com.soundsleeper.app.resources.common_confirm_short
+import com.soundsleeper.app.resources.common_cancel
+import com.soundsleeper.app.resources.tracking_alarm_enable_confirm
+import com.soundsleeper.app.resources.tracking_alarm_enable_sheet_title
+import com.soundsleeper.app.resources.tracking_alarm_change_confirm_title
+import com.soundsleeper.app.resources.tracking_alarm_disable_confirm_action
+import com.soundsleeper.app.resources.tracking_alarm_disable_confirm_message
+import com.soundsleeper.app.resources.tracking_alarm_disable_confirm_title
+import com.soundsleeper.app.resources.tracking_alarm_disable_hold
+import com.soundsleeper.app.resources.tracking_alarm_enable_badge
+import com.soundsleeper.app.resources.tracking_alarm_off_notice
+import kotlinx.coroutines.delay
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.material3.TextButton
+import com.soundsleeper.app.ui.component.SleepBottomSheet
+import com.soundsleeper.app.ui.component.SleepSnackbarKind
+import com.soundsleeper.app.ui.component.SleepNoticeBar
+import com.soundsleeper.app.ui.component.HoldToConfirmButton
 import androidx.compose.material3.Surface
 import androidx.compose.ui.graphics.Color
-import com.soundsleeper.app.domain.brainwave.AdaptiveBrainwaveSelector
-import com.soundsleeper.app.resources.ic_lock
-import com.soundsleeper.app.resources.tracking_brainwave_band_alpha
-import com.soundsleeper.app.resources.tracking_brainwave_band_theta
-import com.soundsleeper.app.resources.tracking_brainwave_band_delta
-import com.soundsleeper.app.resources.tracking_brainwave_locked
-import com.soundsleeper.app.resources.tracking_brainwave_off
-import com.soundsleeper.app.resources.tracking_brainwave_on
-import com.soundsleeper.app.resources.tracking_brainwave_on_band
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.Spring
@@ -103,17 +119,40 @@ fun TrackingContent(
     onFinishTracking: () -> Unit,
     onTogglePlaying: () -> Unit,
     onMusicSelected: (SleepMusic?) -> Unit,
-    onWaveOverlayToggled: (SleepMusic) -> Unit,
     onSendMusicIntent: (MusicContract.Intent) -> Unit = {},
     onToggleFavorite: (SleepMusic) -> Unit,
     // 예전에는 측정 화면이 이 두 값을 받지 않아서, 음악 목록이 사용자의 구독 상태를 모르고
     // 유료곡을 전부 잠긴 것으로 그렸다.
     isUserPremium: Boolean = false,
     onLockedTrackClicked: () -> Unit = {},
-    onChangeAlarmHour: (Int) -> Unit,
-    onChangeAlarmMinute: (Int, Int) -> Unit,
+    /** 알람 시각을 확정한다(확인 팝업·켜기 시트). enable=true 면 꺼져 있던 알람도 켠다. */
+    onSetAlarmTime: (hour: Int, minute: Int, enable: Boolean) -> Unit,
+    /** 길게 누르기 + 확인 팝업을 거친 뒤 기상 알람을 끈다. */
+    onDisableAlarm: () -> Unit,
 ) {
     val isAlarmTimePickerShow = remember { mutableStateOf(false) }
+    // 측정 중 알람 조작 상태.
+    var showEnableAlarmSheet by remember { mutableStateOf(false) }
+    var showDisableAlarmDialog by remember { mutableStateOf(false) }
+    // 피커를 돌린 값은 바로 반영하지 않고 확인 팝업을 거친다. 취소하면 피커를 원래 시각으로 되돌린다.
+    var pendingHour by remember { mutableStateOf<Int?>(null) }
+    var pendingMinute by remember { mutableStateOf<Int?>(null) }
+    var showTimeChangeDialog by remember { mutableStateOf(false) }
+    var pickerVersion by remember { mutableIntStateOf(0) }
+    val endHour = trackingState.trackingEndTime.hour
+    val endMinute = trackingState.trackingEndTime.minute
+    LaunchedEffect(pendingHour, pendingMinute) {
+        if (pendingHour == null && pendingMinute == null) return@LaunchedEffect
+        // 휠이 멈추고 잠깐 기다렸다가 묻는다(시·분을 이어서 돌리는 동안 팝업이 끼어들지 않게).
+        delay(TIME_CHANGE_CONFIRM_DELAY_MS)
+        showTimeChangeDialog = true
+    }
+    fun resetPendingTime() {
+        pendingHour = null
+        pendingMinute = null
+        showTimeChangeDialog = false
+        pickerVersion++
+    }
     val isTrackingFinishDialogShow = remember { mutableStateOf(false) }
 
     val currentEndTime = trackingState.trackingEndTime
@@ -190,7 +229,6 @@ fun TrackingContent(
                     onChangePage = onChangePage,
                     isUserPremium = isUserPremium,
                     onMusicSelected = onMusicSelected,
-                    onWaveOverlayToggled = onWaveOverlayToggled,
                     onToggleFavorite = onToggleFavorite,
                     onLockedTrackClicked = onLockedTrackClicked,
                 )
@@ -243,7 +281,14 @@ fun TrackingContent(
                     // 시간 텍스트를 계속 가운데에 두기 위해 빈 weight(1f) 공간은 남긴다.
                     Spacer(modifier = Modifier.weight(1f))
                 }
-                if (musicState.selectedMusic != null) {
+                // 기상 알람이 꺼져 있으면 화면 위쪽에 늘 알려 둔다(아침에 안 울려서 놀라는 일이 없게).
+                if (!alarmState.isAlarmEnabled) {
+                    SleepNoticeBar(
+                        message = stringResource(Res.string.tracking_alarm_off_notice),
+                        kind = SleepSnackbarKind.Error,
+                    )
+                }
+                if (musicState.selectedMusic != null && musicState.isMusicEnabled) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -255,23 +300,17 @@ fun TrackingContent(
                             onToggleFavorite = onToggleFavorite,
                             // 낮은 카드: 240dp 카드가 작은 화면에서 아래 "수면 종료" 스와이프 바를 화면 밖으로 밀었다.
                             reduced = true,
-                            isUserPremium = isUserPremium,
                             onSendIntent = onSendMusicIntent,
                         )
-                        // 직접 고른 뇌파 트랙이 겹쳐 재생 중이면 맞춤 뇌파음은 쉬므로 칩도 숨긴다.
-                        if (musicState.isAdaptiveBrainwaveAvailable && musicState.selectedWaveMusic == null) {
-                            AdaptiveBrainwaveChip(
-                                isUserPremium = isUserPremium,
-                                isEnabled = musicState.isAdaptiveBrainwaveEnabled,
-                                band = musicState.adaptiveBrainwaveBand,
-                                onClick = {
-                                    if (isUserPremium) onSendMusicIntent(MusicContract.Intent.ToggleAdaptiveBrainwave)
-                                    else onLockedTrackClicked()
-                                },
-                            )
-                        }
                     }
                 }
+                // 기상 알람 줄과 그 바로 아래 "길게 눌러 끄기"(켜짐) / "기상 알람 켜기"(꺼짐)를 한 묶음으로 둔다.
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                // 켜져 있으면 알람 아이콘은 primary, 시각·연필은 흰색으로 또렷하게. 꺼져 있으면 흐리게.
+                val alarmOn = alarmState.isAlarmEnabled
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -279,7 +318,7 @@ fun TrackingContent(
                     Icon(
                         modifier = Modifier.size(IconSize.Default),
                         painter = painterResource(Res.drawable.ic_alarm),
-                        tint = onBackground.copy(0.4f),
+                        tint = if (alarmOn) primary else onBackground.copy(0.4f),
                         contentDescription = stringResource(Res.string.tracking_alarm_icon_description)
                     )
                     Text(
@@ -289,9 +328,10 @@ fun TrackingContent(
                             stringResource(Res.string.tracking_alarm_off_label)
                         },
                         style = MaterialTheme.typography.bodyHighlight,
-                        color = onBackground.copy(0.4f),
+                        color = if (alarmOn) Color.White else onBackground.copy(0.4f),
                     )
                     // 🎨 UI/UX 개편: 알람이 꺼져 있으면 편집할 시간이 없으므로 수정 버튼도 숨긴다.
+                    // 대신 아래 "기상 알람 켜기" 뱃지로 켤 수 있다.
                     if (alarmState.isAlarmEnabled) {
                         IconButton(
                             modifier = Modifier.size(24.dp),
@@ -302,11 +342,36 @@ fun TrackingContent(
                             Icon(
                                 modifier = Modifier.size(IconSize.Default),
                                 painter = painterResource(Res.drawable.ic_edit),
-                                tint = onBackground.copy(0.4f),
+                                tint = Color.White,
                                 contentDescription = stringResource(Res.string.tracking_change_alarm_time)
                             )
                         }
                     }
+                }
+                if (!alarmState.isAlarmEnabled) {
+                    TextButton(
+                        onClick = { showEnableAlarmSheet = true },
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(primary.copy(alpha = 0.15f)),
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.tracking_alarm_enable_badge),
+                            style = MaterialTheme.typography.caption,
+                            fontWeight = FontWeight.Bold,
+                            color = primary,
+                        )
+                    }
+                }
+                // 기상 알람 끄기 — 알람이 켜져 있으면 피커를 열지 않아도 늘 기상 시각 바로 아래에 둔다.
+                // 실수로 끄지 않도록 길게 눌러야 하고, 다시 한 번 확인한다.
+                if (alarmState.isAlarmEnabled) {
+                    HoldToConfirmButton(
+                        text = stringResource(Res.string.tracking_alarm_disable_hold),
+                        color = SleepTheme.warning,
+                        onConfirmed = { showDisableAlarmDialog = true },
+                    )
+                }
                 }
                 TimeSection(
                     // 🐛 버그 수정: 여기서 isAlarmEnabled=true로 하드코딩된 새 AlarmContract.State를
@@ -322,8 +387,9 @@ fun TrackingContent(
                     sleepDurationMillis = sleepDurationMillis,
                     currentStage = trackingState.currentSleepStageType,
                     isAlarmTimePickerShow = isAlarmTimePickerShow,
-                    onChangeAlarmHour = onChangeAlarmHour,
-                    onChangeAlarmMinute = onChangeAlarmMinute,
+                    pickerKey = "alarm-$pickerVersion",
+                    onChangeAlarmHour = { h -> pendingHour = if (h != endHour) h else null },
+                    onChangeAlarmMinute = { m, _ -> pendingMinute = if (m != endMinute) m else null },
                 )
                 Column(
                     // 아래 pointerInput: 위로 400px 이상, 250ms 이상 끌어올리면(스와이프 업)
@@ -427,6 +493,88 @@ fun TrackingContent(
     }
 
     // 도움말 바텀시트를 제거했다.
+    // 16: 피커를 돌리면 바로 바꾸지 않고 "오전 7:30으로 바꿀까요?" 를 묻는다.
+    if (showTimeChangeDialog) {
+        val targetHour = pendingHour ?: endHour
+        val targetMinute = pendingMinute ?: endMinute
+        CustomDialog(
+            onDismissRequest = { resetPendingTime() },
+            title = stringResource(Res.string.tracking_alarm_change_confirm_title, amPmLabel(targetHour, targetMinute)),
+            confirm = DialogAction(
+                text = stringResource(Res.string.common_confirm_short),
+                onClick = {
+                    onSetAlarmTime(targetHour, targetMinute, false)
+                    pendingHour = null
+                    pendingMinute = null
+                    showTimeChangeDialog = false
+                },
+            ),
+            dismiss = DialogAction(
+                text = stringResource(Res.string.common_cancel),
+                onClick = { resetPendingTime() },
+            ),
+        )
+    }
+    // 11: 길게 눌러 끄기 → 한 번 더 확인.
+    if (showDisableAlarmDialog) {
+        CustomDialog(
+            onDismissRequest = { showDisableAlarmDialog = false },
+            title = stringResource(Res.string.tracking_alarm_disable_confirm_title),
+            message = stringResource(Res.string.tracking_alarm_disable_confirm_message),
+            confirm = DialogAction(
+                text = stringResource(Res.string.tracking_alarm_disable_confirm_action),
+                isDestructive = true,
+                onClick = {
+                    showDisableAlarmDialog = false
+                    isAlarmTimePickerShow.value = false
+                    onDisableAlarm()
+                },
+            ),
+            dismiss = DialogAction(
+                text = stringResource(Res.string.common_cancel),
+                onClick = { showDisableAlarmDialog = false },
+            ),
+        )
+    }
+    // 10: 꺼진 알람 켜기 — 마지막으로 정해 둔 시각이 맞춰진 피커를 바텀시트로 띄우고, 확인해야 켠다.
+    if (showEnableAlarmSheet) {
+        var sheetHour by remember { mutableIntStateOf(alarmState.alarmHour) }
+        var sheetMinute by remember { mutableIntStateOf(alarmState.alarmMinute) }
+        SleepBottomSheet(onDismissRequest = { showEnableAlarmSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                Text(
+                    text = stringResource(Res.string.tracking_alarm_enable_sheet_title),
+                    style = MaterialTheme.typography.bodyHighlight,
+                    fontWeight = FontWeight.Bold,
+                    color = onBackground,
+                )
+                CommonTimeSection(
+                    pickerKey = "enable-alarm",
+                    selectedHour = sheetHour,
+                    selectedMinute = sheetMinute,
+                    isEnabled = true,
+                    shadowColor = primary,
+                    onChangeHour = { sheetHour = it },
+                    onChangeMinute = { m, _ -> sheetMinute = m },
+                )
+                OnboardingButton(
+                    text = stringResource(Res.string.tracking_alarm_enable_confirm, amPmLabel(sheetHour, sheetMinute)),
+                    onClick = {
+                        showEnableAlarmSheet = false
+                        onSetAlarmTime(sheetHour, sheetMinute, true)
+                    },
+                )
+            }
+        }
+    }
     if (isTrackingFinishDialogShow.value) {
         // 30분을 넘기지 못하면 저장은 되지만 리포트가 만들어지지 않는다. 예전에는 5분 미만
         // 기록을 통째로 버리는 분기가 하나 더 있었는데, 짧게 잰 기록도 남겨 두기로 했다.
@@ -466,7 +614,6 @@ private fun TrackingMusicPage(
     musicState: MusicContract.State,
     isUserPremium: Boolean,
     onMusicSelected: (SleepMusic?) -> Unit,
-    onWaveOverlayToggled: (SleepMusic) -> Unit,
     onChangePage: (Int) -> Unit,
     onToggleFavorite: (SleepMusic) -> Unit,
     onLockedTrackClicked: () -> Unit,
@@ -509,7 +656,6 @@ private fun TrackingMusicPage(
                 onMusicSelected(it)
                 onChangePage(0)
             },
-            onWaveOverlayToggled = onWaveOverlayToggled,
             onToggleFavorite = onToggleFavorite,
             onLockedTrackClicked = onLockedTrackClicked,
         )
@@ -524,6 +670,7 @@ fun TimeSection(
     sleepDurationMillis: Long,
     currentStage: PredictionStageType,
     isAlarmTimePickerShow: MutableState<Boolean>,
+    pickerKey: String = "alarm",
     onChangeAlarmHour: (Int) -> Unit,
     onChangeAlarmMinute: (Int, Int) -> Unit,
 ) {
@@ -611,7 +758,7 @@ fun TimeSection(
                     isEnabled = alarmState.isAlarmEnabled,
                 )
                 CommonTimeSection(
-                    pickerKey = "alarm",
+                    pickerKey = pickerKey,
                     selectedHour = alarmState.alarmHour,
                     selectedMinute = alarmState.alarmMinute,
                     isEnabled = alarmState.isAlarmEnabled,
@@ -689,59 +836,9 @@ private fun BreathingDot() {
     )
 }
 
-/**
- * 측정 화면 음악 카드 아래의 "맞춤 뇌파음" 칩. 프리미엄이면 켜고 끌 수 있고, 켜져 있으면 지금 합성 중인
- * 대역(알파·세타·델타)을 함께 보여 준다. 무료 사용자에게는 자물쇠와 함께 보이고 누르면 페이월로 간다.
- */
-@Composable
-private fun AdaptiveBrainwaveChip(
-    isUserPremium: Boolean,
-    isEnabled: Boolean,
-    band: AdaptiveBrainwaveSelector.Band?,
-    onClick: () -> Unit,
-) {
-    val active = isUserPremium && isEnabled
-    val bandLabel = band?.let {
-        stringResource(
-            when (it) {
-                AdaptiveBrainwaveSelector.Band.ALPHA -> Res.string.tracking_brainwave_band_alpha
-                AdaptiveBrainwaveSelector.Band.THETA -> Res.string.tracking_brainwave_band_theta
-                AdaptiveBrainwaveSelector.Band.DELTA -> Res.string.tracking_brainwave_band_delta
-            }
-        )
-    }
-    val text = when {
-        !isUserPremium -> stringResource(Res.string.tracking_brainwave_locked)
-        !isEnabled -> stringResource(Res.string.tracking_brainwave_off)
-        bandLabel != null -> stringResource(Res.string.tracking_brainwave_on_band, bandLabel)
-        else -> stringResource(Res.string.tracking_brainwave_on)
-    }
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(50),
-        color = if (active) SleepTheme.primary.copy(alpha = 0.18f) else Color.Transparent,
-        border = BorderStroke(1.dp, if (active) SleepTheme.primary else onBackground.copy(alpha = 0.25f)),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            if (!isUserPremium) {
-                Icon(
-                    painter = painterResource(Res.drawable.ic_lock),
-                    contentDescription = null,
-                    tint = onBackground.copy(alpha = 0.6f),
-                    modifier = Modifier.size(12.dp),
-                )
-            } else {
-                BreathingDot()
-            }
-            Text(
-                text = text,
-                style = MaterialTheme.typography.caption,
-                color = if (active) onBackground else onBackground.copy(alpha = 0.6f),
-            )
-        }
-    }
-}
+/** 측정 중 알람 시각 변경 확인 팝업을 띄우기 전, 휠이 멈춘 뒤 기다리는 시간. */
+private const val TIME_CHANGE_CONFIRM_DELAY_MS = 600L
+
+/** 시·분을 "오전 7:30" 형식으로. */
+private fun amPmLabel(hour: Int, minute: Int): String =
+    LocalDateTime(2000, 1, 1, hour, minute).toAmPmTimeString()

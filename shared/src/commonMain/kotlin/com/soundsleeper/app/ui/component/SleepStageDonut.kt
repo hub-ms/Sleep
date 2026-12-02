@@ -1,5 +1,11 @@
 package com.soundsleeper.app.ui.component
 
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -36,6 +42,9 @@ import kotlin.math.roundToLong
 import com.soundsleeper.app.ui.theme.SleepTheme.onBackground
 
 private const val DONUT_GAP_DEGREES = 2f
+
+/** 타임라인에서 단계를 눌렀을 때 도넛 조각이 솟는 높이. */
+private const val BOUNCE_HEIGHT_DP = 12f
 /** 리포트 데이터로 단계별 비율 도넛 조각을 계산한다. */
 @Composable
 fun rememberStageBreakdown(
@@ -68,6 +77,7 @@ fun rememberStageBreakdown(
                 color = stageColors.getColorForStage(stageTypes[index]),
                 duration = millisByStage[index],
                 percent = percents[index],
+                stage = type,
             )
         }
     }
@@ -106,8 +116,24 @@ fun SleepStageDonut(
     breakdown: List<LegendItem>,
     centerMillis: Long,
     modifier: Modifier = Modifier,
+    /** 통통 튈 조각의 단계. null 이면 그대로. */
+    bouncingStage: SleepStageType? = null,
+    /** 값이 바뀔 때마다 바운스를 한 번 재생한다(같은 단계를 다시 눌러도 튀게). */
+    bounceKey: Int = 0,
 ) {
     if (breakdown.isEmpty()) return
+
+    // 위로 솟았다가 스프링으로 몇 번 출렁이며 제자리로 돌아오는 바운스(단위: dp).
+    val bounce = remember { Animatable(0f) }
+    LaunchedEffect(bounceKey) {
+        if (bounceKey == 0 || bouncingStage == null) return@LaunchedEffect
+        bounce.snapTo(0f)
+        bounce.animateTo(-BOUNCE_HEIGHT_DP, tween(durationMillis = 120))
+        bounce.animateTo(
+            0f,
+            spring(dampingRatio = Spring.DampingRatioHighBouncy, stiffness = Spring.StiffnessMediumLow),
+        )
+    }
 
     val ringTotal = breakdown.sumOf { it.duration }
     if (ringTotal <= 0L) return
@@ -128,15 +154,18 @@ fun SleepStageDonut(
             var startAngle = -90f
             slices.forEach { slice ->
                 val sweep = slice.duration.toFloat() / ringTotal * 360f
-                drawArc(
-                    color = slice.color,
-                    startAngle = startAngle + gap / 2f,
-                    sweepAngle = (sweep - gap).coerceAtLeast(0.5f),
-                    useCenter = false,
-                    topLeft = arcTopLeft,
-                    size = arcSize,
-                    style = Stroke(width = stroke)
-                )
+                val dy = if (slice.stage != null && slice.stage == bouncingStage) bounce.value.dp.toPx() else 0f
+                translate(top = dy) {
+                    drawArc(
+                        color = slice.color,
+                        startAngle = startAngle + gap / 2f,
+                        sweepAngle = (sweep - gap).coerceAtLeast(0.5f),
+                        useCenter = false,
+                        topLeft = arcTopLeft,
+                        size = arcSize,
+                        style = Stroke(width = stroke)
+                    )
+                }
                 startAngle += sweep
             }
         }

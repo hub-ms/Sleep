@@ -53,33 +53,6 @@ class InsightAnalyzersTest {
         assertEquals(30, SleepDebtCalculator.tonightPayback(debt))
     }
 
-    // ── 음원 효과 ────────────────────────────────────────────
-
-    @Test
-    fun `두 밤 이상 들은 음원만 점수 순으로 보여 준다`() {
-        val nights = listOf(
-            MusicEffectAnalyzer.Night("rain", 80, 10.0, 90.0),
-            MusicEffectAnalyzer.Night("rain", 90, 12.0, 100.0),
-            MusicEffectAnalyzer.Night("wave", 70, 20.0, 60.0),
-            MusicEffectAnalyzer.Night("wave", 72, 25.0, 70.0),
-            MusicEffectAnalyzer.Night("piano", 95, 5.0, 120.0), // 한 밤뿐 → 제외
-            MusicEffectAnalyzer.Night(null, 60, 30.0, 50.0),
-            MusicEffectAnalyzer.Night(null, 64, 30.0, 50.0),
-        )
-        val result = MusicEffectAnalyzer.analyze(nights)
-        assertEquals(listOf("rain", "wave"), result.tracks.map { it.musicName })
-        assertEquals(85, result.tracks.first().averageScore)
-        assertEquals(62, result.withoutMusic?.averageScore)
-        assertEquals(listOf("rain", "wave"), result.helpfulTrackNames())
-    }
-
-    @Test
-    fun `음악 없는 밤이 부족하면 기준선은 없다`() {
-        val result = MusicEffectAnalyzer.analyze(listOf(MusicEffectAnalyzer.Night(null, 60, 30.0, 50.0)))
-        assertNull(result.withoutMusic)
-        assertTrue(result.tracks.isEmpty())
-    }
-
     // ── 깨운 원인 ────────────────────────────────────────────
 
     private val tz = TimeZone.currentSystemDefault()
@@ -125,19 +98,5 @@ class InsightAnalyzersTest {
         val result = WakeCauseAnalyzer.analyze(night(timeline, List(120) { 35f }))
         assertEquals(1, result.events.size)
         assertEquals(WakeCauseAnalyzer.Cause.UNKNOWN, result.events.single().cause)
-    }
-
-    @Test
-    fun `실드가 발동하고 그 뒤 깨지 않았으면 막아 낸 소음으로 센다`() {
-        val timeline = listOf(
-            stage(SleepStageType.LIGHT, 0, 0, 60),
-            stage(SleepStageType.AWAKE, 1, 0, 5),
-            stage(SleepStageType.DEEP, 1, 5, 115),
-        )
-        val shieldOk = LocalDateTime(2026, 11, 24, 2, 0).toInstant(tz).toEpochMilliseconds()
-        val shieldFailed = LocalDateTime(2026, 11, 24, 0, 55).toInstant(tz).toEpochMilliseconds()
-        val result = WakeCauseAnalyzer.analyze(night(timeline, List(180) { 35f }), listOf(shieldOk, shieldFailed))
-        assertEquals(2, result.shieldTotal)
-        assertEquals(1, result.shieldedCount)
     }
 }

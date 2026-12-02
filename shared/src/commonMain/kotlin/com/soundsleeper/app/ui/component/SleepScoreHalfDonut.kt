@@ -1,5 +1,9 @@
 package com.soundsleeper.app.ui.component
 
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -58,11 +62,13 @@ fun SleepScoreHalfDonut(
     strokeWidth: Dp = 16.dp,
 ) {
     val trackColor = onBackground.copy(alpha = 0.15f)
-    val animatedScore by animateFloatAsState(
-        targetValue = score.toFloat().coerceIn(0f, 100f),
-        animationSpec = tween(800),
-        label = "sleepScoreGauge"
-    )
+    // 처음 보일 때도 0에서 점수 위치까지 채워지며 올라간다(예전 animateFloatAsState 는 첫 값에서 시작해
+    // 처음엔 이미 다 찬 채로 나타났다). 날짜를 바꾸면 지금 값에서 새 점수로 이어서 움직인다.
+    val animatable = remember { Animatable(0f) }
+    LaunchedEffect(score) {
+        animatable.animateTo(score.toFloat().coerceIn(0f, 100f), tween(durationMillis = 900, easing = FastOutSlowInEasing))
+    }
+    val animatedScore = animatable.value
     // 🎨 UI/UX 개편: "날짜 바뀔 때 점수 비율만큼 애니메이션" — 호(弧) 길이는 이미
     // animatedScore로 애니메이션됐지만, 색과 가운데 숫자는 원시 score를 써서 즉시
     // 바뀌어 버렸다(색만 먼저 바뀌고 길이는 뒤늦게 따라오는 것처럼 보임). 셋 다

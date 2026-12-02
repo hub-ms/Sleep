@@ -1,5 +1,6 @@
 package com.soundsleeper.app.ui.alarm
 
+import kotlinx.coroutines.flow.StateFlow
 import com.soundsleeper.app.ui.common.AppScopedScreenModel
 import com.soundsleeper.app.ui.tracking.isTooShortForReport
 import com.russhwolf.settings.ObservableSettings
@@ -43,6 +44,8 @@ class AlarmViewModel(
     scope: CoroutineScope? = null,
     /** [com.soundsleeper.app.LaunchFeatures.smartAlarm]. */
     private val smartAlarmAvailable: Boolean = true,
+    /** 스마트 알람은 프리미엄 전용. null(테스트)이면 제한하지 않는다. */
+    private val isPremium: StateFlow<Boolean>? = null,
 )  : AppScopedScreenModel(scope) {
     private val _state = MutableStateFlow(AlarmContract.State())
     val state = _state.asStateFlow()
@@ -59,6 +62,19 @@ class AlarmViewModel(
 
     init {
         Napier.i("AlarmViewModel initialized")
+        // 무료 사용자는 스마트 알람을 쓸 수 없다. 구독이 끝났거나 무료 상태로 켜져 있던 값은 저장소에서도 꺼서
+        // 측정 엔진(performStart 가 저장된 설정을 읽음)이 정시 알람만 울리게 한다.
+        isPremium?.let { premium ->
+            modelScope.launch {
+                premium.collect { isPremiumUser ->
+                    _state.update { it.copy(isSmartAlarmLocked = !isPremiumUser) }
+                    if (!isPremiumUser && sleepSettingRepository.observeSettings().first().alarm.isSmartAlarmEnabled) {
+                        _state.update { it.copy(isSmartAlarmEnabled = false) }
+                        sleepSettingRepository.updateSmartAlarmEnabled(false)
+                    }
+                }
+            }
+        }
         modelScope.launch {
             val savedSleepSetting = sleepSettingRepository.observeSettings().first()
             _state.update {
@@ -127,6 +143,23 @@ class AlarmViewModel(
                 val newStatus = !_state.value.isAlarmEnabled
                 _state.update { it.copy(isAlarmEnabled = newStatus) }
                 sleepSettingRepository.updateAlarmEnabled(newStatus)
+                // 측정 중이면 지금 세션의 기상 알람에도 바로 반영한다(예약·백업 알람 포함).
+                if (trackingManager.trackingState.value.isTracking) {
+                    trackingManager.setWakeAlarmEnabled(newStatus, _state.value.alarmHour, _state.value.alarmMinute)
+                }
+            }
+            is AlarmContract.Intent.SetAlarmTime -> {
+                val turnOn = intent.enable && !_state.value.isAlarmEnabled
+                _state.update { it.copy(alarmHour = intent.hour, alarmMinute = intent.minute) }
+                lastCycle = null
+                updateAlarmTime(hour = intent.hour, minute = intent.minute)
+                if (turnOn) {
+                    _state.update { it.copy(isAlarmEnabled = true) }
+                    sleepSettingRepository.updateAlarmEnabled(true)
+                    if (trackingManager.trackingState.value.isTracking) {
+                        trackingManager.setWakeAlarmEnabled(true, intent.hour, intent.minute)
+                    }
+                }
             }
             is AlarmContract.Intent.ChangeAlarmHour -> {
                 _state.update {
@@ -251,6 +284,10 @@ class AlarmViewModel(
 
             is AlarmContract.Intent.ToggleSmartAlarm -> {
                 if (!smartAlarmAvailable) return
+                if (_state.value.isSmartAlarmLocked) {
+                    _effect.tryEmit(AlarmContract.Effect.NavigateToPaywall)
+                    return
+                }
                 val newStatus = !_state.value.isSmartAlarmEnabled
                 val currentRange = _state.value.selectedSmartAlarmRange
                 // 🐛 버그 수정: SleepSettingLocalMapper.toDomain()이 꺼진 상태에서는

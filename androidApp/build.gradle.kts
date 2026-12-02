@@ -63,6 +63,12 @@ val appVersionCode = resolveKey("app.version.code", "APP_VERSION_CODE", "23").tr
     ?: error("app.version.code 는 정수여야 합니다.")
 val appVersionName = resolveKey("app.version.name", "APP_VERSION_NAME", "1.0.0").trim()
 
+// applicationId. 2026-12-02 결정: Play 조직 계정에는 새 앱 com.somniwave.app 으로 출시한다.
+// 조직 계정 승인 전 QA 는 기존 앱(내부 테스트)으로 계속하므로 기본값은 기존 ID 이고,
+// 프로덕션 번들은 local.properties app.id 또는 환경변수 APP_ID=com.somniwave.app 로 만든다.
+// google-services.json 에는 두 패키지 클라이언트가 모두 들어 있다.
+val appId = resolveKey("app.id", "APP_ID", "com.soundsleeper.app").trim()
+
 val releaseStoreFile = file(resolveKey("signing.store.file", "SIGNING_STORE_FILE", "somniwave_release.jks"))
 val releaseStorePassword = resolveKey("signing.store.password", "SIGNING_STORE_PASSWORD")
 val releaseKeyPassword = resolveKey("signing.key.password", "SIGNING_KEY_PASSWORD")
@@ -73,7 +79,7 @@ extensions.configure<ApplicationExtension> {
     compileSdk = 37
 
     defaultConfig {
-        applicationId = "com.soundsleeper.app"
+        applicationId = appId
         minSdk = 31
         targetSdk = 37
         versionCode = appVersionCode
@@ -179,7 +185,7 @@ if (isReleaseBuild) {
     require(releaseStorePassword.isNotBlank() && releaseKeyPassword.isNotBlank()) {
         "Release 서명 비밀번호(signing.store.password, signing.key.password)가 설정되지 않았습니다."
     }
-    println("[release] versionCode=$appVersionCode, versionName=$appVersionName — Play Console 에 마지막으로 올린 값보다 커야 합니다.")
+    println("[release] applicationId=$appId, versionCode=$appVersionCode, versionName=$appVersionName — Play Console 에 마지막으로 올린 값보다 커야 합니다.")
     if (qaLogRelease) {
         println(
             """

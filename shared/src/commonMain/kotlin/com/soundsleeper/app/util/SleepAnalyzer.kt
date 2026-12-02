@@ -67,6 +67,13 @@ class SleepAnalyzer(private val classifier: SleepStageClassifier) {
     private val breathHistory = mutableListOf<FloatArray>()
 
     /**
+     * 에포크마다 리샘플한 가속도 세 축(g, 1500 샘플)을 세션 전체 보관한다 — 심박(BCG)은 밤 전체 영위상 필터·
+     * 힐베르트·밤 중앙값이라 측정이 끝난 뒤 [finalizeHypnogram] 에서 한 번에 계산한다([BcgExtractor]).
+     * 10시간 1,200 에포크 × 3 × 1500 float ≈ 22MB.
+     */
+    private val accelHistory = mutableListOf<Array<FloatArray>>()
+
+    /**
      * 한 윈도우(30초)의 원시 7채널 센서 샘플을 받아 수면 단계를 추론한다.
      * 순서: 리샘플링 → g단위 변환 → 에포크 스칼라·가속도 호흡 계산 → 세션 이력에 추가 →
      * 지금까지의 이력으로 피처([SleepFeatureModel]) → 마지막 에포크 추론 → 움직임 기반 보정(N3 오탐 방지).
@@ -140,6 +147,14 @@ class SleepAnalyzer(private val classifier: SleepStageClassifier) {
             pendingEpochBreath = null
             scalarHistory.add(scalars.copyOf())
             breathHistory.add(epochBreath.copyOf())
+            accelHistory.add(Array(3) { axis ->
+                val ch = when (axis) {
+                    0 -> AccelChannels.CH_ACCEL_X
+                    1 -> AccelChannels.CH_ACCEL_Y
+                    else -> AccelChannels.CH_ACCEL_Z
+                }
+                FloatArray(modelInput.size) { modelInput[it].getOrElse(ch) { 0f } }
+            })
 
             // 움직임 보정 전용 평균값 (모델 입력과는 별개 — 이쪽은 m/s² 원단위를 그대로 쓴다)
             val avgX = resampled.map { it.getOrElse(AccelChannels.CH_ACCEL_X) { 0f } }.average().toFloat()
@@ -234,6 +249,7 @@ class SleepAnalyzer(private val classifier: SleepStageClassifier) {
         accelBreath.reset()
         scalarHistory.clear()
         breathHistory.clear()
+        accelHistory.clear()
     }
 
     /**
@@ -247,13 +263,15 @@ class SleepAnalyzer(private val classifier: SleepStageClassifier) {
      * 확률 이력이 비어 있으면(측정 없이 종료) 빈 배열을 돌려준다.
      *
      * 최종 수면도는 **밤 전체 피처로 모든 에포크를 다시 추론**한 확률로 낸다 — 밤 단위 정규화와 미래 창이
-     * 이제 완전하다. 이 경로(바이어스 0 · 시간 prior 0.5 · Viterbi)가 bid 홀드아웃 macro F1 0.676 을 낸 설정이다.
+     * 이제 완전하고, 심박(BCG) 6열도 이때 밤 전체 가속도로 계산해 넣는다. 이 경로(판별기 포함 모델 · 시간 prior 0.5 ·
+     * Viterbi)가 bid 홀드아웃 macro F1 0.696 을 낸 설정이다. 심박 계산이 실패하면 심박 없이(가용 0) 추론한다.
      * 실시간 움직임 보정은 여기서 다시 걸지 않는다(파이썬 평가에도 없다). 재추론이 실패하면 실시간 확률로 디코딩한다.
      */
     fun finalizeHypnogram(): List<PredictionStageType> {
         if (scalarHistory.isNotEmpty() && scalarHistory.size == timeFeatureHistory.size && classifier.isReady()) {
+            val hr = nightHeartRate()
             val probs = runCatching {
-                classifier.classifyFeatures(SleepFeatureModel.nightFeatures(scalarHistory, breathHistory))
+                classifier.classifyFeatures(SleepFeatureModel.nightFeatures(scalarHistory, breathHistory, hr))
             }.onFailure { Napier.w(tag = TAG, message = "밤 전체 재추론 실패 — 실시간 확률로 디코딩", throwable = it) }
                 .getOrNull()
             if (probs != null && probs.size == timeFeatureHistory.size) {
@@ -261,6 +279,25 @@ class SleepAnalyzer(private val classifier: SleepStageClassifier) {
             }
         }
         return hypnogramDecoder.decode(probabilityHistory, timeFeatureHistory).map { indexToStage(it) }
+    }
+
+    /** 세션 가속도 전체 → 에포크별 심박 스칼라 6열. 에포크 수가 어긋나거나 실패하면 null(심박 없음). */
+    private fun nightHeartRate(): List<FloatArray>? {
+        val n = accelHistory.size
+        if (n == 0 || n != scalarHistory.size) return null
+        return runCatching {
+            val len = BcgExtractor.EPOCH_SAMPLES
+            val axes = Array(3) { FloatArray(n * len) }
+            for (e in 0 until n) for (a in 0 until 3) {
+                val src = accelHistory[e][a]
+                if (src.size == len) src.copyInto(axes[a], e * len)
+            }
+            val c = BcgExtractor.bcgNight(axes[0], axes[1], axes[2], n)
+            BcgExtractor.hrScalarsFromC(c).toList().also { ch ->
+                Napier.d(tag = TAG, message = "BCG 심박: 가용 ${ch.count { it[BcgExtractor.N_HR - 1] > 0f }}/$n 에포크")
+            }
+        }.onFailure { Napier.w(tag = TAG, message = "BCG 심박 계산 실패 — 심박 없이 추론", throwable = it) }
+            .getOrNull()
     }
 
     /** 모델(분류기)이 추론 가능한 상태인지 반환한다. */

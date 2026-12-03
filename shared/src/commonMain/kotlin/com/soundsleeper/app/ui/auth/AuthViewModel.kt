@@ -533,12 +533,13 @@ class AuthViewModel(
                     handleWithdrawnAccountError(provider, withdrawn)
                     return@onFailure
                 }
-                _state.update {
-                    it.copy(
-                        isLoading = false,
-                        message = error.message ?: getString(Res.string.auth_login_failed)
-                    )
+                // 예외 메시지(서버 본문·SDK 영어 문구)를 그대로 보여주지 않는다 — 원인별 안내 문구를 고른다.
+                val userMessage = when (classifyFailure(error)) {
+                    FailureReason.NETWORK -> getString(Res.string.error_reason_network)
+                    FailureReason.SERVER -> getString(Res.string.error_reason_server)
+                    else -> getString(Res.string.auth_login_failed)
                 }
+                _state.update { it.copy(isLoading = false, message = userMessage) }
             }
     }
 

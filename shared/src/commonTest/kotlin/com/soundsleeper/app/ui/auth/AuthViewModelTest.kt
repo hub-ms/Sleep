@@ -166,9 +166,11 @@ class AuthViewModelTest {
     }
 
     @Test
-    fun `일반 로그인 실패는 메시지만 남기고 탈퇴 안내는 띄우지 않는다`() = runTest {
+    fun `일반 로그인 실패는 안내 문구만 남기고 탈퇴 안내는 띄우지 않는다`() = runTest {
+        // 예외 원문(서버 HTML·SDK 영어 문구)은 화면에 내보내지 않는다 — 2026-12-02 실기기에서
+        // "Social login failed: 404 - <html>…" 가 그대로 보였다.
         val authRepository = FakeAuthRepository(
-            loginResult = Result.failure(RuntimeException("네트워크 오류"))
+            loginResult = Result.failure(RuntimeException("Social login failed: 404 - <html>…</html>"))
         )
         val vm = viewModel(authRepository = authRepository, scope = backgroundScope)
         runCurrent()
@@ -177,7 +179,7 @@ class AuthViewModelTest {
         runCurrent()
 
         val state = vm.state.value
-        assertEquals("네트워크 오류", state.message)
+        assertEquals("로그인하지 못했어요. 잠시 후 다시 시도해 주세요.", state.message)
         assertNull(state.withdrawnAccountProvider)
         assertFalse(state.isLoading)
     }

@@ -36,7 +36,8 @@ class AuthApi(
             val errorBody = runCatching { response.bodyAsText() }.getOrDefault("")
             throwIfWithdrawn(response.status, errorBody)
             Napier.e("socialLogin API 에러 - Status: ${response.status}, Body: $errorBody")
-            throw Exception("Social login failed: ${response.status} - $errorBody")
+            // 본문(서버 HTML·예외 문자열)은 로그에만 남기고 예외에는 상태코드만 싣는다 — 화면이 원인별 문구를 고른다.
+            throw ApiHttpException(response.status.value, "Social login failed: ${response.status.value}")
         }
         response.body<AuthInfoResponse>().also { Napier.i("API: socialLogin 성공") }
     }.onFailure { Napier.e("API: socialLogin 예외 - ${it.message}", it) }
@@ -51,7 +52,7 @@ class AuthApi(
             val errorBody = runCatching { response.bodyAsText() }.getOrDefault("")
             throwIfWithdrawn(response.status, errorBody)
             Napier.e("connectSocial 에러 - Status: ${response.status}, Body: $errorBody")
-            throw Exception("Connect social failed: ${response.status} - $errorBody")
+            throw ApiHttpException(response.status.value, "Connect social failed: ${response.status.value}")
         }
     }.onFailure { Napier.e("connectSocial 예외: ${it.message}", it) }
 

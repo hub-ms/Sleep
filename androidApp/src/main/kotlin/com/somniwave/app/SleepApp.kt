@@ -70,5 +70,22 @@ class SleepApp : Application() {
             androidContext(this@SleepApp)
             modules(androidModule(appConfig), sharedModule)
         }
+        removeRetiredNotificationChannels()
+    }
+
+    /**
+     * 기능을 없애며 더는 쓰지 않는 알림 채널을 지운다. 예전 빌드를 쓰던 기기의 앱 알림 설정에 빈 항목이 남지 않게 한다.
+     * 채널이 없으면 아무 일도 하지 않는다.
+     */
+    private fun removeRetiredNotificationChannels() {
+        runCatching {
+            val manager = getSystemService(android.app.NotificationManager::class.java) ?: return
+            // 앱 자체 체험 종료 알림(be04cec 에서 제거). 체험 종료 안내는 Google Play 기본 결제 안내에 맡긴다.
+            manager.deleteNotificationChannel(RETIRED_TRIAL_REMINDER_CHANNEL_ID)
+        }.onFailure { Napier.w("옛 알림 채널 삭제 실패: ${it.message}") }
+    }
+
+    private companion object {
+        const val RETIRED_TRIAL_REMINDER_CHANNEL_ID = "trial_reminder_channel"
     }
 }

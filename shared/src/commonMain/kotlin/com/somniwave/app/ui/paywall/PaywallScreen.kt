@@ -1,7 +1,7 @@
 package com.somniwave.app.ui.paywall
 
 import com.somniwave.app.resources.early_bird_title
-import com.somniwave.app.resources.paywall_timeline_play_reminder_notice
+import com.somniwave.app.resources.paywall_timeline_play_billing_notice
 import com.somniwave.app.resources.paywall_feature_self_comparison_title
 import com.somniwave.app.resources.paywall_feature_ai_advice_title
 import com.somniwave.app.resources.paywall_feature_smart_alarm_title
@@ -123,12 +123,8 @@ import com.somniwave.app.resources.paywall_savings_unit
 import com.somniwave.app.resources.paywall_timeline_cancel
 import com.somniwave.app.resources.paywall_timeline_charge_today
 import com.somniwave.app.resources.paywall_timeline_step1_title
-import com.somniwave.app.resources.paywall_timeline_step2_title
-import kotlinx.datetime.DateTimeUnit
-import kotlinx.datetime.minus
 import com.somniwave.app.resources.paywall_timeline_step3_desc_intro
 import com.somniwave.app.resources.paywall_timeline_step3_desc_plain
-import com.somniwave.app.resources.paywall_timeline_step3_title
 import com.somniwave.app.resources.paywall_timeline_title
 import com.somniwave.app.resources.paywall_timeline_today
 import com.somniwave.app.resources.paywall_unit_day
@@ -670,14 +666,10 @@ private fun SubscriptionTimeline(product: BillingProductDetails) {
 
     val todayLabel = stringResource(Res.string.paywall_timeline_today)
     val trialEnd = schedule.trialEnd
-    val reminderDate = trialEnd?.minus(2, DateTimeUnit.DAY)
     val hasTrial = trialLabel != null && trialEnd != null
     val steps = buildList {
         if (hasTrial) {
             add(TimelineStepData(todayLabel, stringResource(Res.string.paywall_timeline_step1_title, trialLabel)))
-            if (reminderDate != null) {
-                add(TimelineStepData(monthDayLabel(reminderDate), stringResource(Res.string.paywall_timeline_step2_title)))
-            }
             add(TimelineStepData(monthDayLabel(trialEnd), stringResource(Res.string.paywall_timeline_charge_title)))
             schedule.nextRenewal?.let { renewal ->
                 add(TimelineStepData(monthDayLabel(renewal), stringResource(Res.string.paywall_timeline_renewal_title)))
@@ -689,10 +681,10 @@ private fun SubscriptionTimeline(product: BillingProductDetails) {
             }
         }
     }
-    // 단계 아래 안내: 체험 종료 알림, 구독 갱신, 해지, 청약철회.
+    // 단계 아래 안내: 구독 결제·갱신, Google Play 결제 안내, 구독 관리(해지), 청약철회.
+    // 앱이 따로 체험 종료 알림을 보내지 않으므로, Google Play 가 기본 제공하는 결제 안내·구독 관리만 안내한다.
     val notices = buildList {
         if (hasTrial) {
-            add(stringResource(Res.string.paywall_timeline_play_reminder_notice))
             add(chargeDescription)
         } else {
             add(
@@ -703,6 +695,7 @@ private fun SubscriptionTimeline(product: BillingProductDetails) {
                 )
             )
         }
+        add(stringResource(Res.string.paywall_timeline_play_billing_notice))
         add(stringResource(Res.string.paywall_timeline_cancel))
         add(stringResource(Res.string.paywall_timeline_withdrawal))
     }

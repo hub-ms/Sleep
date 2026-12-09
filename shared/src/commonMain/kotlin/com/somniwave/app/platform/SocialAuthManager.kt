@@ -15,4 +15,9 @@ expect class SocialAuthManager {
     suspend fun getKakaoToken(): String?
     /** 카카오 SDK 로그인 상태를 지운다(구글은 저장된 상태가 없다). */
     suspend fun logout()
+    /**
+     * 회원 탈퇴 때 소셜 계정과 앱의 연결을 끊는다. 카카오는 연결 해제(unlink), 구글은 기기에 남은 로그인 상태를 지운다.
+     * 실패해도 던지지 않는다(탈퇴 자체는 서버 응답으로 끝난다). SDK 토큰이 필요하므로 [logout] 보다 먼저 부른다.
+     */
+    suspend fun unlinkForWithdrawal()
 }

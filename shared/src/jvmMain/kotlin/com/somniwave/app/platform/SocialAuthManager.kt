@@ -10,4 +10,7 @@ actual class SocialAuthManager {
     actual suspend fun logout() {
 
     }
+    /** 아무것도 하지 않는다. */
+    actual suspend fun unlinkForWithdrawal() {
+    }
 }

@@ -7,7 +7,6 @@ import com.somniwave.app.resources.advice_action_low_sleep_efficiency_2
 import com.somniwave.app.resources.advice_action_low_sleep_efficiency_3
 import com.somniwave.app.resources.advice_action_long_sleep_latency_1
 import com.somniwave.app.resources.advice_action_long_sleep_latency_2
-import com.somniwave.app.resources.advice_action_long_sleep_latency_3
 import com.somniwave.app.resources.advice_action_frequent_awakening_1
 import com.somniwave.app.resources.advice_action_frequent_awakening_2
 import com.somniwave.app.resources.advice_action_frequent_awakening_3
@@ -59,7 +58,6 @@ import com.somniwave.app.resources.advice_insufficient_data_3
 import com.somniwave.app.resources.advice_insufficient_data_4
 import com.somniwave.app.resources.advice_latency_worsening_trend_2
 import com.somniwave.app.resources.advice_latency_worsening_trend_3
-import com.somniwave.app.resources.advice_latency_worsening_trend_4
 import com.somniwave.app.resources.advice_long_sleep_latency_2
 import com.somniwave.app.resources.advice_long_sleep_latency_3
 import com.somniwave.app.resources.advice_long_sleep_latency_4
@@ -243,7 +241,7 @@ object SleepAdviceAnalyzer {
     /** 판정별 "오늘 밤 해 볼 것" 행동 문장 후보. 칭찬·안내·전날 피드백 판정은 붙이지 않는다. */
     internal fun actionVariants(code: FindingCode): List<StringResource> = when (code) {
         FindingCode.LOW_SLEEP_EFFICIENCY -> listOf(Res.string.advice_action_low_sleep_efficiency_1, Res.string.advice_action_low_sleep_efficiency_2, Res.string.advice_action_low_sleep_efficiency_3)
-        FindingCode.LONG_SLEEP_LATENCY -> listOf(Res.string.advice_action_long_sleep_latency_1, Res.string.advice_action_long_sleep_latency_2, Res.string.advice_action_long_sleep_latency_3)
+        FindingCode.LONG_SLEEP_LATENCY -> listOf(Res.string.advice_action_long_sleep_latency_1, Res.string.advice_action_long_sleep_latency_2)
         FindingCode.FREQUENT_AWAKENING -> listOf(Res.string.advice_action_frequent_awakening_1, Res.string.advice_action_frequent_awakening_2, Res.string.advice_action_frequent_awakening_3)
         FindingCode.NOISY_ENVIRONMENT -> listOf(Res.string.advice_action_noisy_environment_1, Res.string.advice_action_noisy_environment_2, Res.string.advice_action_noisy_environment_3)
         FindingCode.SHORT_TOTAL_SLEEP -> listOf(Res.string.advice_action_short_total_sleep_1, Res.string.advice_action_short_total_sleep_2, Res.string.advice_action_short_total_sleep_3)
@@ -270,7 +268,7 @@ object SleepAdviceAnalyzer {
         FindingCode.SHORT_TOTAL_SLEEP -> listOf(Res.string.advice_short_total_sleep, Res.string.advice_short_total_sleep_2, Res.string.advice_short_total_sleep_3, Res.string.advice_short_total_sleep_4)
         FindingCode.LOW_DEEP_SLEEP -> listOf(Res.string.advice_low_deep_sleep, Res.string.advice_low_deep_sleep_2, Res.string.advice_low_deep_sleep_3, Res.string.advice_low_deep_sleep_4)
         FindingCode.EFFICIENCY_BELOW_PERSONAL_BASELINE -> listOf(Res.string.advice_efficiency_below_personal_baseline, Res.string.advice_efficiency_below_personal_baseline_2, Res.string.advice_efficiency_below_personal_baseline_3, Res.string.advice_efficiency_below_personal_baseline_4)
-        FindingCode.LATENCY_WORSENING_TREND -> listOf(Res.string.advice_latency_worsening_trend, Res.string.advice_latency_worsening_trend_2, Res.string.advice_latency_worsening_trend_3, Res.string.advice_latency_worsening_trend_4)
+        FindingCode.LATENCY_WORSENING_TREND -> listOf(Res.string.advice_latency_worsening_trend, Res.string.advice_latency_worsening_trend_2, Res.string.advice_latency_worsening_trend_3)
         FindingCode.NOISE_CAUSED_AWAKENING -> listOf(Res.string.advice_noise_caused_awakening, Res.string.advice_noise_caused_awakening_2, Res.string.advice_noise_caused_awakening_3, Res.string.advice_noise_caused_awakening_4)
         FindingCode.WEEKDAY_PATTERN_LATENCY -> listOf(Res.string.advice_weekday_pattern_latency, Res.string.advice_weekday_pattern_latency_2, Res.string.advice_weekday_pattern_latency_3, Res.string.advice_weekday_pattern_latency_4)
         FindingCode.WEEKEND_BEDTIME_DRIFT -> listOf(Res.string.advice_weekend_bedtime_drift, Res.string.advice_weekend_bedtime_drift_2, Res.string.advice_weekend_bedtime_drift_3, Res.string.advice_weekend_bedtime_drift_4)

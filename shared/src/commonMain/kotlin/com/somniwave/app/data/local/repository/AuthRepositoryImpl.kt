@@ -221,6 +221,8 @@ class AuthRepositoryImpl(
         authApi.withdraw(reason).onSuccess {
             Napier.d("[AUTH11-04] 회원 탈퇴 완료 및 로컬 데이터 정리")
             QaLog.log(QaEvent.WITHDRAW, "step" to "server", "result" to "ok")
+            // 연결 해제는 SDK 토큰이 필요하므로 logout 보다 먼저. 실패해도 탈퇴는 이미 끝났다.
+            socialAuthManager.unlinkForWithdrawal()
             socialAuthManager.logout()
             sessionManager.clearSession()
             userCacheManager.clearUser()

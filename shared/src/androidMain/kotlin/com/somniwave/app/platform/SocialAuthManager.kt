@@ -4,6 +4,7 @@ import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.credentials.ClearCredentialStateRequest
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
@@ -199,6 +200,27 @@ actual class SocialAuthManager(
             cont.resume(Unit)
         }
     }
+
+    /**
+     * 탈퇴 시 소셜 연결 해제. 카카오: 토큰이 있으면 unlink(카카오 계정 > 연결된 서비스에서 빠진다).
+     * 구글: Credential Manager 의 로그인 상태를 지워 다음 자동 로그인이 이 계정을 고르지 않게 한다.
+     * 둘 다 실패해도 로그만 남긴다.
+     */
+    actual suspend fun unlinkForWithdrawal() {
+        if (runCatching { AuthApiClient.instance.hasToken() }.getOrDefault(false)) {
+            suspendCancellableCoroutine { cont ->
+                UserApiClient.instance.unlink { error ->
+                    if (error != null) Napier.e("카카오 연결 해제 실패: ${error.message}")
+                    else Napier.i("카카오 연결 해제 완료")
+                    if (cont.isActive) cont.resume(Unit)
+                }
+            }
+        }
+        runCatching {
+            CredentialManager.create(context).clearCredentialState(ClearCredentialStateRequest())
+        }.onFailure { Napier.w("구글 로그인 상태 삭제 실패: ${it.message}") }
+    }
+
     /** ContextWrapper를 풀어 Activity를 찾는다(로그인 화면을 띄우려면 Activity가 필요하다). */
     private fun Context.findActivity(): Activity? {
         var context = this

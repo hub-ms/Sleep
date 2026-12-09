@@ -17,13 +17,13 @@ class MusicRecommendationRulesTest {
         "crackling_campfire", "tent_rain_camping", "harp_piano_waltz", "rolling_ocean_waves",
         "saint_saens_the_swan", "synth_piano_ambient", "bamboo_forest_drizzle", "dawn_lake_water",
         "snow_footsteps", "cat_purring_soft", "gentle_harp_melody", "cosmic_space_ambient",
-        "tropical_rainforest_night", "thunder_and_rain", "roof_rain_sound", "chopin_nocturne",
-        "late_night_quiet_cafe", "antique_clock_ticking", "satie_gymnopedie_no1", "brahms_lullaby",
+        "tropical_rainforest_night", "thunder_and_rain", "window_rain", "chopin_nocturne",
+        "clothes_dryer", "air_purifier", "satie_gymnopedie_no1", "brahms_lullaby",
         // Pond5 추가 16종(전부 프리미엄)
-        "desert_sand_wind", "glacier_ice_resonance", "dry_reed_rustle", "night_owl_hooting",
+        "desert_sand_wind", "deep_cave_waterdrop", "dry_reed_rustle", "summer_night_cricket",
         "dawn_airplane_cabin", "deep_sea_hull_hum", "quiet_library_room", "distant_harbor_horn",
-        "soft_electric_fan", "pen_writing_paper", "slow_heartbeat", "handpan_meditation",
-        "harmonium_lullaby", "gentle_space_drone", "nylon_guitar_solo", "crystal_glass_resonance",
+        "soft_electric_fan", "pen_writing_paper", "blanket_rustling", "handpan_meditation",
+        "vinyl_crackle", "felt_piano_sleep", "clair_de_lune", "crystal_glass_resonance",
     )
     private val freeTracks = setOf(
         "bach_aria_melody", "sleeper_train_cabin", "flowing_brook_stream", "winter_night_wind",

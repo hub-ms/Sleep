@@ -33,6 +33,7 @@ object DatabaseHolder {
     private suspend fun buildDatabase(driverFactory: DatabaseDriverFactory): SleepDatabase {
         val driver = driverFactory.createDriver()
         return SleepDatabaseFactory.create(driver).also {
+            removeRetiredMusic(it)
             prepopulateMusicCatalog(it)
             syncPremiumMusic(it)
             syncMusicCategories(it)
@@ -65,16 +66,16 @@ object DatabaseHolder {
         SeedMusic("dawn_lake_water", MusicCategory.NATURE, isPremium = true),
         SeedMusic("tropical_rainforest_night", MusicCategory.NATURE, isPremium = true),
         SeedMusic("thunder_and_rain", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("roof_rain_sound", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("window_rain", MusicCategory.NATURE, isPremium = true),
         SeedMusic("desert_sand_wind", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("glacier_ice_resonance", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("deep_cave_waterdrop", MusicCategory.NATURE, isPremium = true),
         SeedMusic("dry_reed_rustle", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("night_owl_hooting", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("summer_night_cricket", MusicCategory.NATURE, isPremium = true),
 
         // 🟢 일상 (Daily) — 기차·카페·시계·고양이처럼 생활 공간의 소리
         SeedMusic("sleeper_train_cabin", MusicCategory.DAILY, isPremium = false),
-        SeedMusic("late_night_quiet_cafe", MusicCategory.DAILY, isPremium = true),
-        SeedMusic("antique_clock_ticking", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("clothes_dryer", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("air_purifier", MusicCategory.DAILY, isPremium = true),
         SeedMusic("cat_purring_soft", MusicCategory.DAILY, isPremium = true),
         SeedMusic("snow_footsteps", MusicCategory.DAILY, isPremium = true),
         SeedMusic("dawn_airplane_cabin", MusicCategory.DAILY, isPremium = true),
@@ -83,7 +84,7 @@ object DatabaseHolder {
         SeedMusic("distant_harbor_horn", MusicCategory.DAILY, isPremium = true),
         SeedMusic("soft_electric_fan", MusicCategory.DAILY, isPremium = true),
         SeedMusic("pen_writing_paper", MusicCategory.DAILY, isPremium = true),
-        SeedMusic("slow_heartbeat", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("blanket_rustling", MusicCategory.DAILY, isPremium = true),
 
         // 🟢 멜로디 (Melody / Ambient)
         SeedMusic("bach_aria_melody", MusicCategory.AMBIENT, isPremium = false),
@@ -96,9 +97,9 @@ object DatabaseHolder {
         SeedMusic("satie_gymnopedie_no1", MusicCategory.AMBIENT, isPremium = true),
         SeedMusic("brahms_lullaby", MusicCategory.AMBIENT, isPremium = true),
         SeedMusic("handpan_meditation", MusicCategory.AMBIENT, isPremium = true),
-        SeedMusic("harmonium_lullaby", MusicCategory.AMBIENT, isPremium = true),
-        SeedMusic("gentle_space_drone", MusicCategory.AMBIENT, isPremium = true),
-        SeedMusic("nylon_guitar_solo", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("vinyl_crackle", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("felt_piano_sleep", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("clair_de_lune", MusicCategory.AMBIENT, isPremium = true),
         SeedMusic("crystal_glass_resonance", MusicCategory.AMBIENT, isPremium = true),
 
     )
@@ -122,6 +123,14 @@ object DatabaseHolder {
             }
         }
     }
+    /**
+     * 시드 목록에서 빠진 곡(12-09 음원 교체로 이름이 바뀐 9곡 등)을 지운다. INSERT OR IGNORE 라서
+     * 기존 설치에는 옛 이름 행이 남아, 번들에서 사라진 파일을 가리키는 곡이 목록에 뜬다.
+     */
+    private fun removeRetiredMusic(db: SleepDatabase) {
+        db.sleepMusicEntityQueries.deleteMusicNotIn(seedMusic.map { it.musicName })
+    }
+
     /** 시드 곡을 INSERT OR IGNORE로 넣는다. 음원 파일이 번들에 없는 곡은 건너뛴다. */
     private suspend fun prepopulateMusicCatalog(db: SleepDatabase) {
         seedMusic.forEach { seed ->

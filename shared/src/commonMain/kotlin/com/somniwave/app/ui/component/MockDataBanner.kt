@@ -26,7 +26,8 @@ fun MockDataBanner(modifier: Modifier = Modifier) {
             .fillMaxWidth()
             .background(SleepTheme.warning)
             .padding(vertical = 6.dp),
-        color = SleepTheme.textPrimary,
+        // 12-09 페리윙클: warning 이 앰버 골드(#FBBF24)라 밝은 글자는 대비 1.4:1 → 어두운 onPrimary(10.9:1).
+        color = SleepTheme.onPrimary,
         textAlign = TextAlign.Center,
         style = MaterialTheme.typography.caption,
     )

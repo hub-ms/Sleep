@@ -1078,7 +1078,7 @@ python convert.py --model <run>/infer_model.keras
 ```
 
 > Compose Resources 가 빌드 시
-> `assets/composeResources/com.soundsleeper.app.resources/files/` 로 복사하고,
+> `assets/composeResources/com.somniwave.app.resources/files/` 로 복사하고,
 > `SleepStageClassifier` 가 그 경로를 `openFd()` 로 메모리 매핑한다.
 > **구버전 `androidApp/src/main/assets/` 가 아니다.**
 

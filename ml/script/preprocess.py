@@ -24,11 +24,11 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = BASE_DIR / "data"
 REPO_ROOT = BASE_DIR.parent
 CLASSIFIER_KT = (
-    REPO_ROOT / "shared" / "src" / "androidMain" / "kotlin" / "com" / "soundsleeper" / "app"
+    REPO_ROOT / "shared" / "src" / "androidMain" / "kotlin" / "com" / "somniwave" / "app"
     / "platform" / "SleepStageClassifier.kt"
 )
 PARITY_FIXTURE_OUT = (
-    REPO_ROOT / "shared" / "src" / "commonTest" / "kotlin" / "com" / "soundsleeper" / "app"
+    REPO_ROOT / "shared" / "src" / "commonTest" / "kotlin" / "com" / "somniwave" / "app"
     / "util" / "ParityFixture.kt"
 )
 
@@ -1029,7 +1029,7 @@ def export_parity_fixture(n_epochs=4):
     dec_use_viterbi = 'true' if DECODE_FIXTURE_USE_VITERBI else 'false'
     dec_tf = '        ' + ', '.join(f'{v:.8f}f' for v in dec_tf_arr)
     dec_expected = ', '.join(str(int(v)) for v in dec_expected_arr)
-    body = f'''package com.soundsleeper.app.util
+    body = f'''package com.somniwave.app.util
 
 /**
  * `ml/script/preprocess.py export-fixture` 가 생성한 파일 — 직접 수정하지 마세요.

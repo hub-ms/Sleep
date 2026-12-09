@@ -2174,7 +2174,8 @@ private fun RecommendationFeedbackCaption(
 /** 리포트 수치가 어떻게 계산되는지 설명하는 안내 카드. */
 @Composable
 private fun ReportInfoCard(
-    content: @Composable () -> Unit,
+    title: String,
+    content: @Composable ColumnScope.() -> Unit,
 ) {
     Surface(
         modifier = Modifier
@@ -2188,7 +2189,17 @@ private fun ReportInfoCard(
         shape = RoundedCornerShape(16.dp),
         color = Color.Transparent
     ) {
-        content()
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(8.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.title,
+                color = SleepTheme.textPrimary
+            )
+            content()
+        }
     }
 }
 
@@ -2199,7 +2210,7 @@ private fun PremiumWakeInsightCard(
     onWakeEventClick: ((WakeCauseAnalyzer.WakeEvent) -> Unit)?,
     adviceState: ReportContract.SleepAdviceUiState,
 ) {
-    ReportInfoCard() {
+    ReportInfoCard(title = stringResource(Res.string.report_ai_advice_title)) {
         wakeTimeline?.let {
             WakeCauseTimelineContent(
                 timeline = it,
@@ -2207,11 +2218,6 @@ private fun PremiumWakeInsightCard(
                 onEventClick = onWakeEventClick,
             )
         }
-        Text(
-            text = stringResource(Res.string.report_ai_advice_title),
-            style = MaterialTheme.typography.title,
-            color = SleepTheme.textPrimary,
-        )
         SleepAdviceContent(adviceState)
     }
 }

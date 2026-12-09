@@ -26,7 +26,7 @@ from preprocess import (  # noqa: E402
 )
 
 OUT = (pathlib.Path(__file__).resolve().parents[2]
-       / "shared/src/commonTest/kotlin/com/soundsleeper/app/util/BreathParityFixture.kt")
+       / "shared/src/commonTest/kotlin/com/somniwave/app/util/BreathParityFixture.kt")
 
 FS = float(BREATH_FS)
 N_EPOCHS = 12                 # 6분. 첫 에포크는 창(60초)이 다 차기 전이라 짧은 창 경로도 확인된다.
@@ -64,7 +64,7 @@ def fmt_signal(x):
 def main():
     sos = sps.butter(4, [BREATH_LO_HZ / (FS / 2), BREATH_HI_HZ / (FS / 2)], btype="band", output="sos")
     lines = [
-        "package com.soundsleeper.app.util",
+        "package com.somniwave.app.util",
         "",
         "/**",
         " * `ml/script/export_breath_fixture.py` 가 생성한 파일 — 직접 수정하지 마세요.",

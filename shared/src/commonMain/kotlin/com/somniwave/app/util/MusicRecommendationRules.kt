@@ -7,7 +7,7 @@ package com.somniwave.app.util
  * 다른 사용자 평점이 아니라 본인의 실측 데이터·답변에서 추천이 나온다는 게 차별점이다.
  *
  * 🐛 버그 수정: 예전 매핑은 "rain", "wave" 같은 옛 음원 이름을 쓰고 있었는데 카탈로그가
- * "roof_rain_sound", "rolling_ocean_waves" 같은 이름으로 바뀌면서 하나도 맞지 않아, 홈의
+ * "window_rain", "rolling_ocean_waves" 같은 이름으로 바뀌면서 하나도 맞지 않아, 홈의
  * "오늘의 추천" 섹션이 늘 비어 있었다. 실제 카탈로그(DatabaseHolder.seedMusic) 이름으로 맞추고,
  * 테스트가 카탈로그 이름 목록과 대조해 같은 일이 다시 생기지 않게 한다.
  *
@@ -20,7 +20,7 @@ package com.somniwave.app.util
 object MusicRecommendationRules {
     private val recommendations: Map<SleepAdviceAnalyzer.FindingCode, List<String>> = mapOf(
         SleepAdviceAnalyzer.FindingCode.NOISY_ENVIRONMENT to
-            listOf("tent_rain_camping", "rolling_ocean_waves", "winter_night_wind", "roof_rain_sound"),
+            listOf("tent_rain_camping", "rolling_ocean_waves", "winter_night_wind", "window_rain"),
         SleepAdviceAnalyzer.FindingCode.NOISE_CAUSED_AWAKENING to
             listOf("tent_rain_camping", "rolling_ocean_waves", "winter_night_wind", "thunder_and_rain"),
         SleepAdviceAnalyzer.FindingCode.FREQUENT_AWAKENING to
@@ -54,10 +54,10 @@ object MusicRecommendationRules {
     private val surveyRecommendations: Map<String, List<String>> = mapOf(
         // sleep_concern
         "sleep_latency" to listOf("harp_piano_waltz", "bach_aria_melody", "satie_gymnopedie_no1"),
-        "frequent_waking" to listOf("tent_rain_camping", "flowing_brook_stream", "roof_rain_sound"),
+        "frequent_waking" to listOf("tent_rain_camping", "flowing_brook_stream", "window_rain"),
         "tired_on_waking" to listOf("rolling_ocean_waves", "cosmic_space_ambient"),
         // 작은 소리에 잘 깨는 사람에게는 주변 소음을 덮어 주는 고른 소리(빗소리·물소리)를 권한다.
-        "noise_sensitive" to listOf("roof_rain_sound", "flowing_brook_stream", "tent_rain_camping"),
+        "noise_sensitive" to listOf("window_rain", "flowing_brook_stream", "tent_rain_camping"),
         // 예전 보기 key(설문 문구 개편 전 저장된 답). "뒤척여요"라는 뜻이었다.
         "snoring" to listOf("winter_night_wind", "rolling_ocean_waves"),
         // desired_change

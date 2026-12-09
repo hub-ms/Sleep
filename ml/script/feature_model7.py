@@ -252,9 +252,9 @@ def fixture():
 
     allep = range(T)
     chk = (0, 13, 27, 39)
-    path = REPO / "shared/src/commonTest/kotlin/com/soundsleeper/app/util/BcgFixture.kt"
+    path = REPO / "shared/src/commonTest/kotlin/com/somniwave/app/util/BcgFixture.kt"
     path.write_text(
-        "package com.soundsleeper.app.util\n\n"
+        "package com.somniwave.app.util\n\n"
         "// 생성: python ml/script/feature_model7.py fixture — 손으로 고치지 않는다.\n"
         "// 입력 가속도는 BcgParityTest.synthAccel 이 파이썬 synth_accel 과 같은 식으로 만든다.\n"
         "object BcgFixture {\n"

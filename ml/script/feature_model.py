@@ -317,8 +317,8 @@ def write_fixture():
     model = export_model(m)
     p_json = predict_proba_json(model, X)
     assert np.abs(p_json - m.predict_proba(X)).max() < 1e-9, "export 가 sklearn 과 다르다"
-    (repo / "shared/src/commonTest/kotlin/com/soundsleeper/app/util/FeatureModelFixture.kt").write_text(
-        "package com.soundsleeper.app.util\n\n"
+    (repo / "shared/src/commonTest/kotlin/com/somniwave/app/util/FeatureModelFixture.kt").write_text(
+        "package com.somniwave.app.util\n\n"
         "// 생성: python ml/script/feature_model.py fixture — 손으로 고치지 않는다.\n"
         "object FeatureModelFixture {\n"
         f"    const val T = {T}\n"

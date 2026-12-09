@@ -150,14 +150,14 @@
     <string name="title_dawn_lake_water">물안개 피어나는 새벽 호숫가</string>
     <string name="title_tropical_rainforest_night">풀벌레 노래 가득한 열대의 밤</string>
     <string name="title_thunder_and_rain">먼 천둥과 이불 속 빗소리</string>
-    <string name="title_roof_rain_sound">다락방 지붕 위 빗방울 소리</string>
+    <string name="title_window_rain">창문을 두드리는 밤비</string>
     <string name="title_desert_sand_wind">달빛 사막을 건너는 모래바람</string>
-    <string name="title_glacier_ice_resonance">깊은 빙하가 낮게 울리는 밤</string>
+    <string name="title_deep_cave_waterdrop">깊은 동굴 속 똑똑 떨어지는 물방울</string>
     <string name="title_dry_reed_rustle">바람에 사각이는 늦가을 갈대밭</string>
-    <string name="title_night_owl_hooting">깊은 숲 올빼미의 밤 인사</string>
+    <string name="title_summer_night_cricket">여름밤 풀숲의 귀뚜라미 노래</string>
     <string name="title_sleeper_train_cabin">밤기차 침대칸의 덜컹이는 자장가</string>
-    <string name="title_late_night_quiet_cafe">불빛 낮춘 심야 창가 카페</string>
-    <string name="title_antique_clock_ticking">할머니 댁 괘종시계 소리</string>
+    <string name="title_clothes_dryer">따뜻하게 돌아가는 건조기 소리</string>
+    <string name="title_air_purifier">머리맡 공기청정기의 잔잔한 바람</string>
     <string name="title_cat_purring_soft">품에 안겨 골골대는 고양이</string>
     <string name="title_snow_footsteps">소복한 눈길 위 느린 발걸음</string>
     <string name="title_dawn_airplane_cabin">새벽 비행기 창가 자리</string>
@@ -166,7 +166,7 @@
     <string name="title_distant_harbor_horn">먼 항구에서 들려오는 뱃고동</string>
     <string name="title_soft_electric_fan">여름밤 머리맡의 선풍기 바람</string>
     <string name="title_pen_writing_paper">밤 편지를 쓰는 펜촉 소리</string>
-    <string name="title_slow_heartbeat">엄마 품에서 듣던 심장 소리</string>
+    <string name="title_blanket_rustling">포근한 이불 속 바스락 소리</string>
     <string name="title_bach_aria_melody">지친 하루를 다독이는 바흐의 아리아</string>
     <string name="title_harp_piano_waltz">하프와 피아노가 추는 느린 왈츠</string>
     <string name="title_saint_saens_the_swan">달빛 호수 위 생상스의 백조</string>
@@ -177,9 +177,9 @@
     <string name="title_satie_gymnopedie_no1">느리게 흐르는 사티의 밤</string>
     <string name="title_brahms_lullaby">포근히 감싸는 브람스 자장가</string>
     <string name="title_handpan_meditation">둥글게 번지는 핸드팬 명상</string>
-    <string name="title_harmonium_lullaby">숨결처럼 흐르는 하모니움 자장가</string>
-    <string name="title_gentle_space_drone">고요히 떠도는 우주의 숨결</string>
-    <string name="title_nylon_guitar_solo">창가에서 들려오는 기타 독주</string>
+    <string name="title_vinyl_crackle">오래된 레코드판의 잔잔한 지직임</string>
+    <string name="title_felt_piano_sleep">펠트 피아노의 느린 자장가</string>
+    <string name="title_clair_de_lune">드뷔시가 그린 고요한 달빛</string>
     <string name="title_crystal_glass_resonance">유리잔 끝에 맺힌 맑은 울림</string>
 
     <!-- ⏰ 알람음 5종 한글 제목 -->

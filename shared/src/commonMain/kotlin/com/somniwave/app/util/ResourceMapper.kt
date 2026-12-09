@@ -1,22 +1,22 @@
 package com.somniwave.app.util
 
 import com.somniwave.app.resources.Res
-import com.somniwave.app.resources.antique_clock_ticking
+import com.somniwave.app.resources.air_purifier
 import com.somniwave.app.resources.desert_sand_wind
-import com.somniwave.app.resources.glacier_ice_resonance
+import com.somniwave.app.resources.deep_cave_waterdrop
 import com.somniwave.app.resources.dry_reed_rustle
-import com.somniwave.app.resources.night_owl_hooting
+import com.somniwave.app.resources.summer_night_cricket
 import com.somniwave.app.resources.dawn_airplane_cabin
 import com.somniwave.app.resources.deep_sea_hull_hum
 import com.somniwave.app.resources.quiet_library_room
 import com.somniwave.app.resources.distant_harbor_horn
 import com.somniwave.app.resources.soft_electric_fan
 import com.somniwave.app.resources.pen_writing_paper
-import com.somniwave.app.resources.slow_heartbeat
+import com.somniwave.app.resources.blanket_rustling
 import com.somniwave.app.resources.handpan_meditation
-import com.somniwave.app.resources.harmonium_lullaby
-import com.somniwave.app.resources.gentle_space_drone
-import com.somniwave.app.resources.nylon_guitar_solo
+import com.somniwave.app.resources.vinyl_crackle
+import com.somniwave.app.resources.felt_piano_sleep
+import com.somniwave.app.resources.clair_de_lune
 import com.somniwave.app.resources.crystal_glass_resonance
 import com.somniwave.app.resources.bach_aria_melody
 import com.somniwave.app.resources.bamboo_forest_drizzle
@@ -30,9 +30,9 @@ import com.somniwave.app.resources.flowing_brook_stream
 import com.somniwave.app.resources.gentle_harp_melody
 import com.somniwave.app.resources.harp_piano_waltz
 import com.somniwave.app.resources.ic_music
-import com.somniwave.app.resources.late_night_quiet_cafe
+import com.somniwave.app.resources.clothes_dryer
 import com.somniwave.app.resources.rolling_ocean_waves
-import com.somniwave.app.resources.roof_rain_sound
+import com.somniwave.app.resources.window_rain
 import com.somniwave.app.resources.saint_saens_the_swan
 import com.somniwave.app.resources.satie_gymnopedie_no1
 import com.somniwave.app.resources.sleeper_train_cabin
@@ -41,27 +41,27 @@ import com.somniwave.app.resources.synth_piano_ambient
 import com.somniwave.app.resources.tent_rain_camping
 import com.somniwave.app.resources.thunder_and_rain
 import com.somniwave.app.resources.title_desert_sand_wind
-import com.somniwave.app.resources.title_glacier_ice_resonance
+import com.somniwave.app.resources.title_deep_cave_waterdrop
 import com.somniwave.app.resources.title_dry_reed_rustle
-import com.somniwave.app.resources.title_night_owl_hooting
+import com.somniwave.app.resources.title_summer_night_cricket
 import com.somniwave.app.resources.title_dawn_airplane_cabin
 import com.somniwave.app.resources.title_deep_sea_hull_hum
 import com.somniwave.app.resources.title_quiet_library_room
 import com.somniwave.app.resources.title_distant_harbor_horn
 import com.somniwave.app.resources.title_soft_electric_fan
 import com.somniwave.app.resources.title_pen_writing_paper
-import com.somniwave.app.resources.title_slow_heartbeat
+import com.somniwave.app.resources.title_blanket_rustling
 import com.somniwave.app.resources.title_handpan_meditation
-import com.somniwave.app.resources.title_harmonium_lullaby
-import com.somniwave.app.resources.title_gentle_space_drone
-import com.somniwave.app.resources.title_nylon_guitar_solo
+import com.somniwave.app.resources.title_vinyl_crackle
+import com.somniwave.app.resources.title_felt_piano_sleep
+import com.somniwave.app.resources.title_clair_de_lune
 import com.somniwave.app.resources.title_crystal_glass_resonance
 import com.somniwave.app.resources.title_alarm_bird
 import com.somniwave.app.resources.title_alarm_cricket
 import com.somniwave.app.resources.title_alarm_piano
 import com.somniwave.app.resources.title_alarm_upbeat
 import com.somniwave.app.resources.title_alarm_wave
-import com.somniwave.app.resources.title_antique_clock_ticking
+import com.somniwave.app.resources.title_air_purifier
 import com.somniwave.app.resources.title_bach_aria_melody
 import com.somniwave.app.resources.title_bamboo_forest_drizzle
 import com.somniwave.app.resources.title_brahms_lullaby
@@ -73,9 +73,9 @@ import com.somniwave.app.resources.title_dawn_lake_water
 import com.somniwave.app.resources.title_flowing_brook_stream
 import com.somniwave.app.resources.title_gentle_harp_melody
 import com.somniwave.app.resources.title_harp_piano_waltz
-import com.somniwave.app.resources.title_late_night_quiet_cafe
+import com.somniwave.app.resources.title_clothes_dryer
 import com.somniwave.app.resources.title_rolling_ocean_waves
-import com.somniwave.app.resources.title_roof_rain_sound
+import com.somniwave.app.resources.title_window_rain
 import com.somniwave.app.resources.title_saint_saens_the_swan
 import com.somniwave.app.resources.title_satie_gymnopedie_no1
 import com.somniwave.app.resources.title_sleeper_train_cabin
@@ -122,10 +122,10 @@ object ResourceMapper {
             "cosmic_space_ambient" -> Res.drawable.cosmic_space_ambient
             "tropical_rainforest_night" -> Res.drawable.tropical_rainforest_night
             "thunder_and_rain" -> Res.drawable.thunder_and_rain
-            "roof_rain_sound" -> Res.drawable.roof_rain_sound
+            "window_rain" -> Res.drawable.window_rain
             "chopin_nocturne" -> Res.drawable.chopin_nocturne
-            "late_night_quiet_cafe" -> Res.drawable.late_night_quiet_cafe
-            "antique_clock_ticking" -> Res.drawable.antique_clock_ticking
+            "clothes_dryer" -> Res.drawable.clothes_dryer
+            "air_purifier" -> Res.drawable.air_purifier
 
             // 👑 프리미엄 멜로디 2종
             "satie_gymnopedie_no1" -> Res.drawable.satie_gymnopedie_no1
@@ -133,20 +133,20 @@ object ResourceMapper {
 
             // 🆕 Pond5 추가 16종 (전부 프리미엄)
             "desert_sand_wind" -> Res.drawable.desert_sand_wind
-            "glacier_ice_resonance" -> Res.drawable.glacier_ice_resonance
+            "deep_cave_waterdrop" -> Res.drawable.deep_cave_waterdrop
             "dry_reed_rustle" -> Res.drawable.dry_reed_rustle
-            "night_owl_hooting" -> Res.drawable.night_owl_hooting
+            "summer_night_cricket" -> Res.drawable.summer_night_cricket
             "dawn_airplane_cabin" -> Res.drawable.dawn_airplane_cabin
             "deep_sea_hull_hum" -> Res.drawable.deep_sea_hull_hum
             "quiet_library_room" -> Res.drawable.quiet_library_room
             "distant_harbor_horn" -> Res.drawable.distant_harbor_horn
             "soft_electric_fan" -> Res.drawable.soft_electric_fan
             "pen_writing_paper" -> Res.drawable.pen_writing_paper
-            "slow_heartbeat" -> Res.drawable.slow_heartbeat
+            "blanket_rustling" -> Res.drawable.blanket_rustling
             "handpan_meditation" -> Res.drawable.handpan_meditation
-            "harmonium_lullaby" -> Res.drawable.harmonium_lullaby
-            "gentle_space_drone" -> Res.drawable.gentle_space_drone
-            "nylon_guitar_solo" -> Res.drawable.nylon_guitar_solo
+            "vinyl_crackle" -> Res.drawable.vinyl_crackle
+            "felt_piano_sleep" -> Res.drawable.felt_piano_sleep
+            "clair_de_lune" -> Res.drawable.clair_de_lune
             "crystal_glass_resonance" -> Res.drawable.crystal_glass_resonance
 
 
@@ -173,9 +173,9 @@ object ResourceMapper {
             "cat_purring_soft" -> Res.string.title_cat_purring_soft
             "tropical_rainforest_night" -> Res.string.title_tropical_rainforest_night
             "thunder_and_rain" -> Res.string.title_thunder_and_rain
-            "roof_rain_sound" -> Res.string.title_roof_rain_sound
-            "late_night_quiet_cafe" -> Res.string.title_late_night_quiet_cafe
-            "antique_clock_ticking" -> Res.string.title_antique_clock_ticking
+            "window_rain" -> Res.string.title_window_rain
+            "clothes_dryer" -> Res.string.title_clothes_dryer
+            "air_purifier" -> Res.string.title_air_purifier
 
             // 🎵 멜로디 9종(악기·선율·앰비언트)
             "bach_aria_melody" -> Res.string.title_bach_aria_melody
@@ -190,20 +190,20 @@ object ResourceMapper {
 
             // 🆕 Pond5 추가 16종 (전부 프리미엄)
             "desert_sand_wind" -> Res.string.title_desert_sand_wind
-            "glacier_ice_resonance" -> Res.string.title_glacier_ice_resonance
+            "deep_cave_waterdrop" -> Res.string.title_deep_cave_waterdrop
             "dry_reed_rustle" -> Res.string.title_dry_reed_rustle
-            "night_owl_hooting" -> Res.string.title_night_owl_hooting
+            "summer_night_cricket" -> Res.string.title_summer_night_cricket
             "dawn_airplane_cabin" -> Res.string.title_dawn_airplane_cabin
             "deep_sea_hull_hum" -> Res.string.title_deep_sea_hull_hum
             "quiet_library_room" -> Res.string.title_quiet_library_room
             "distant_harbor_horn" -> Res.string.title_distant_harbor_horn
             "soft_electric_fan" -> Res.string.title_soft_electric_fan
             "pen_writing_paper" -> Res.string.title_pen_writing_paper
-            "slow_heartbeat" -> Res.string.title_slow_heartbeat
+            "blanket_rustling" -> Res.string.title_blanket_rustling
             "handpan_meditation" -> Res.string.title_handpan_meditation
-            "harmonium_lullaby" -> Res.string.title_harmonium_lullaby
-            "gentle_space_drone" -> Res.string.title_gentle_space_drone
-            "nylon_guitar_solo" -> Res.string.title_nylon_guitar_solo
+            "vinyl_crackle" -> Res.string.title_vinyl_crackle
+            "felt_piano_sleep" -> Res.string.title_felt_piano_sleep
+            "clair_de_lune" -> Res.string.title_clair_de_lune
             "crystal_glass_resonance" -> Res.string.title_crystal_glass_resonance
 
 

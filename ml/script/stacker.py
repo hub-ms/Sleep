@@ -104,8 +104,8 @@ def subject_rows(packs, subjects_dir):
     return rows
 
 _REPO = Path(__file__).resolve().parents[2]
-KOTLIN_PARAMS_PATH = (_REPO / "shared/src/commonMain/kotlin/com/soundsleeper/app/util/SleepStackerParams.kt")
-KOTLIN_FIXTURE_PATH = (_REPO / "shared/src/commonTest/kotlin/com/soundsleeper/app/util/AccelBreathFixture.kt")
+KOTLIN_PARAMS_PATH = (_REPO / "shared/src/commonMain/kotlin/com/somniwave/app/util/SleepStackerParams.kt")
+KOTLIN_FIXTURE_PATH = (_REPO / "shared/src/commonTest/kotlin/com/somniwave/app/util/AccelBreathFixture.kt")
 
 
 def _kt_arr(v, kind="double"):
@@ -122,7 +122,7 @@ def _kt_mat(a, kind="double"):
 def write_kotlin_params(st, out):
     """배포 계수를 Kotlin object 로 쓴다. 손으로 고치지 않도록 생성 출처를 박아 둔다."""
     out.write_text(
-        "package com.soundsleeper.app.util\n\n"
+        "package com.somniwave.app.util\n\n"
         "/**\n"
         " * 배포 스태커 계수. **`python ml/script/stacker.py kotlin --in <stacker.json>` 가 생성했다"
         " — 손으로 고치지 않는다.**\n"
@@ -182,7 +182,7 @@ def write_fixture(out):
     # 스태커 기대값(exp_st)은 파이썬 회귀 확인용으로만 계산한다.
     assert exp_st.shape == (T, N_CLASSES)
     out.write_text(
-        "package com.soundsleeper.app.util\n\n"
+        "package com.somniwave.app.util\n\n"
         "// 생성: python ml/script/stacker.py fixture (가속도 호흡 부분) — 손으로 고치지 않는다.\n"
         "object AccelBreathFixture {\n"
         f"    /** 가속도 호흡 대조: AccelBreathParityTest 가 같은 식으로 {n_ep} 에포크 신호를 만든다. */\n"

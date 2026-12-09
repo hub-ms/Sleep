@@ -45,3 +45,6 @@ UPDATE SleepMusicEntity SET isPremium = 0 WHERE musicName NOT IN ?;
 
 updateMusicCategory:
 UPDATE SleepMusicEntity SET category = ? WHERE musicName = ?;
+
+deleteMusicNotIn:
+DELETE FROM SleepMusicEntity WHERE musicName NOT IN ?;

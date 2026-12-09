@@ -72,7 +72,6 @@ actual class SensorBridge(
         return value
     }
 
-    private var ultrasonicTrack: AudioTrack? = null
     private var ultrasonicPlaybackJob: Job? = null
 
     private var noiseJob: Job? = null
@@ -151,53 +150,80 @@ actual class SensorBridge(
             return
         }
 
-        val track = AudioTrack.Builder()
-            .setAudioAttributes(
-                AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-            )
-            .setAudioFormat(
-                AudioFormat.Builder()
-                    .setSampleRate(ULTRASONIC_PLAYBACK_SAMPLE_RATE)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-            )
-            .setBufferSizeInBytes(
-                AudioTrack.getMinBufferSize(
-                    ULTRASONIC_PLAYBACK_SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO,
-                    AudioFormat.ENCODING_PCM_16BIT
-                ).coerceAtLeast(4096)
-            )
-            .setTransferMode(AudioTrack.MODE_STREAM)
-            .build()
+        val track = try {
+            AudioTrack.Builder()
+                .setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                        .build()
+                )
+                .setAudioFormat(
+                    AudioFormat.Builder()
+                        .setSampleRate(ULTRASONIC_PLAYBACK_SAMPLE_RATE)
+                        .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                        .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                        .build()
+                )
+                .setBufferSizeInBytes(
+                    AudioTrack.getMinBufferSize(
+                        ULTRASONIC_PLAYBACK_SAMPLE_RATE, AudioFormat.CHANNEL_OUT_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT
+                    ).coerceAtLeast(4096)
+                )
+                .setTransferMode(AudioTrack.MODE_STREAM)
+                .build()
+        } catch (e: Exception) {
+            Log.w(TAG, "초음파 캐리어: AudioTrack 생성 실패로 시작하지 않습니다", e)
+            return
+        }
+        if (track.state != AudioTrack.STATE_INITIALIZED) {
+            Log.w(TAG, "초음파 캐리어: AudioTrack 초기화 실패(state=${track.state})로 시작하지 않습니다")
+            track.release()
+            return
+        }
 
-        track.play()
-        ultrasonicTrack = track
-
-        ultrasonicPlaybackJob = scope.launch(Dispatchers.IO) {
-            val chunk = ShortArray(4096)
-            var n = 0L
-            while (isActive) {
-                for (i in chunk.indices) {
-                    chunk[i] = (ULTRASONIC_CARRIER_AMPLITUDE * Short.MAX_VALUE *
-                        sin(2.0 * PI * ULTRASONIC_CARRIER_HZ * n / ULTRASONIC_PLAYBACK_SAMPLE_RATE))
-                        .toInt().toShort()
-                    n++
+        // 🐛 Crashlytics 12-09 "Unable to retrieve AudioTrack pointer for write()":
+        //  예전에는 stop 쪽이 job.cancel() 직후 release() 해서, IO 스레드에서 막 write() 중이던 트랙이
+        //  해제돼 죽었다. 이제 트랙은 쓰는 코루틴만 만지고, 끝날 때(finally) 스스로 해제한다.
+        //  코루틴이 시작도 못 하고 취소되는 경우는 invokeOnCompletion 이 해제한다(release 는 두 번 불러도 안전).
+        val job = scope.launch(Dispatchers.IO) {
+            try {
+                track.play()
+                val chunk = ShortArray(4096)
+                var n = 0L
+                while (isActive) {
+                    for (i in chunk.indices) {
+                        chunk[i] = (ULTRASONIC_CARRIER_AMPLITUDE * Short.MAX_VALUE *
+                            sin(2.0 * PI * ULTRASONIC_CARRIER_HZ * n / ULTRASONIC_PLAYBACK_SAMPLE_RATE))
+                            .toInt().toShort()
+                        n++
+                    }
+                    val written = track.write(chunk, 0, chunk.size)
+                    if (written < 0) {
+                        Log.w(TAG, "초음파 캐리어: write 실패($written)로 멈춥니다")
+                        break
+                    }
                 }
-                track.write(chunk, 0, chunk.size)
+            } catch (e: IllegalStateException) {
+                Log.w(TAG, "초음파 캐리어: 재생 중 트랙 상태 오류로 멈춥니다", e)
+            } finally {
+                releaseCarrierTrack(track)
             }
         }
+        job.invokeOnCompletion { releaseCarrierTrack(track) }
+        ultrasonicPlaybackJob = job
     }
 
-    /** 초음파 캐리어 재생을 멈추고 자원을 해제한다. */
+    /** 초음파 캐리어 재생을 멈춘다. 트랙 해제는 재생 코루틴이 끝나면서 한다(write 와 경합하지 않도록). */
     actual fun stopUltrasonicCarrier() {
         ultrasonicPlaybackJob?.cancel()
         ultrasonicPlaybackJob = null
-        ultrasonicTrack?.let { it.stop(); it.release() }
-        ultrasonicTrack = null
+    }
+
+    private fun releaseCarrierTrack(track: AudioTrack) {
+        runCatching { if (track.playState != AudioTrack.PLAYSTATE_STOPPED) track.stop() }
+        runCatching { track.release() }
     }
 
     /** 내장 스피커/마이크를 [AudioManager.getDevices]에서 직접 찾는다(블루투스 등 외장 장치 배제용). */

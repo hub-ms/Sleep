@@ -41,6 +41,7 @@ ml/data/wisdm/
 ml/data/boas/
 ml/data/challenge2018/
 ml/data/newcastle/
+ml/
 
 # ── OS & Temporary Files ─────────────────────────────
 desktop.ini
@@ -78,3 +79,7 @@ pdf/
 .junie/
 .claude/plans/
 ml/script.zip
+
+*.apk
+*.md
+*.py

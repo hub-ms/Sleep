@@ -35,8 +35,11 @@ class EarlyBirdService(
 
     /** 신규 가입자의 창 시작 시각. 기기 해시가 있으면 그 기기의 첫 시작 시각을 잇는다. */
     @Transactional
-    fun windowStartForSignup(deviceHash: String?, now: LocalDateTime = LocalDateTime.now()): LocalDateTime =
-        normalize(deviceHash)?.let { deviceFirstSeen(it, now) } ?: now
+    fun windowStartForSignup(deviceHash: String?, now: LocalDateTime = LocalDateTime.now()): LocalDateTime {
+        // 혜택 제공이 끝났으면 기기 해시를 새로 저장하지 않는다(창은 어차피 열리지 않는다).
+        if (!pricingProperties.earlyBirdEnabled) return now
+        return normalize(deviceHash)?.let { deviceFirstSeen(it, now) } ?: now
+    }
 
     /** 로그인 사용자의 얼리버드 상태. */
     fun statusForUser(userId: Long, now: Instant = Instant.now()): EarlyBirdResponse {
@@ -48,6 +51,7 @@ class EarlyBirdService(
     /** 게스트: 이 기기의 창을 열거나(처음이면) 기존 창을 돌려준다. */
     @Transactional
     fun statusForGuest(deviceHash: String, now: Instant = Instant.now()): EarlyBirdResponse {
+        if (!pricingProperties.earlyBirdEnabled) return response(null, now, blocked = true)
         val hash = normalize(deviceHash) ?: return response(null, now, blocked = true)
         val firstSeen = deviceFirstSeen(hash, LocalDateTime.ofInstant(now, ZoneId.systemDefault()))
         return response(toInstant(firstSeen), now, blocked = false)
@@ -55,6 +59,7 @@ class EarlyBirdService(
 
     /** [at] 시각에 이 사용자의 창이 열려 있었는지([grace] 만큼 늦어도 봐준다). 결제 검증의 이중 확인용. */
     fun wasWindowOpenAt(userId: Long, at: Instant, grace: java.time.Duration = java.time.Duration.ofMinutes(10)): Boolean {
+        if (!pricingProperties.earlyBirdEnabled) return false
         val startedAt = userRepository.findById(userId).orElse(null)?.earlyBirdStartedAt ?: return false
         val endsAt = toInstant(startedAt).plus(pricingProperties.earlyBirdWindow).plus(grace)
         return at.isBefore(endsAt)
@@ -68,7 +73,7 @@ class EarlyBirdService(
     private fun response(startedAt: Instant?, now: Instant, blocked: Boolean): EarlyBirdResponse {
         val endsAt = startedAt?.plus(pricingProperties.earlyBirdWindow)
         return EarlyBirdResponse(
-            eligible = !blocked && endsAt != null && now.isBefore(endsAt),
+            eligible = pricingProperties.earlyBirdEnabled && !blocked && endsAt != null && now.isBefore(endsAt),
             endsAt = endsAt?.toString(),
             serverNow = now.toString(),
         )

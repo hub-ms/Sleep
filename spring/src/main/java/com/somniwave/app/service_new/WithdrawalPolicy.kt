@@ -15,6 +15,9 @@ object WithdrawalPolicy {
     const val REJOIN_BLOCK_DAYS = 7L
     const val RETENTION_DAYS = 30L
 
+    /** 계정 삭제 뒤에도 결제 기록(구독 내역)을 보관하는 기간. 전자상거래법상 대금결제 기록 5년. */
+    const val PAYMENT_RECORD_RETENTION_YEARS = 5L
+
     /** 재가입·복구가 가능해지는 시각. */
     fun rejoinAvailableAt(deletedAt: LocalDateTime): LocalDateTime = deletedAt.plusDays(REJOIN_BLOCK_DAYS)
 

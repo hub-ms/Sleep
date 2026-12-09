@@ -92,4 +92,22 @@ class EarlyBirdServiceTest {
         assertTrue(service.statusForGuest(hash, now = start.plusSeconds(3600)).eligible)
         assertFalse(service.statusForGuest(hash, now = start.plusSeconds(25 * 3600)).eligible)
     }
+
+    private val endedService = EarlyBirdService(
+        deviceRepository, userRepository, subscriptionRepository, PricingProperties(earlyBirdEnabled = false),
+    )
+
+    @Test
+    fun `얼리버드를 끝내면 창 안이어도 자격이 없다`() {
+        userStartedAt(start)
+        assertFalse(endedService.statusForUser(1L, now = start.plusSeconds(3600)).eligible)
+        assertFalse(endedService.wasWindowOpenAt(1L, start.plusSeconds(3600)))
+    }
+
+    @Test
+    fun `얼리버드를 끝내면 게스트 기기 해시를 새로 저장하지 않는다`() {
+        assertFalse(endedService.statusForGuest(hash, now = start).eligible)
+        assertEquals(local(start), endedService.windowStartForSignup(hash, local(start)))
+        verifyNoInteractions(deviceRepository)
+    }
 }

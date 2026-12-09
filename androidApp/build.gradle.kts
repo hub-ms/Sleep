@@ -50,6 +50,11 @@ fun featureFlag(key: String, env: String, default: Boolean = true): Boolean =
     resolveKey(key, env, default.toString()).trim().equals("true", ignoreCase = true)
 val featureSmartAlarm = featureFlag("feature.smart.alarm", "FEATURE_SMART_ALARM")
 
+// 디버그 빌드 전용: 결제 없이 프리미엄 화면을 UI 확인하려고 프리미엄을 강제로 켠다(기본 켜짐).
+// 무료 화면(잠금·페이월)을 볼 땐 local.properties 에 debug.force.premium=false 후 재빌드.
+// release 는 이 값과 무관하게 항상 false 다(아래 defaultConfig).
+val debugForcePremium = featureFlag("debug.force.premium", "DEBUG_FORCE_PREMIUM", default = true)
+
 // QA 시나리오 로그(logcat 태그 SomniQA). debug 는 항상 켜고, release 는 내부 테스트 트랙용 빌드에서만
 // `-Pqa.log=true`(또는 local.properties qa.log=true / 환경변수 QA_LOG=true)로 켠다.
 val qaLogRelease = ((findProperty("qa.log") as String?) ?: resolveKey("qa.log", "QA_LOG", "false"))
@@ -67,7 +72,7 @@ val appVersionName = resolveKey("app.version.name", "APP_VERSION_NAME", "1.0.0")
 // 조직 계정 승인 전 QA 는 기존 앱(내부 테스트)으로 계속하므로 기본값은 기존 ID 이고,
 // 프로덕션 번들은 local.properties app.id 또는 환경변수 APP_ID=com.somniwave.app 로 만든다.
 // google-services.json 에는 두 패키지 클라이언트가 모두 들어 있다.
-val appId = resolveKey("app.id", "APP_ID", "com.soundsleeper.app").trim()
+val appId = resolveKey("app.id", "APP_ID", "com.somniwave.app").trim()
 
 val releaseStoreFile = file(resolveKey("signing.store.file", "SIGNING_STORE_FILE", "somniwave_release.jks"))
 val releaseStorePassword = resolveKey("signing.store.password", "SIGNING_STORE_PASSWORD")
@@ -75,7 +80,7 @@ val releaseKeyPassword = resolveKey("signing.key.password", "SIGNING_KEY_PASSWOR
 val releaseKeyAlias = resolveKey("signing.key.alias", "SIGNING_KEY_ALIAS", "somniwave_release")
 
 extensions.configure<ApplicationExtension> {
-    namespace = "com.soundsleeper.app.android"
+    namespace = "com.somniwave.app.android"
     compileSdk = 37
 
     defaultConfig {
@@ -92,6 +97,7 @@ extensions.configure<ApplicationExtension> {
         // debug에서는 항상 false 또는 필요에 따라 분리, release만 설정값 반영
         buildConfigField("boolean", "ALLOW_MOCK_MODEL_RELEASE", "false")
         buildConfigField("boolean", "FEATURE_SMART_ALARM", featureSmartAlarm.toString())
+        buildConfigField("boolean", "FORCE_PREMIUM", "false")
 
         manifestPlaceholders["KAKAO_NATIVE_APP_KEY"] = kakaoKey
 
@@ -127,6 +133,7 @@ extensions.configure<ApplicationExtension> {
         getByName("debug") {
             buildConfigField("String", "BASE_URL", "\"$debugBaseUrl\"")
             buildConfigField("boolean", "QA_LOG", "true")
+            buildConfigField("boolean", "FORCE_PREMIUM", debugForcePremium.toString())
         }
         getByName("release") {
             signingConfig = signingConfigs.getByName("release")

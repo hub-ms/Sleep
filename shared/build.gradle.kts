@@ -11,7 +11,7 @@ plugins {
 
 compose.resources {
     publicResClass = true
-    packageOfResClass = "com.soundsleeper.app.resources"
+    packageOfResClass = "com.somniwave.app.resources"
     generateResClass = auto
 }
 
@@ -23,7 +23,7 @@ kotlin {
         freeCompilerArgs.add("-Xexpect-actual-classes")
     }
     android {
-        namespace = "com.soundsleeper.app"
+        namespace = "com.somniwave.app"
         compileSdk = 37
         minSdk = 31
 
@@ -36,10 +36,15 @@ kotlin {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
         }
+
+        withHostTest {
+            isIncludeAndroidResources = true
+        }
     }
     sourceSets {
         commonMain.dependencies {
             implementation(libs.compose.components.resources)
+            implementation(libs.compottie)
             implementation(libs.compose.runtime)
             implementation(libs.compose.foundation)
             implementation(libs.compose.material3)
@@ -142,7 +147,7 @@ tasks.withType<Test>().configureEach {
 sqldelight {
     databases {
         create("SleepDatabase") {
-            packageName.set("com.soundsleeper.app.data.local.generated")
+            packageName.set("com.somniwave.app.data.local.generated")
         }
     }
 }

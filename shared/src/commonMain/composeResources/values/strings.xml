@@ -1,8 +1,4 @@
 <resources>
-    <!-- 한국어가 기본 로케일이고 이 파일이 마스터다. values-en/strings.xml 은
-         구획 순서와 키 순서를 이 파일과 1:1 로 맞춘다 - 그래야 번역 누락이 diff 에서
-         바로 보인다. 키는 화면/흐름 단위 구획(===== 이름 ===== 주석)에 둔다. -->
-
     <!-- ===== 공용 UI ===== -->
     <string name="common_confirm_short">확인</string>
     <string name="common_cancel">취소</string>
@@ -20,8 +16,7 @@
 
 
     <!--<editor-fold desc="온보딩 화면">-->
-    <string name="onboarding_welcome_title">오늘 밤은 솜니웨이브와 함께\n더 깊이 잠들어요</string>
-    <string name="onboarding_welcome_subtitle">매일 밤, 당신의 잠을 다정하게 살펴 드릴게요</string>
+    <string name="onboarding_welcome_title">오늘 밤은 솜니웨이브와 함께\n깊이 잠들어볼까요?</string>
     <string name="onboarding_skip">건너뛰기</string>
     <string name="onboarding_cta_last">시작하기</string>
     <!--</editor-fold>-->
@@ -31,13 +26,13 @@
     <string name="survey_q1_description">해당하는 것을 모두 골라 주세요.</string>
     <string name="survey_opt_sleep_latency">누워도 30분 넘게 잠이 오지 않아요</string>
     <string name="survey_opt_frequent_waking">자다가 깨면 다시 잠들기 어려워요</string>
-    <string name="survey_opt_tired_on_waking">충분히 자도 아침이 개운하지 않아요</string>
+    <string name="survey_opt_tired_on_waking">충분히 자도 아침에 개운하지 않아요</string>
     <string name="survey_opt_noise_sensitive">작은 소리에도 쉽게 깨요</string>
     <!--</editor-fold>-->
 
     <!--<editor-fold desc="2번 설문 페이지">-->
-    <string name="survey_q2_title">하루에 몇 시간은\n자고 싶나요?</string>
-    <string name="survey_q2_description">리포트에서 이 시간을 기준으로 부족한 잠을 알려 드릴게요.</string>
+    <string name="survey_q2_title">하루에 몇 시간 자고 싶나요?</string>
+    <string name="survey_q2_description">리포트에서 이 시간을 기준으로 비교해 드릴게요.</string>
     <string name="survey_opt_under_6h">6시간 미만</string>
     <string name="survey_opt_6_7h">6~7시간</string>
     <string name="survey_opt_7_8h">7~8시간</string>
@@ -45,9 +40,9 @@
     <!--</editor-fold>-->
 
     <!--<editor-fold desc="3번 설문 페이지">-->
-    <string name="survey_q3_title">잠이 어떻게 달라지면\n가장 좋을까요?</string>
-    <string name="survey_q3_description">하나만 골라 주세요. 설문 결과와 리포트에서 이 목표를 중심으로 보여 드릴게요.</string>
-    <string name="survey_opt_faster_sleep_onset">눕자마자 스르르 잠들고 싶어요</string>
+    <string name="survey_q3_title">잠이 어떻게 달라지면 좋을까요?</string>
+    <string name="survey_q3_description">하나만 골라 주세요.\n리포트에서 이 목표를 중심으로 보여 드릴게요.</string>
+    <string name="survey_opt_faster_sleep_onset">눕자마자 잠들고 싶어요</string>
     <string name="survey_opt_deeper_sleep">중간에 깨지 않고 푹 자고 싶어요</string>
     <string name="survey_opt_refreshed_waking">아침에 개운하게 눈뜨고 싶어요</string>
     <string name="survey_opt_regular_rhythm">매일 비슷한 시간에 자고 일어나고 싶어요</string>
@@ -56,52 +51,66 @@
 
     <!--<editor-fold desc="온보딩 맞춤 진단 결과">-->
     <string name="diagnosis_header_caption">설문으로 본 나의 수면</string>
-    <string name="diagnosis_subtitle">오늘 밤 첫 측정부터 이 결과에 맞춘 리포트를 만들어 드릴게요.</string>
-    <string name="diagnosis_type_onset">요즘은 잠들기까지\n시간이 좀 걸리는 편이에요</string>
-    <string name="diagnosis_type_maintenance">요즘은 자다가\n자주 깨는 편이에요</string>
-    <string name="diagnosis_type_noise">작은 소리에도\n쉽게 깨는 편이에요</string>
-    <string name="diagnosis_type_quality">자고 나도\n개운하지 않은 편이에요</string>
-    <string name="diagnosis_type_balanced">지금의 리듬을\n잘 지켜 가는 유형이에요</string>
-    <string name="diagnosis_question_concern">요즘 잠 고민</string>
-    <string name="diagnosis_question_goal">바라는 수면 시간</string>
-    <string name="diagnosis_question_change">이렇게 달라지고 싶어요</string>
+    <string name="diagnosis_type_onset">잠들기까지 시간이 걸리는 편이에요</string>
+    <string name="diagnosis_type_maintenance">자다가 자주 깨는 편이에요</string>
+    <string name="diagnosis_type_noise">작은 소리에도 쉽게 깨는 편이에요</string>
+    <string name="diagnosis_type_quality">자고 나도 개운하지 않은 편이에요</string>
+    <string name="diagnosis_type_balanced">좋은 수면 습관을 유지하는 중이에요</string>
+    <string name="diagnosis_question_concern">잠과 관련한 가장 큰 고민</string>
+    <string name="diagnosis_question_goal">원하는 수면 시간</string>
+    <string name="diagnosis_question_change">원하는 수면 목표</string>
     <string name="diagnosis_answer_none">아직 고르지 않았어요</string>
-    <string name="diagnosis_music_section_title">오늘 밤 함께 들어 볼 음악</string>
-    <string name="diagnosis_disclaimer">설문 답변을 바탕으로 정리한 참고용 결과예요. 솜니웨이브는 의료기기가 아니며 질병의 진단·치료·예방을 위한 것이 아니에요. 잠 못 드는 날이 오래 이어진다면 전문가와 상담해 보세요.</string>
+    <string name="diagnosis_music_section_title">오늘 밤 잠들기 전에 들어 볼 음악</string>
+    <string name="diagnosis_disclaimer">설문 답변을 바탕으로 정리한 참고용 결과예요.\n솜니웨이브는 질병의 진단·치료·예방을 목적으로 하지 않아요.\n잠 못 드는 날이 오래 이어진다면 전문가와 상담해 보세요.</string>
     <string name="diagnosis_cta">시작하기</string>
     <!--</editor-fold>-->
 
-    <!-- ===== 로그인 / 가입 / 이메일 인증 ===== -->
+    <!--<editor-fold desc="로그인/가입">-->
     <string name="auth_continue_google">Google로 계속하기</string>
     <string name="auth_continue_kakao">카카오톡으로 계속하기</string>
     <string name="signup_welcome_title">가입을 축하해요!</string>
-    <string name="signup_welcome_title_named">%1$s님, 가입을 축하해요!</string>
-    <string name="signup_welcome_description">오늘 밤부터 솜니웨이브가 당신의 잠을 다정하게 살펴 드릴게요.\n기록은 계정에 안전하게 백업돼요.</string>
+    <string name="signup_welcome_description">오늘 밤부터 솜니웨이브가 당신의 잠을\n다정하게 살펴 드릴게요.\n수면 기록은 계정에 안전하게 백업돼요.</string>
     <string name="signup_welcome_start">시작하기</string>
-    <string name="auth_restore_account">계정 복구하기</string>
-    <string name="auth_unusable_account_title">사용할 수 없는 계정이에요</string>
-    <string name="auth_withdrawn_title">탈퇴한 계정이에요</string>
+    <string name="auth_withdrawn_restore_action">복구하기</string>
+    <string name="auth_withdrawn_unknown">탈퇴한 계정이에요. 잠시 후 다시 시도해 주세요.</string>
+    <string name="auth_withdrawn_title_7days">지금은 계정을 복구할 수 없어요.</string>
+    <string name="auth_withdrawn_body_7days">안전한 데이터 보호를 위해\n탈퇴 후 7일간 로그인이 제한돼요.\n수면 기록은 안전하게 보관 중이니\n %1$s\n이후에 다시 찾아와 주세요.</string>
+    <string name="auth_withdrawn_emergency_link">실수로 탈퇴하셨나요?\n여기를 눌러 긴급 복구할 수 있어요.</string>
+    <string name="auth_withdrawn_title_8_30days">이전 수면 기록을 복구할까요?</string>
+    <string name="auth_withdrawn_body_8_30days">탈퇴 후 30일이 지나지 않아\n기존 기록을 되살릴 수 있어요.\n계정을 복구하고 이어서 기록해 볼까요?</string>
+    <string name="auth_withdrawn_title_after_30days">새로운 계정으로 시작할게요</string>
+    <string name="auth_withdrawn_body_after_30days">탈퇴 후 30일이 지나 기존 수면 기록이 영구적으로 삭제됐어요. 오늘부터\n새로운 수면 기록을 함께 쌓아 볼까요?</string>
+    <string name="auth_new_start_confirm">새로 가입하고 시작하기</string>
     <string name="auth_guest_browse">로그인 없이 둘러보기</string>
+    <!-- 스토어 심사관 전용 로그인(온보딩 3번 탭, 서버 플래그가 켜져 있을 때만) -->
+    <string name="reviewer_login_title">심사용 로그인</string>
+    <string name="reviewer_login_message">Play 심사용 계정의 이메일과 비밀번호를 입력해 주세요.</string>
+    <string name="reviewer_login_email">이메일</string>
+    <string name="reviewer_login_password">비밀번호</string>
+    <string name="reviewer_login_confirm">로그인</string>
+    <string name="reviewer_login_failed">이메일 또는 비밀번호가 맞지 않아요.</string>
+    <string name="reviewer_login_too_many">시도 횟수가 많아요. 잠시 후 다시 시도해 주세요.</string>
+    <string name="reviewer_read_only">심사용 계정에서는 사용할 수 없는 기능이에요.</string>
     <string name="auth_terms_prefix">계속 진행함에 따라 솜니웨이브의 </string>
     <string name="auth_terms_suffix">에 동의한 것으로 볼게요</string>
     <string name="auth_session_expired">로그인이 만료됐어요. 다시 로그인해 주세요.</string>
-    <string name="auth_disconnect_failed">연결을 해제하지 못했어요</string>
-    <string name="auth_disconnect_unavailable">지금은 연결을 해제할 수 없어요. 로그인 상태를 확인해 주세요.</string>
-    <string name="auth_re_registration_forbidden">탈퇴 후 7일 동안은 다시 가입할 수 없어요.</string>
-    <string name="auth_re_registration_available_on">탈퇴 후 7일 동안은 다시 가입할 수 없어요.\n%1$d월 %2$d일부터 다시 가입할 수 있어요.</string>
-    <string name="auth_withdrawn_restore_prompt">탈퇴한 계정이에요. 계정을 다시 살려 볼까요?</string>
-    <string name="auth_login_failed">로그인하지 못했어요. 잠시 후 다시 시도해 주세요.</string>
-    <string name="auth_withdraw_failed">탈퇴에 실패했어요. 잠시 후 다시 시도해 주세요.</string>
-    <string name="auth_social_failed">계정 연결에 실패했어요. 잠시 후 다시 시도해 주세요.</string>
+    <string name="auth_disconnect_failed">연결을 해제하지 못했어요.</string>
+    <string name="auth_disconnect_unavailable">지금은 연결을 해제할 수 없어요.\n로그인 상태를 확인해 주세요.</string>
+    <!--</editor-fold>-->
+
+    <string name="auth_login_failed">로그인에 실패했어요.\n잠시 후 다시 시도해 주세요.</string>
+    <string name="auth_withdraw_failed">회원 탈퇴에 실패했어요.\n잠시 후 다시 시도해 주세요.</string>
+    <string name="auth_social_failed">계정 연결에 실패했어요.\n잠시 후 다시 시도해 주세요.</string>
     <string name="auth_social_cancelled">계정 연결을 취소했어요.</string>
     <string name="auth_social_no_google_account">기기에 등록된 구글 계정이 없어요. 설정에서 구글 계정을 추가한 뒤 다시 시도해 주세요.</string>
-    <string name="error_reason_network">인터넷 연결이 불안정해요. 연결을 확인한 뒤 다시 시도해 주세요.</string>
+    <string name="error_reason_network">인터넷 연결이 불안정해요.\n연결을 확인한 뒤 다시 시도해 주세요.</string>
     <string name="error_reason_unauthorized">로그인이 만료됐어요. 다시 로그인한 뒤 시도해 주세요.</string>
-    <string name="error_reason_server">서버에 일시적인 문제가 있어요. 잠시 후 다시 시도해 주세요.</string>
-    <string name="error_reason_local">기기에 저장된 기록을 지우지 못했어요. 앱을 다시 실행한 뒤 시도해 주세요.</string>
+    <string name="error_reason_server">서버에 일시적인 문제가 있어요.\n잠시 후 다시 시도해 주세요.</string>
+    <string name="error_reason_local">기기에 저장된 기록을 지우지 못했어요.\n앱을 다시 실행한 뒤 시도해 주세요.</string>
+    <string name="error_reason_unknown">예상하지 못한 오류가 발생했어요.\n잠시 후 다시 시도해 주세요.</string>
     <string name="auth_reset_data_failed_title">데이터를 초기화하지 못했어요</string>
-    <string name="account_nickname_update_failed_title">닉네임을 바꾸지 못했어요</string>
     <string name="auth_reset_data_failed">데이터 초기화에 실패했어요. 잠시 후 다시 시도해 주세요.</string>
+    <!--</editor-fold>-->
 
     <!-- ===== 홈 / 하단 탭 / 수면 음악 ===== -->
     <string name="music_favorite_add">즐겨찾기 추가</string>
@@ -114,33 +123,22 @@
     <string name="tab_mypage">마이페이지</string>
     <string name="button_sleep_start_with_music">음악과 함께 수면 시작</string>
     <string name="button_sleep_start_without_music">음악 없이 수면 시작</string>
-    <string name="home_music_toggle_title">잠드는 동안 음악 함께 듣기</string>
-    <string name="breathing_guide_title">잠들기 전, 천천히 숨 쉬어 볼까요?</string>
-    <string name="breathing_guide_phase_inhale">4초 동안 코로 천천히 들이쉬어요</string>
-    <string name="breathing_guide_phase_hold">7초 동안 숨을 살며시 멈춰요</string>
-    <string name="breathing_guide_phase_exhale">8초 동안 입으로 길게 내쉬어요</string>
-    <string name="breathing_guide_start">호흡 시작하기</string>
-    <string name="breathing_guide_stop">그만하기</string>
-    <string name="music_timer_select_first">재생할 수면 음악을 먼저 골라 주세요</string>
+
+    <string name="music_timer_select_first">재생할 수면 음악을 먼저 골라 주세요.</string>
     <string name="music_category_nature">자연</string>
     <string name="music_category_daily">일상</string>
     <string name="music_category_ambient">멜로디</string>
     <string name="music_category_wave">뇌파</string>
-    <string name="music_empty_card_title">어떤 소리와 함께 잠들어 볼까요?</string>
-    <string name="music_empty_card_description">편안한 소리가 더 깊은 잠으로 데려다줄 거예요</string>
-    <string name="music_timer_settings">재생 설정</string>
-    <string name="music_timer_sheet_title">재생 설정</string>
-    <string name="music_timer_label">종료 타이머</string>
+    <string name="music_timer_settings">수면 음악 종료 설정</string>
     <string name="music_timer_minutes_format">%1$d분</string>
     <string name="music_timer_auto_stop">자동</string>
     <string name="music_timer_end_after">%1$d분 후 종료</string>
     <string name="music_timer_auto_end">자동 종료</string>
     <string name="guest_premium_login_title">로그인이 필요해요</string>
-    <string name="guest_premium_login_message">구독하려면 로그인이 필요해요. 로그인 후 바로 이어서 구독할 수 있어요.</string>
+    <string name="guest_premium_login_message">구독하려면 로그인이 필요해요.\n로그인 후 바로 이어서 구독할 수 있어요.</string>
     <string name="guest_premium_login_confirm">로그인하기</string>
     <string name="music_category_empty">준비 중인 카테고리예요.\n곧 새로운 음악으로 찾아올게요!</string>
-    <string name="home_recommended_music_title_named">%1$s님을 위한 추천 음악</string>
-    <string name="home_recommended_music_title">오늘의 추천 음악</string>
+    <string name="home_recommended_music_title">추천 수면 유도 음악</string>
     <string name="music_favorites_empty">아직 즐겨찾는 음악이 없어요.\n마음에 드는 음악에 북마크를 눌러 보세요!</string>
     <!-- 🌿 수면 음원 40종 한글 제목 (특수문자 없이 장면 묘사) -->
     <string name="title_flowing_brook_stream">이끼 낀 숲속 계곡의 맑은 물소리</string>
@@ -184,8 +182,6 @@
     <string name="title_nylon_guitar_solo">창가에서 들려오는 기타 독주</string>
     <string name="title_crystal_glass_resonance">유리잔 끝에 맺힌 맑은 울림</string>
 
-    <!-- 🧠 뇌파 음원 10종 한글 제목 -->
-
     <!-- ⏰ 알람음 5종 한글 제목 -->
     <string name="title_alarm_bird">새벽을 깨우는 소리</string>
     <string name="title_alarm_cricket">고요한 정원의 풀벌레</string>
@@ -195,78 +191,72 @@
     <string name="title_unknown">잔잔한 음악</string>
     <string name="music_premium_lock_description">프리미엄 전용 음원</string>
     <string name="short_sleep_dialog_title">잘 수 있는 시간이 짧아요</string>
-    <string name="short_sleep_dialog_message">기상 알람까지 30분도 채 남지 않았어요.\n그래도 측정을 시작할까요?</string>
+    <string name="short_sleep_dialog_message">기상 알람이 울리기까지\n30분도 남지 않았어요.\n그래도 측정을 시작할까요?</string>
     <string name="short_sleep_dialog_confirm">시작하기</string>
 
     <!-- ===== 수면 측정 ===== -->
     <string name="wakeup_cta">일어나기</string>
-    <string name="wakeup_description">푹 쉬셨나요? 오늘도 좋은 하루 보내세요</string>
+    <string name="wakeup_description">푹 쉬셨나요? 오늘도 좋은 하루 보내세요.</string>
     <string name="wakeup_title">좋은 아침이에요!</string>
     <string name="tracking_alarm_icon_description">알람 시간 변경 아이콘</string>
-    <string name="tracking_change_alarm_time">알람 시간 변경</string>
+    <string name="tracking_change_alarm_time">알람 시각 변경</string>
     <string name="tracking_wake_alarm_label">기상 알람 %1$s</string>
-    <string name="tracking_alarm_off_label">알람 꺼짐</string>
-    <string name="tracking_alarm_off_notice">기상 알람이 꺼져 있어요</string>
+    <string name="tracking_alarm_off_label">기상 알람 꺼짐</string>
     <string name="tracking_alarm_enable_badge">기상 알람 켜기</string>
     <string name="tracking_alarm_enable_sheet_title">몇 시에 깨워 드릴까요?</string>
     <string name="tracking_alarm_enable_confirm">%1$s에 알람 켜기</string>
     <string name="tracking_alarm_disable_hold">길게 눌러 기상 알람 끄기</string>
     <string name="tracking_alarm_disable_confirm_title">기상 알람을 끌까요?</string>
-    <string name="tracking_alarm_disable_confirm_message">내일 아침 기상 알람이 울리지 않아요. 측정은 계속돼요.</string>
+    <string name="tracking_alarm_disable_confirm_message">내일 아침 기상 알람이 울리지 않아요.\n수면 측정은 계속돼요.</string>
     <string name="tracking_alarm_disable_confirm_action">알람 끄기</string>
+    <string name="tracking_interrupted_session_title">수면 측정이 중단되었어요</string>
+    <string name="tracking_interrupted_session_message">앱이 종료되기 전에 진행 중이던 측정을 안전하게 정리했어요.</string>
+    <string name="tracking_mic_permission_denied_title">마이크 권한이 필요해요</string>
+    <string name="tracking_mic_permission_denied_message">수면 측정을 계속하려면 마이크 권한을 허용해 주세요.</string>
+    <string name="tracking_mic_permission_denied_action">권한 설정하기</string>
     <string name="tracking_alarm_change_confirm_title">알람 시각을 %1$s으로 바꿀까요?</string>
     <string name="tracking_swipe_up_hint">위로 밀어서 수면 종료</string>
-    <string name="tracking_swipe_up_all_the_way">화면을 위로 끝까지 밀어 주세요</string>
+    <string name="tracking_swipe_up_all_the_way">화면을 위로 끝까지 밀어 주세요.</string>
     <string name="tracking_music_fab_description">수면 음악 선택 열기</string>
     <string name="tracking_finish_dialog_title">수면 측정 종료</string>
-    <string name="tracking_finish_dialog_message_no_report">30분이 지나지 않아 이번 측정은 기록되지 않아요.\n측정을 끝내고 홈으로 돌아갈까요?</string>
+    <string name="tracking_finish_dialog_message_no_report">30분이 지나지 않아\n측정이 기록되지 않아요.\n측정을 끝내고 홈으로 돌아갈까요?</string>
     <string name="tracking_finish_dialog_message_normal">지금까지의 기록을 저장하고 측정을 끝낼까요?</string>
     <string name="tracking_finish_confirm">측정 종료</string>
     <string name="tracking_finish_dismiss">계속 측정</string>
     <string name="tracking_music_page_title">수면 음악</string>
-    <string name="tracking_wake_time_setting_description">기상 시각 설정</string>
-    <string name="tracking_stage_awake">깨어 있음</string>
-    <string name="tracking_stage_n1">얕은 수면</string>
-    <string name="tracking_stage_n2">수면 중</string>
-    <string name="tracking_stage_n3">깊은 수면</string>
+    <string name="tracking_wake_time_setting_description">알람 시각 설정</string>
+    <string name="tracking_stage_awake">깨어남</string>
+    <string name="tracking_stage_light">얕은 수면</string>
+    <string name="tracking_stage_n2">얕은 수면</string>
+    <string name="tracking_stage_deep">깊은 수면</string>
     <string name="tracking_stage_rem">렘수면</string>
-    <string name="tracking_measuring_label">측정 중</string>
-    <string name="tracking_interrupted_session_title">지난 측정이 중단됐어요</string>
-    <string name="tracking_interrupted_session_message">앱이 예기치 않게 닫혀서 지난 측정을 끝까지 이어 가지 못했어요. 이번 기록은 저장되지 않았어요.</string>
-    <string name="permission_disclosure_title">편안한 수면 측정을 위해 두 가지 권한이 필요해요</string>
+    <string name="tracking_measuring_title">수면 측정 중</string>
+    <string name="home_music_with_tracking_toggle">편안한 숙면을 돕는 수면 유도 음악</string>
+    <string name="home_music_on_badge">수면 유도 음악 켜기</string>
+    <string name="home_music_off_badge">수면 유도 음악 끄기</string>
+    <string name="report_ai_advice_premium_only">맞춤 조언은 프리미엄 회원에게 보여 드려요.</string>
+    <string name="tracking_measuring_label">수면을 측정하고 있어요</string>
+    <string name="permission_disclosure_title">편안한 수면 측정을 위해\n두 가지 권한이 필요해요</string>
     <string name="permission_disclosure_mic_title">마이크 권한</string>
-    <string name="permission_disclosure_mic_desc">잠자는 동안 주변 소리와 호흡 소리를 분석해 수면 단계를 기록해요. 소리는 기기 안에서만 분석하고 녹음 파일은 만들지 않아요.</string>
+    <string name="permission_disclosure_mic_desc">자는 동안 숨소리와 뒤척이는 소리를 감지해 수면을 정밀하게 측정하는 데 필요해요.\n모든 데이터는 기기 안에서만 처리되고 외부 서버에 저장되지 않아요.</string>
     <string name="permission_disclosure_notification_title">알림 권한</string>
-    <string name="permission_disclosure_notification_desc">측정 중 상태와 아침 기상 알람을 보여 드려요.</string>
+    <string name="permission_disclosure_notification_desc">설정한 시각에 알람을 울리고, 측정을 끊김 없이 유지하는 데 필요해요.</string>
     <string name="permission_disclosure_continue">권한 허용하기</string>
-    <string name="tracking_mic_permission_denied_title">마이크 권한이 필요해요</string>
-    <string name="tracking_mic_permission_denied_message">수면 중 소리와 호흡을 분석하려면 마이크 권한이 있어야 측정을 시작할 수 있어요. 녹음 파일은 저장하지 않아요.</string>
-    <string name="tracking_mic_permission_denied_action">권한 허용하기</string>
-
-    <!-- ===== 권한 안내 ===== -->
 
     <!-- ===== 리포트 ===== -->
-    <string name="report_chart_no_data">아직 측정된 기록이 없어요</string>
-    <string name="report_stage_awake">깨어남</string>
-    <string name="report_stage_light">얕은수면</string>
-    <string name="report_stage_rem">렘수면</string>
-    <string name="report_stage_deep">깊은수면</string>
     <string name="report_unit_hour">시간</string>
     <string name="report_unit_minute">분</string>
     <string name="report_unit_point">점</string>
     <string name="report_delete_report">리포트 삭제</string>
-    <string name="report_delete_confirm_message">이 수면 리포트를 지울까요? 지운 기록은 되돌릴 수 없어요.</string>
+    <string name="report_delete_confirm_message">수면 리포트를 삭제할까요?\n삭제한 기록은 되돌릴 수 없어요.</string>
     <string name="report_preparing_title">리포트를 준비하고 있어요</string>
-    <string name="report_preparing_description">방금 잔 밤을 차근차근 살펴보고 있어요</string>
+    <string name="report_preparing_description">방금 잔 밤을 차근차근 살펴보고 있어요.</string>
     <string name="report_session_unavailable_title">방금 측정한 리포트를 만들지 못했어요</string>
-    <string name="report_session_unavailable_description">측정 시간이 너무 짧으면 수면 단계를 분석하기 어려워요</string>
-    <string name="report_month_summary_caption">이번 달 평균 · 화살표는 지난달 대비</string>
-    <string name="report_premium_lock_insight_title">깬 순간 원인 분석 · 맞춤 수면 개선 조언</string>
-    <string name="report_premium_lock_insight_description">밤사이 언제, 왜 깼는지와 내 기록에 맞춘 개선 방법을 알려 드려요</string>
-    <string name="report_premium_lock_period_title">이번 주·이번 달 흐름을 자세히 풀어 드려요</string>
-    <string name="report_premium_lock_period_description">지난 기간과 비교하고, 내 기록에 맞춘 수면 풀이를 볼 수 있어요</string>
-    <string name="report_demo_title">예시 리포트예요</string>
-    <string name="report_demo_description">오늘 밤 수면을 시작하면 나만의 리포트가 만들어져요</string>
+    <string name="report_session_unavailable_description">측정 시간이 너무 짧으면 수면 단계를 분석하기 어려워요.</string>
+    <string name="report_premium_lock_insight_title">수면 중 깬 원인을 분석하고\n맞춤 수면 개선 조언을 드려요</string>
+    <string name="report_premium_lock_period_title">기간별 나의 수면을 자세히 분석해 드려요</string>
+    <string name="report_notice_title">예시 리포트예요</string>
+    <string name="report_notice_description">오늘 밤 수면을 시작하면 나만의 수면 리포트가 만들어져요.\n솜니웨이브는 질병의 진단·치료·예방을 목적으로 하지 않아요.\n수면 리포트는 측정 환경에 따라 달라질 수 있어요.</string>
     <string name="report_calendar_prev_month">1달 전으로 이동</string>
     <string name="report_calendar_prev_week">1주일 전으로 이동</string>
     <string name="report_calendar_next_month">1달 후로 이동</string>
@@ -288,25 +278,25 @@
     <string name="report_metric_avg">평균</string>
     <string name="report_metric_avg_format">평균 %1$s</string>
     <string name="report_score_excellent">훌륭한 수면이었어요</string>
-    <string name="report_score_good">좋은 수면이었어요</string>
-    <string name="report_score_fair">보통의 수면이었어요</string>
-    <string name="report_score_poor">조금 부족한 잠이었어요</string>
-    <string name="report_score_band_excellent">훌륭함</string>
-    <string name="report_score_band_good">좋음</string>
-    <string name="report_score_band_fair">보통</string>
-    <string name="report_score_band_poor">부족</string>
+    <string name="report_score_good">꽤 괜찮은 수면이었어요</string>
+    <string name="report_score_fair">조금 부족한 수면이었어요</string>
+    <string name="report_score_poor">많이 아쉬운 수면이었어요</string>
     <string name="report_section_sleep_stages">수면 단계</string>
     <string name="report_section_noise">소음</string>
     <string name="report_no_record">기록 없음</string>
+    <string name="report_selected_date_score_title">%1$d월 %2$d일 수면 점수</string>
+    <string name="report_select_record_hint">수면 기록을 선택해 보세요.</string>
     <string name="report_wake_cause_brief">잠깐 깨어남</string>
     <string name="report_wake_cause_noise_spike">소음 상승 · 잠깐 깨어남</string>
+    <string name="report_wake_cause_light">밝아짐 · 잠깐 깨어남</string>
+    <string name="report_wake_cause_movement">뒤척임 · 잠깐 깨어남</string>
+    <string name="report_wake_cause_natural">REM 직후 · 잠깐 깨어남</string>
     <string name="report_ai_advice_title">맞춤 수면 개선 조언</string>
     <string name="report_ai_advice_loading">조언을 준비하고 있어요.</string>
-    <string name="report_ai_advice_disclaimer">이 조언은 일반적인 수면 습관 관리를 위한 웰니스 참고 정보예요.</string>
-    <string name="report_medical_disclaimer">솜니웨이브는 의료기기가 아니며 질병의 진단·치료·예방을 목적으로 하지 않아요. 수면 점수와 분석은 측정 환경에 따라 실제와 다를 수 있는 참고 정보예요.</string>
+    <string name="report_medical_disclaimer">솜니웨이브는 질병의 진단·치료·예방을 목적으로 하지 않아요.\n수면 리포트는 측정 환경에 따라 달라질 수 있어요.</string>
     <string name="report_recommendation_feedback_better">어제 추천한 \'%1$s\'을 들은 오늘, 수면 점수가 평균보다 %2$d점 높았어요.</string>
     <string name="report_recommendation_feedback_worse">어제 추천한 \'%1$s\'을 들었지만, 오늘 수면 점수는 평균보다 %2$d점 낮았어요.</string>
-    <string name="report_total_sleep">총 수면 시간</string>
+    <string name="report_total_sleep">수면 시간</string>
 
     <!-- ===== 수면 개선 조언(규칙 기반) ===== -->
     <string name="advice_efficiency_below_personal_baseline">오늘 수면 효율은 대략 %1$d%로, 최근 평균(%2$d%)보다 낮은 편으로 보여요. 평소와 다른 일이 있었는지 돌이켜보면 도움이 될 거예요.</string>
@@ -322,8 +312,98 @@
     <string name="advice_good_night">특별히 고칠 점이 보이지 않는 밤이었어요. 지금의 취침 습관을 그대로 이어가 보세요.</string>
     <string name="advice_weekday_pattern_latency">%1$s엔 유독 잠드는 데 오래 걸리는 편으로 보여요(평균 대략 %2$d분, 전체 평균은 대략 %3$d분). 그 요일에 특별히 다른 습관이 있는지 살펴보세요.</string>
     <string name="advice_weekend_bedtime_drift">주말엔 평일보다 평균 대략 %1$d분 정도 늦게 잠드는 편으로 보여요. 주중/주말 취침 시각 차이가 크면 월요일 컨디션에 영향을 줄 수 있어요.</string>
+    <string name="advice_first_night_baseline">오늘 밤이 내 수면의 기준선이 돼요. 내일부터는 오늘과 비교해서 무엇이 달라졌는지 알려 드릴게요.</string>
+    <string name="advice_first_night_baseline_2">첫 기록이 쌓였어요. 내일 밤 기록부터 오늘과 비교해 드릴게요.</string>
+    <string name="advice_first_night_baseline_3">오늘 기록이 앞으로 비교할 기준이 돼요. 며칠 더 쌓이면 내 평균과 비교해 드릴게요.</string>
+    <string name="advice_first_night_baseline_4">오늘 밤을 기준으로 내일부터 달라진 점을 짚어 드릴게요.</string>
+    <string name="advice_vs_yesterday_latency_better">어제보다 잠드는 데 %1$d분 덜 걸렸어요.</string>
+    <string name="advice_vs_yesterday_latency_worse">어제보다 잠드는 데 %1$d분 더 걸렸어요.</string>
+    <string name="advice_vs_yesterday_wake_better">어제보다 %1$d번 덜 깼어요.</string>
+    <string name="advice_vs_yesterday_wake_worse">어제보다 %1$d번 더 깼어요.</string>
+    <string name="advice_vs_yesterday_efficiency_better">수면 효율이 어제보다 %1$d%p 올랐어요.</string>
+    <string name="advice_vs_yesterday_efficiency_worse">수면 효율이 어제보다 %1$d%p 내려갔어요.</string>
+    <string name="advice_vs_yesterday_score_better">수면 점수가 어제보다 %1$d점 올랐어요.</string>
+    <string name="advice_vs_yesterday_score_worse">수면 점수가 어제보다 %1$d점 내려갔어요.</string>
+    <string name="advice_vs_yesterday_similar">어제와 비슷한 밤이었어요. 며칠 더 기록하면 내 평균과 비교해 드릴게요.</string>
+    <string name="advice_baseline_sample_note">(최근 %1$d번의 기록과 비교했어요)</string>
     <string name="advice_followup_improved">어제 짚었던 부분이 오늘 밤 나아졌어요. 지금 하고 있는 방법이 잘 맞는 것 같아요.</string>
     <string name="advice_followup_not_improved">어제 짚었던 부분이 오늘 밤도 비슷했어요. 다른 방법을 한번 시도해 볼까요?</string>
+    <!-- 조언 문구 변형(같은 판정이 이어져도 문구가 질리지 않게). 첫 문구는 위의 접미사 없는 키다. -->
+    <string name="advice_efficiency_below_personal_baseline_2">오늘 수면 효율은 대략 %1$d%예요. 최근 평균 %2$d%에 비해 조금 떨어졌어요. 늦은 식사나 음주, 평소보다 늦은 취침 같은 변화가 있었는지 떠올려 보세요.</string>
+    <string name="advice_efficiency_below_personal_baseline_3">평소(%2$d%)보다 낮은 대략 %1$d%의 수면 효율이었어요. 하루쯤은 흔한 일이니, 오늘 밤엔 평소 리듬대로 눕는 것부터 지켜 보세요.</string>
+    <string name="advice_efficiency_below_personal_baseline_4">누워 있던 시간에 비해 잠든 시간이 평소보다 짧았어요(대략 %1$d%, 최근 평균 %2$d%). 잠이 오지 않을 땐 억지로 누워 있기보다 잠시 일어났다가 졸릴 때 다시 누워 보세요.</string>
+    <string name="advice_latency_worsening_trend_2">잠들기까지 대략 %1$d분이 걸렸어요. 최근 평균 %2$d분보다 길어졌어요. 오늘은 잠들기 30분 전부터 휴대폰을 내려놓고 조명을 낮춰 보세요.</string>
+    <string name="advice_latency_worsening_trend_3">평소(%2$d분)보다 잠드는 데 오래 걸렸어요(대략 %1$d분). 오후 늦게 마신 커피나 늦은 운동이 있었다면 시간을 조금 앞당겨 보세요.</string>
+    <string name="advice_latency_worsening_trend_4">오늘은 잠들기까지 대략 %1$d분으로, 최근 평균(%2$d분)보다 늦어진 편이에요. 누운 뒤 호흡 가이드를 따라 천천히 숨을 내쉬면 긴장을 푸는 데 도움이 될 수 있어요.</string>
+    <string name="advice_low_sleep_efficiency_2">누워 있던 시간 중 잠든 비율이 대략 %1$d%였어요. 침대는 잠잘 때만 쓰고, 졸릴 때 눕는 습관이 수면 효율을 높이는 데 도움이 돼요.</string>
+    <string name="advice_low_sleep_efficiency_3">수면 효율이 대략 %1$d%로 85%에 못 미쳤어요. 일찍 눕기보다 기상 시각을 고정하고, 실제로 졸릴 때 눕는 쪽이 효율을 올리기 쉬워요.</string>
+    <string name="advice_low_sleep_efficiency_4">침대에서 깨어 있던 시간이 길었어요(수면 효율 대략 %1$d%). 누워서 휴대폰을 보는 시간이 있었다면 그 시간부터 줄여 보세요.</string>
+    <string name="advice_long_sleep_latency_2">잠들기까지 대략 %1$d분이 걸렸어요. 잠자리에 들기 전 따뜻한 물로 씻거나 가볍게 스트레칭하면 몸이 잠들 준비를 하는 데 도움이 될 수 있어요.</string>
+    <string name="advice_long_sleep_latency_3">대략 %1$d분 동안 뒤척인 뒤 잠든 것으로 보여요. 머릿속 생각이 많다면 내일 할 일을 짧게 적어 두고 눕는 것도 방법이에요.</string>
+    <string name="advice_long_sleep_latency_4">오늘 입면까지 대략 %1$d분이 걸렸어요. 방을 조금 서늘하고 어둡게 맞추고, 잔잔한 수면 음원을 낮은 소리로 틀어 보세요.</string>
+    <string name="advice_frequent_awakening_2">밤사이 대략 %1$d번 깬 것으로 보여요. 자기 전 2시간 안에는 술과 많은 양의 물을 피하면 깨는 횟수를 줄이는 데 도움이 될 수 있어요.</string>
+    <string name="advice_frequent_awakening_3">대략 %1$d번 잠에서 깼어요. 방이 덥거나 건조하면 자주 깰 수 있으니 온도(18~22도)와 습도를 확인해 보세요.</string>
+    <string name="advice_frequent_awakening_4">밤중에 깬 횟수가 대략 %1$d번이에요. 깬 원인 타임라인에서 소음이 겹친 순간이 있었는지 함께 살펴보세요.</string>
+    <string name="advice_noisy_environment_2">밤사이 평균 소음이 %1$ddB였어요. 45dB보다 시끄러운 편이에요. 귀마개를 쓰거나 침대 위치를 창문에서 떨어뜨려 보세요.</string>
+    <string name="advice_noisy_environment_3">방 소음이 평균 %1$ddB로 높았어요. 일정한 백색소음을 낮게 틀어 두면 갑자기 튀는 소리가 덜 거슬릴 수 있어요.</string>
+    <string name="advice_noisy_environment_4">평균 %1$ddB의 소음 속에서 잤어요. 냉장고·가습기·선풍기처럼 밤새 켜 두는 기기 소리도 확인해 보세요.</string>
+    <string name="advice_noise_caused_awakening_2">%1$ddB의 소리가 난 직후 깬 것으로 보여요. 그 시간대에 반복되는 소음이 있다면 창문이나 문을 닫아 두는 것부터 해 보세요.</string>
+    <string name="advice_noise_caused_awakening_3">밤중에 %1$ddB의 소음이 있었고, 바로 뒤에 잠이 깨졌어요. 휴대폰 알림 소리였다면 방해 금지 모드를 켜 두세요.</string>
+    <string name="advice_noise_caused_awakening_4">%1$ddB 소음과 각성이 거의 같은 시각에 겹쳤어요. 깬 원인 타임라인에서 그 순간을 눌러 소음 그래프와 함께 확인해 보세요.</string>
+    <string name="advice_short_total_sleep_2">총 수면 시간이 대략 %1$d시간 %2$d분이었어요. 오늘 밤은 평소보다 15~30분 일찍 누워 보세요. 한 번에 몰아 자기보다 며칠에 나눠 늘리는 편이 좋아요.</string>
+    <string name="advice_short_total_sleep_3">대략 %1$d시간 %2$d분 잤어요. 7시간에 못 미쳐요. 내일 낮에 졸리다면 20분 이내의 짧은 낮잠으로 채워 보세요.</string>
+    <string name="advice_short_total_sleep_4">수면 시간이 대략 %1$d시간 %2$d분으로 짧았어요. 기상 시각은 그대로 두고 취침 시각을 앞당기는 쪽이 리듬을 덜 흔들어요.</string>
+    <string name="advice_low_deep_sleep_2">깊은 잠이 대략 %1$d%로 적은 편이었어요. 자기 직전의 음주는 깊은 잠을 줄일 수 있으니 피해 보세요.</string>
+    <string name="advice_low_deep_sleep_3">깊은 잠 비율이 대략 %1$d%였어요. 낮에 햇빛을 쬐고 몸을 움직이면 밤에 깊은 잠이 늘어나는 데 도움이 돼요.</string>
+    <string name="advice_low_deep_sleep_4">오늘 깊은 잠은 대략 %1$d%였어요. 서늘하고 어두운 방이 깊은 잠에 유리하니 조명과 온도를 한번 점검해 보세요.</string>
+    <string name="advice_insufficient_data_2">이번 밤은 분석할 기록이 부족했어요. 측정 시간이 너무 짧았거나 휴대폰이 몸에서 멀리 있었을 수 있어요.</string>
+    <string name="advice_insufficient_data_3">수면 단계를 판단할 만큼 데이터가 모이지 않았어요. 휴대폰을 베개 옆 매트리스 위에 두고 측정해 보세요.</string>
+    <string name="advice_insufficient_data_4">이번 기록은 분석하기엔 짧았어요. 다음엔 잠들기 직전에 측정을 시작하고 아침까지 그대로 두세요.</string>
+    <string name="advice_good_night_2">잘 잔 밤이었어요. 오늘과 비슷한 시간에 눕고 일어나면 좋은 리듬을 이어갈 수 있어요.</string>
+    <string name="advice_good_night_3">눈에 띄는 문제 없이 안정적으로 잤어요. 어제 저녁에 한 일들을 기억해 두면 좋은 습관이 될 거예요.</string>
+    <string name="advice_good_night_4">편안한 밤이었어요. 지금처럼 규칙적인 취침 습관을 지켜 보세요.</string>
+    <string name="advice_weekday_pattern_latency_2">%1$s 밤엔 잠들기까지 평균 대략 %2$d분이 걸려요(전체 평균 대략 %3$d분). 그날 저녁 일정이나 카페인 섭취를 한번 살펴보세요.</string>
+    <string name="advice_weekday_pattern_latency_3">기록을 보면 %1$s에 유독 늦게 잠들어요(대략 %2$d분, 평소 대략 %3$d분). 그 전날의 늦잠이나 낮잠이 영향을 줬을 수 있어요.</string>
+    <string name="advice_weekday_pattern_latency_4">%1$s엔 입면이 평소보다 길어지는 패턴이 있어요(대략 %2$d분 vs %3$d분). 그날만큼은 조금 일찍 휴대폰을 내려놓아 보세요.</string>
+    <string name="advice_weekend_bedtime_drift_2">주말 취침이 평일보다 대략 %1$d분 늦어요. 주말에도 1시간 이내로 차이를 줄이면 월요일 아침이 한결 가벼워질 수 있어요.</string>
+    <string name="advice_weekend_bedtime_drift_3">평일과 주말의 취침 시각 차이가 대략 %1$d분이에요. 주말엔 늦게 자더라도 기상 시각만은 평일과 비슷하게 맞춰 보세요.</string>
+    <string name="advice_weekend_bedtime_drift_4">주말마다 대략 %1$d분씩 늦게 잠드는 편이에요. 일요일 밤만이라도 평일 시각에 맞춰 누워 보세요.</string>
+    <string name="advice_followup_improved_2">어제 아쉬웠던 부분이 오늘은 좋아졌어요. 바꿔 본 습관을 며칠 더 이어가 보세요.</string>
+    <string name="advice_followup_improved_3">어제보다 나아졌어요. 어떤 점을 바꿨는지 기억해 두면 다음에도 도움이 될 거예요.</string>
+    <string name="advice_followup_improved_4">어제 짚은 부분이 개선됐어요. 지금 방향이 잘 맞는 것 같아요.</string>
+    <string name="advice_followup_not_improved_2">어제 짚은 부분이 오늘도 그대로였어요. 한 가지만 골라 사흘 정도 꾸준히 바꿔 보는 건 어떨까요?</string>
+    <string name="advice_followup_not_improved_3">어제와 비슷한 밤이었어요. 습관 하나는 바로 효과가 보이지 않을 수 있으니 조금 더 지켜보세요.</string>
+    <string name="advice_followup_not_improved_4">어제 문제가 오늘도 이어졌어요. 이번엔 취침 전 루틴(조명·화면·음원) 중 다른 하나를 바꿔 보세요.</string>
+    <!-- 판정별 "오늘 밤 해 볼 것" 행동 문장(12-07 QA 17번). -->
+    <string name="advice_action_prefix">오늘 밤 해 볼 것: %1$s</string>
+    <string name="advice_action_low_sleep_efficiency_1">잠이 안 오면 20분쯤 뒤 침대에서 나와 어두운 곳에서 쉬다가, 졸릴 때 다시 누워 보세요.</string>
+    <string name="advice_action_low_sleep_efficiency_2">오늘은 졸릴 때만 침대에 눕고, 누워서 휴대폰을 보는 시간은 10분 안으로 줄여 보세요.</string>
+    <string name="advice_action_low_sleep_efficiency_3">침대는 잠잘 때만 쓰도록, 잠들기 전 일은 침대 밖에서 마쳐 보세요.</string>
+    <string name="advice_action_long_sleep_latency_1">잠들기 30분 전부터 화면 밝기를 낮추고, 평소와 같은 시각에 누워 보세요.</string>
+    <string name="advice_action_long_sleep_latency_2">오후 2시 이후엔 커피·에너지음료를 쉬고, 잠들기 1시간 전 따뜻한 물로 씻어 보세요.</string>
+    <string name="advice_action_long_sleep_latency_3">누운 뒤에는 호흡 가이드를 켜고 4초 들이쉬고 6초 내쉬기를 5분만 해 보세요.</string>
+    <string name="advice_action_frequent_awakening_1">잠들기 2시간 전부터는 물을 조금씩만 마시고, 눕기 직전에 화장실에 다녀오세요.</string>
+    <string name="advice_action_frequent_awakening_2">방 온도를 18~22℃로 맞추고 이불 두께를 한 단계 가볍게 해 보세요.</string>
+    <string name="advice_action_frequent_awakening_3">잠들기 3시간 전부터는 술과 야식을 쉬어 보세요.</string>
+    <string name="advice_action_noisy_environment_1">오늘 밤엔 창문을 닫고, 음악 탭에서 백색소음을 작게 틀어 두세요.</string>
+    <string name="advice_action_noisy_environment_2">휴대폰 알림은 방해 금지로 바꾸고, 시끄러운 쪽에서 먼 곳에 머리를 두고 자 보세요.</string>
+    <string name="advice_action_noisy_environment_3">귀마개가 있다면 오늘 하루만 써 보고 깬 횟수를 비교해 보세요.</string>
+    <string name="advice_action_short_total_sleep_1">오늘은 평소보다 30분 일찍 누워 7시간 이상을 확보해 보세요.</string>
+    <string name="advice_action_short_total_sleep_2">취침 알림을 켜서 잘 시각 30분 전에 하던 일을 정리해 보세요.</string>
+    <string name="advice_action_short_total_sleep_3">기상 시각은 그대로 두고, 잠드는 시각만 15분씩 앞당겨 보세요.</string>
+    <string name="advice_action_low_deep_sleep_1">잠들기 3시간 전까지 저녁 식사를 마치고, 술은 오늘 하루 쉬어 보세요.</string>
+    <string name="advice_action_low_deep_sleep_2">낮에 20~30분 가볍게 걷거나 몸을 움직여 보세요. 깊은 잠에 도움이 돼요.</string>
+    <string name="advice_action_low_deep_sleep_3">방을 어둡고 조금 서늘하게(18~20℃) 맞춘 뒤 잠들어 보세요.</string>
+    <string name="advice_action_efficiency_below_personal_baseline_1">오늘은 평소 잘 잤던 날의 취침 시각과 루틴을 그대로 따라 해 보세요.</string>
+    <string name="advice_action_efficiency_below_personal_baseline_2">잠들기 전 1시간은 일·메시지를 멈추고 조명을 낮춰 보세요.</string>
+    <string name="advice_action_latency_worsening_trend_1">이번 주는 매일 같은 시각에 눕고, 잠들기 30분 전부터 화면을 멀리해 보세요.</string>
+    <string name="advice_action_latency_worsening_trend_2">오후 늦은 낮잠과 카페인을 며칠만 쉬어 보세요.</string>
+    <string name="advice_action_noise_caused_awakening_1">소음이 들어온 쪽 창문을 닫고, 백색소음을 작게 틀어 두세요.</string>
+    <string name="advice_action_noise_caused_awakening_2">오늘 밤엔 휴대폰을 방해 금지로 두고, 소리 나는 기기를 침실 밖에 두세요.</string>
+    <string name="advice_action_weekday_pattern_latency_1">이 요일 전날엔 저녁 일정을 조금 일찍 마치고, 잠들기 1시간 전부터 조명을 낮춰 보세요.</string>
+    <string name="advice_action_weekday_pattern_latency_2">이 요일엔 취침 알림을 30분 일찍 맞춰 마음의 준비 시간을 가져 보세요.</string>
+    <string name="advice_action_weekend_bedtime_drift_1">이번 주말엔 평일보다 1시간 넘게 늦게 자지 않도록 취침 알림을 켜 두세요.</string>
+    <string name="advice_action_weekend_bedtime_drift_2">주말에도 기상 시각을 평일과 1시간 안으로 맞춰 보세요.</string>
 
     <string name="weekday_monday">월요일</string>
     <string name="weekday_tuesday">화요일</string>
@@ -342,40 +422,44 @@
     <string name="paywall_header_title">솜니웨이브 프리미엄</string>
     <string name="paywall_cta_start_trial_7day">7일 무료체험 시작하기</string>
     <string name="paywall_cta_subscribe">구독 시작하기</string>
-    <string name="paywall_savings_percent">%1$d% 할인</string>
+    <string name="paywall_recommendation">추천</string>
+    <string name="paywall_savings_unit">% 할인</string>
 
-    <string name="paywall_feature_premium_music_title">프리미엄 수면 음악</string>
-    <string name="paywall_feature_smart_alarm_title">스마트 알람</string>
-    <string name="paywall_feature_wake_cause_title">깬 원인 분석</string>
-    <string name="paywall_feature_ai_advice_title">맞춤 수면 개선 조언</string>
-    <string name="paywall_feature_self_comparison_title">수면 기간별 추세 분석</string>
-    <string name="paywall_feature_premium_music">그날 기분에 맞는 프리미엄 수면 음악을 제한 없이 들어요</string>
-    <string name="paywall_feature_smart_alarm">얕은 잠일 때 살며시 깨워 개운한 아침을 만들어요</string>
-    <string name="paywall_feature_wake_cause">밤사이 왜 깼는지 소음·뒤척임으로 짚어 드려요</string>
-    <string name="paywall_feature_ai_advice">내 수면 기록에 맞춘 개선 조언으로 왜 잘 못 잤는지 알 수 있어요</string>
-    <string name="paywall_feature_self_comparison">이번 주·이번 달 점수 흐름을 자세히 풀어 드려요</string>
-    <string name="paywall_early_bird_locked_title">얼리버드 요금이 적용된 계정이에요</string>
-    <string name="paywall_early_bird_locked_desc">앞으로 가격이 올라도 이 계정은 지금 요금 그대로 구독할 수 있어요</string>
-    <string name="paywall_early_bird_open_title">지금 가입하면 얼리버드 요금</string>
-    <string name="paywall_early_bird_open_desc">출시 기념 요금은 가입한 계정에 계속 적용돼요. 구독은 나중에 해도 괜찮아요</string>
+    <string name="paywall_feature_wake_cause_title">밤사이 깬 원인 정밀 분석</string>
+    <string name="paywall_feature_ai_advice_title">나의 최근 수면과 비교하는\n맞춤 조언</string>
+    <string name="paywall_feature_smart_alarm_title">얕은 잠을 찾아 깨우는 스마트 알람</string>
+    <string name="paywall_feature_self_comparison_title">주간.월간 수면 변화 및 상세 풀이</string>
+
+    <!-- 24시간 얼리버드(연간 첫해 50%) -->
+    <string name="early_bird_welcome_title">가입을 환영해요!</string>
+    <string name="early_bird_welcome_desc">지금 시작하면 연간 플랜 첫해를 50% 할인된 가격으로 이용할 수 있어요. 7일 무료체험도 그대로 드려요.</string>
+    <string name="early_bird_title">연간 플랜 첫해 50% 할인 혜택</string>
+    <string name="early_bird_guest_desc">처음 시작한 지 24시간 안에 가입하고 구독하면 받을 수 있는 신규 가입 혜택이에요.</string>
+    <string name="early_bird_member_desc">7일 무료체험 후 첫해는 반값으로 이용하고, 이후에는 정가로 갱신돼요.</string>
+    <string name="early_bird_countdown">혜택 종료까지 %1$s 남음</string>
+    <string name="early_bird_report_title">신규 가입 혜택 종료까지 %1$s 남음</string>
+    <string name="early_bird_report_desc">지금 구독하면 7일 무료체험 후 연간 플랜 첫해 50% 할인</string>
+    <string name="early_bird_badge">얼리버드 50%</string>
+    <string name="early_bird_toast_expired">신규 가입 혜택 시간이 끝나 정상가로 안내해 드려요.</string>
 
     <string name="paywall_timeline_title">구독은 이렇게 진행돼요</string>
 
     <string name="paywall_timeline_today">오늘</string>
     <string name="paywall_timeline_step1_title">%1$s 무료체험 시작</string>
+    <string name="paywall_timeline_step2_title">체험 2일 전 알림</string>
 
 
     <string name="paywall_timeline_step3_title">첫 결제 · 자동 갱신</string>
 
-    <string name="paywall_timeline_step3_desc_intro">구독 갱신: 체험이 끝나면 %1$s 동안 %2$s로 결제되고, 이후 %3$s로 %4$s마다 자동 갱신돼요</string>
-    <string name="paywall_timeline_step3_desc_plain">구독 갱신: 체험이 끝나면 %1$s가 결제되고, 이후 %2$s마다 자동 갱신돼요</string>
-    <string name="paywall_timeline_charge_today">구독 갱신: 오늘 %1$s가 결제되고, 이후 %2$s마다 자동 갱신돼요</string>
-    <string name="paywall_timeline_cancel">해지: 언제든 Google Play에서 해지할 수 있고, 체험 중에 해지하면 결제되지 않아요</string>
-    <string name="paywall_timeline_withdrawal">청약철회: 결제 후 7일 이내 이용 내역이 없으면 청약철회(전액 환불)를 요청할 수 있어요</string>
-    <string name="paywall_timeline_charge_title">첫 결제</string>
+    <string name="paywall_timeline_step3_desc_intro">구독: 체험이 끝나면 %1$s 동안 %2$s로 결제되고, 이후 %3$s로 %4$s마다 자동 갱신돼요.</string>
+    <string name="paywall_timeline_step3_desc_plain">구독: 체험이 끝나면 %1$s가 결제되고, 이후 %2$s마다 자동 갱신돼요.</string>
+    <string name="paywall_timeline_charge_today">구독: 오늘 %1$s가 결제되고,\n이후 %2$s마다 자동 갱신돼요.</string>
+    <string name="paywall_timeline_cancel">해지: 언제든지 Google Play에서 해지할 수 있어요.\n(무료 체험 중에 해지하면 금액이 청구되지 않아요.)</string>
+    <string name="paywall_timeline_withdrawal">청약철회: 결제 후 7일 이내 이용 내역이 없으면\n전액 환불을 요청할 수 있어요.</string>
+    <string name="paywall_timeline_charge_title">결제 시작</string>
     <string name="paywall_timeline_renewal_title">자동 갱신</string>
-    <string name="paywall_timeline_play_reminder_notice">무료체험 알림: 체험이 끝나기 전에 Google Play가 미리 알려 드려요</string>
-    <string name="paywall_purchasing">결제를 진행하고 있어요. 잠시만 기다려 주세요</string>
+    <string name="paywall_timeline_play_reminder_notice">무료체험 알림: 체험이 끝나기 전에 Google Play가 미리 알려 드려요.</string>
+    <string name="paywall_purchasing">결제를 진행하고 있어요.\n잠시만 기다려 주세요.</string>
     <string name="paywall_timeline_date_label">%1$d월 %2$d일</string>
     <string name="paywall_unit_year">년</string>
     <string name="paywall_unit_month">개월</string>
@@ -405,18 +489,14 @@
     <string name="setting_smart_alarm">스마트 알람</string>
     <string name="alarm_time_setting_description">기상 알람 시각 설정</string>
     <string name="bedtime_setting_description">취침 알림 시각 설정</string>
-    <string name="alarm_sound_label">알람 사운드</string>
-    <string name="alarm_sound_enable_first_hint">기상 알람이 꺼져 있어요. 알람을 먼저 켜 볼까요?</string>
-    <string name="wake_alarm_reliability_hint">화면이 꺼져 있어도 알림이 울리려면\n알람 및 리마인더 권한이 필요해요</string>
-    <string name="wake_alarm_reliability_action">허용하기</string>
+    <string name="alarm_sound_label">알람 소리</string>
+    <string name="alarm_sound_enable_first_hint">기상 알람을 활성화해주세요</string>
+    <string name="wake_alarm_reliability_hint">정확한 알람을 위해 알람 및 \n리마인더 권한을 허용해주세요.</string>
+    <string name="common_allow">허용하기</string>
 
-    <string name="smart_alarm_range_desc_common">알람 %1$d분 전부터 얕은 잠에 들었을 때 살며시 깨워 드릴게요.</string>
-    <string name="smart_alarm_range_desc_15">정해 둔 시간에 가깝게, 상쾌하게 깨워 드릴게요.</string>
-    <string name="smart_alarm_range_desc_30">가장 추천하는 범위예요. 수면 주기 한 번을 넉넉히 살펴봐요.</string>
-    <string name="smart_alarm_range_desc_60">뒤척임이 많다면, 가장 좋은 순간을 찾아 깨워 드릴게요.</string>
-    <string name="smart_alarm_range_desc_default">얕은 잠에 들었을 때를 찾아 그 안에서 깨워 드려요.</string>
-    <string name="sleep_reminder_on_message">취침 알림을 켰어요. 잘 시간이 되면 살며시 알려 드릴게요</string>
-    <string name="sleep_reminder_off_message">취침 알림을 껐어요</string>
+    <string name="smart_alarm_range_desc_common">%1$s~%2$s 내 가장 개운할 때 깨워드릴게요.</string>
+    <string name="sleep_reminder_on_message">취침 알림을 켰어요. 잘 시각이 되면\n설정한 시각에 알림을 보내드려요.</string>
+    <string name="sleep_reminder_off_message">취침 알림을 껐어요.</string>
 
     <string name="change_alarm_sound">알람 사운드 변경</string>
     <string name="bedtime_reminder_label">취침 알림</string>
@@ -428,16 +508,22 @@
     <string name="setting_version_latest">최신 버전이에요</string>
     <string name="setting_version_checking">버전 확인 중</string>
     <string name="mypage_title">마이페이지</string>
-    <string name="mypage_account_profile">계정 및 프로필</string>
-    <string name="smart_alarm_premium_hint">스마트 알람은 프리미엄 기능이에요</string>
+    <string name="mypage_account_profile">계정 설정</string>
+    <string name="smart_alarm_premium_hint">프리미엄 기능이에요</string>
+    <string name="smart_alarm_try_hint">켜 두면 내일 아침 리포트에서 몇 분 일찍 깨웠는지 알려 드려요.</string>
     <string name="home_sleep_setting_short">취침 및 기상 설정</string>
     <string name="guest_benefit_title">로그인하면 이런 점이 좋아요</string>
-    <string name="guest_benefit_backup">수면 기록이 계정에 백업돼서, 휴대폰을 바꿔도 그대로 이어져요</string>
-    <string name="guest_benefit_early_bird">지금 가입하면 얼리버드 요금이 계속 유지돼요</string>
+    <string name="guest_benefit_backup">수면 기록 자동 백업</string>
+    <string name="guest_benefit_sync">기기를 바꿔도 이어지는 구독 혜택</string>
+    <string name="guest_local_records_title">%1$d일의 수면 기록이 사라질 수 있어요.</string>
+    <string name="guest_local_records_description">로그인하지 않으면 앱을 삭제하거나 기기를 바꿀 때 모든 데이터가 삭제돼요.</string>
+    <string name="guest_last_used_provider">마지막으로 로그인한 계정이에요</string>
     <string name="mypage_sleep_alarm_setting">취침 및 기상 설정</string>
     <string name="license_content_empty">라이선스 전문이 없어요.</string>
     <string name="app_info_title">앱 정보</string>
     <string name="mypage_app_info">앱 정보</string>
+    <string name="app_info_licenses_title">오픈소스 라이선스</string>
+    <string name="app_info_app_name">솜니웨이브</string>
     <string name="mypage_version_info">버전 정보</string>
     <string name="mypage_premium_cancel">프리미엄 구독 해지</string>
     <string name="mypage_premium_subscribe">프리미엄 구독</string>
@@ -448,13 +534,13 @@
 
     <string name="auth_provider_kakao">카카오</string>
     <string name="auth_provider_google">구글</string>
-    <string name="account_default_nickname">사용자</string>
 
     <string name="account_logout">로그아웃</string>
+    <string name="account_logout_confirm_title">계정에서 로그아웃할까요?</string>
 
     <string name="account_reset_data">데이터 초기화</string>
     <string name="account_reset_data_confirm_title">데이터를 초기화할까요?</string>
-    <string name="account_reset_data_confirm_message">지금까지 쌓인 수면 리포트가 모두 삭제돼요.\n계정과 로그인 정보는 그대로 유지돼요.\n이 작업은 되돌릴 수 없어요.</string>
+    <string name="account_reset_data_confirm_message">지금까지 만든 리포트가 모두 삭제돼요.\n계정은 삭제되지 않고 그대로 유지돼요.\n이 작업은 되돌릴 수 없어요.</string>
     <string name="account_reset_data_action">초기화</string>
     <string name="account_reset_data_success">데이터를 초기화했어요.</string>
 
@@ -464,68 +550,73 @@
     <string name="account_connect_other_method">다른 수단 연결하기</string>
     <string name="account_disconnect">연결 해제</string>
     <string name="account_connect">연결하기</string>
-    <string name="account_nickname_edit">닉네임 수정</string>
-    <string name="account_nickname_save">닉네임 저장</string>
-    <string name="account_nickname_length_error">닉네임은 %1$d~%2$d자여야 해요.</string>
-    <string name="account_nickname_rule_guide">%1$d~%2$d자 · 앞뒤 공백은 저장할 때 지워져요\n다른 사용자가 쓰고 있는 닉네임은 사용할 수 없어요\n한 번 바꾸면 %3$d일 동안 다시 바꿀 수 없어요</string>
-    <string name="account_nickname_updated">닉네임을 바꿨어요.</string>
-    <string name="account_nickname_update_failed">닉네임을 바꾸지 못했어요. 잠시 후 다시 시도해 주세요.</string>
+    <string name="account_member_number_copy">회원번호</string>
+    <string name="account_member_number_copy_description">회원번호 복사</string>
+    <string name="account_member_number_copied">회원번호가 복사되었어요.</string>
+    <string name="account_email_title">이메일</string>
+    <string name="account_email_copy_description">이메일 주소 복사</string>
+    <string name="account_email_copied">이메일 주소가 복사되었어요.</string>
+    <string name="account_email_guest">게스트 계정이에요.</string>
 
 
     <!--<editor-fold desc="회원탈퇴 이유 선택 화면">-->
-    <string name="account_withdraw_reason_title">%1$s님,\n어떤 이유로 떠나시나요?</string>
+    <string name="account_withdraw_reason_title">어떤 이유로 떠나시나요?</string>
 
-    <string name="account_withdraw_reason_accuracy">수면 리포트가 정확하지 않은 것 같아요</string>
-    <string name="account_withdraw_reason_content">수면과 관련된 콘텐츠가 부족해요</string>
-    <string name="account_withdraw_reason_privacy">개인정보와 데이터 보안이 걱정돼요</string>
-    <string name="account_withdraw_reason_other">기타</string>
-    <string name="account_withdraw_other_hint">어떤 점이 아쉬우셨는지 들려주세요 (선택)</string>
+    <string name="account_withdraw_reason_accuracy">수면 리포트가 정확하지 않아요</string>
+    <string name="account_withdraw_reason_content">원하는 수면 콘텐츠나 기능이 부족해요</string>
+    <string name="account_withdraw_reason_inconvenient">앱 사용이 불편해요</string>
+    <string name="account_withdraw_reason_privacy">개인정보와 수면 데이터 보안이 걱정돼요</string>
+    <string name="account_withdraw_reason_disuse">앱을 더 이상 사용하지 않아요</string>
 
-
-    <string name="account_withdraw_solution_accuracy">수면 측정 가이드를 확인해 보세요</string>
-    <string name="account_withdraw_solution_content">카카오톡 채널로 의견을 들려주시면 다음 업데이트에 꼭 담아 볼게요.</string>
-    <string name="account_withdraw_solution_privacy">수면 데이터는 암호화해서 안전하게 지키고 있어요. 계정은 그대로 두고 데이터만 초기화할 수도 있어요.</string>
-    <string name="account_withdraw_solution_other">궁금하거나 불편한 점을 카카오톡 채널로 들려주시면 도와드릴게요.</string>
+    <string name="account_withdraw_solution_accuracy">수면 측정 가이드를 확인해 보세요.</string>
+    <string name="account_withdraw_solution_content">카카오톡 채널로 의견을 들려주시면\n다음 업데이트 때 꼭 담아 볼게요.</string>
+    <string name="account_withdraw_solution_privacy">회원님의 수면 데이터는 기기 내부에만 저장돼요.\n계정은 그대로 두고 데이터만 초기화할 수 있어요.</string>
 
     <string name="account_withdraw_accuracy_action">수면 측정 가이드 보러 가기</string>
     <string name="account_withdraw_content_action">카카오톡 채널로 의견 보내기</string>
+    <string name="account_withdraw_solution_inconvenient">불편했던 점을 카카오톡 채널로 알려주시면\n빠르게 고쳐 드릴게요.</string>
+    <string name="account_withdraw_inconvenient_action">카카오톡 채널로 문의하기</string>
+    <string name="account_withdraw_solution_disuse">잠시 쉬어 가셔도 괜찮아요.\n탈퇴하지 않고 로그아웃만 할 수 있어요.</string>
+    <string name="account_withdraw_disuse_action">로그아웃하기</string>
     <string name="account_withdraw_privacy_action">데이터 초기화하러 가기</string>
-    <string name="account_withdraw_other_action">카카오톡 채널로 이동하기</string>
-    <string name="account_withdraw_immediate_warning">탈퇴 후 7일 동안은 다시 가입할 수 없고, 30일까지는 계정을 다시 살릴 수 있어요. 30일이 지나면 모든 기록이 영구 삭제돼요</string>
+    <string name="account_withdraw_warning_message">탈퇴 후 7일 동안은 로그인과 재가입이 제한돼요.\n30일이 지나기 전에는 이전 데이터를 복구할 수 있어요.\n30일이 지난 후에는 모든 데이터가 영구적으로 삭제돼요.</string>
 
     <string name="account_withdraw_continue">다음</string>
     <!--</editor-fold>-->
 
     <!--<editor-fold desc="회원탈퇴 삭제 안내 화면">-->
     <string name="account_withdraw_confirm_title">정말 탈퇴하시겠어요?</string>
-    <string name="account_withdraw_confirm_subtitle">탈퇴하면 아래 정보가 모두 지워져요.</string>
-    <string name="account_withdraw_loss_info_item_report">수면 기록·리포트</string>
-    <string name="account_withdraw_loss_info_item_music">즐겨찾기 음악</string>
-    <string name="account_withdraw_loss_info_item_alarm">알람·수면 설정</string>
-    <string name="account_withdraw_loss_info_item_account">계정 정보</string>
+    <string name="account_withdraw_confirm_subtitle">탈퇴 전에 아래 내용을 꼭 확인해 주세요.</string>
+    <string name="account_withdraw_loss_info_item_report">수면 기록 및 리포트</string>
+    <string name="account_withdraw_loss_info_item_music">수면 음악 및 재생 설정</string>
+    <string name="account_withdraw_loss_info_item_alarm">기상 알람 및 리마인더 설정</string>
+    <string name="account_withdraw_loss_info_item_account">계정 프로필 및 설정</string>
+    <string name="account_withdraw_loss_info_item_subscription">구독 및 결제 혜택</string>
+    <string name="account_withdraw_loss_info_item_inquiry">고객 문의 내역</string>
     <string name="account_withdraw_loss_detail_report">그동안 쌓아 온 모든 밤의 기록</string>
-    <string name="account_withdraw_loss_detail_music">모아 둔 나만의 수면 음악</string>
-    <string name="account_withdraw_loss_detail_alarm">기상 알람과 취침 알림</string>
-    <string name="account_withdraw_loss_detail_account">프로필과 로그인 연결</string>
+    <string name="account_withdraw_loss_detail_music">모아 둔 나만의 수면 음악과 설정</string>
+    <string name="account_withdraw_loss_detail_alarm">기상 알람과 취침 알림 설정</string>
+    <string name="account_withdraw_loss_detail_account">로그인 연동 정보와 회원번호</string>
+    <string name="account_withdraw_loss_detail_subscription">프리미엄 구독 권한 및 이용 혜택</string>
+    <string name="account_withdraw_loss_detail_inquiry">카카오톡 및 이메일 상담 기록</string>
     <string name="account_withdraw_loss_confirm">지워지는 내용을 모두 확인했어요</string>
-    <string name="account_withdraw_loading">탈퇴를 처리하고 있어요. 잠시만 기다려 주세요</string>
-    <string name="account_withdraw_loss_info_notice">같은 계정으로 다시 가입해도 이전 기록은 복구할 수 없어요.\n(※ 유료구독은 자동으로 해지되지 않으니, 스토어에서 직접 해지해 주세요.)</string>
+    <string name="account_withdraw_loading">탈퇴를 처리하고 있어요.\n잠시만 기다려 주세요.</string>
     <string name="account_withdraw_final">탈퇴하기</string>
     <!--</editor-fold>-->
 
     <!--<editor-fold desc="수면 측정 가이드 안내 화면">-->
     <string name="sleep_guide_title">수면 측정 가이드</string>
     <string name="sleep_guide_phone_title">휴대폰을 베개 옆에 놓아 주세요</string>
-    <string name="sleep_guide_phone_desc">베개 옆 매트리스 위에 두면 뒤척임과 숨소리를 가장 잘 들을 수 있어요.</string>
+    <string name="sleep_guide_phone_desc">휴대폰을 베개 옆에 두면 뒤척이는 소리와 숨소리를 가장 잘 들을 수 있어요.</string>
     <string name="sleep_guide_phone_pending">놓아 두었다면 카드를 눌러 주세요</string>
     <string name="sleep_guide_phone_done">자리를 잘 잡았어요</string>
-    <string name="sleep_guide_battery_title">배터리 사용을 “제한 없음”으로 바꿔 주세요</string>
-    <string name="sleep_guide_battery_desc">절전 기능이 밤사이 측정을 멈추지 않도록 지켜 줘요.</string>
+    <string name="sleep_guide_battery_desc">밤새 수면 측정이 멈추지 않고 설정한 시각에 알람이 울리기 위해 필요해요.\n숨소리나 뒤척이는 소리를 분석할 때에만 배터리를 사용해요.</string>
     <string name="sleep_guide_battery_pending">카드를 누르면 바로 허용할 수 있어요</string>
     <string name="sleep_guide_battery_done">밤새 마음 놓고 측정할 수 있어요</string>
-    <string name="sleep_guide_charger_tip">충전기 연결을 강력히 권장해요. 연결하지 않아도 측정은 할 수 있어요</string>
-    <string name="sleep_guide_charger_tip_low">배터리가 %1$d% 남았어요. 아침까지 측정하려면 충전기 연결을 강력히 권장해요</string>
-    <string name="sleep_guide_all_confirmed">모두 확인했어요</string>
+    <string name="sleep_guide_charger_connected">충전기가 연결되었어요.\n내일 아침까지 안정적인 측정이 가능해요.</string>
+    <string name="sleep_guide_charger_tip">충전기 연결을 권장해요.\n연결하지 않아도 측정은 할 수 있어요.</string>
+    <string name="sleep_guide_charger_tip_low">배터리가 부족해 수면 측정이 종료될 수 있어요.\n끊김 없는 측정을 위해 충전기를 연결해 주세요.</string>
+    <string name="sleep_guide_all_confirmed">확인했어요</string>
     <!--</editor-fold>-->
 
 
@@ -536,15 +627,6 @@
     <string name="legal_quick_nav">빠른 이동</string>
     <string name="legal_effective_date_format">시행일: %1$s · 최종 수정일: %2$s</string>
 
-    <string name="report_concern_format">내가 고른 고민 · %1$s — %2$s</string>
-    <string name="report_concern_latency">잠들기 어려움</string>
-    <string name="report_concern_latency_value">오늘 잠들기까지 %1$d분</string>
-    <string name="report_concern_waking">자다가 자주 깸</string>
-    <string name="report_concern_waking_value">오늘 %1$d번 깼어요</string>
-    <string name="report_concern_noise">작은 소리에도 깸</string>
-    <string name="report_concern_noise_value">오늘 평균 소음 %1$ddB</string>
-    <string name="report_concern_tired">자도 개운하지 않음</string>
-    <string name="report_concern_tired_value">오늘 %1$d시간 %2$d분 잤어요</string>
     <string name="report_interpret_week_title">이번 주 수면 풀이</string>
     <string name="report_interpret_month_title">이번 달 수면 풀이</string>
     <string name="report_interpret_sleep_enough">평균 %1$s 잤어요. 목표(%2$s)를 잘 채웠어요.</string>
@@ -562,6 +644,30 @@
     <string name="report_interpret_minutes">%1$d분</string>
     <string name="report_interpret_hours">%1$d시간</string>
     <string name="report_interpret_hours_minutes">%1$d시간 %2$d분</string>
+    <string name="report_interpret_focus_intro">설문에서 답한 고민과 목표에 맞춰 %1$s부터 살펴봤어요.</string>
+    <string name="report_interpret_topic_sleep">수면 시간</string>
+    <string name="report_interpret_topic_latency">잠드는 데 걸린 시간</string>
+    <string name="report_interpret_topic_wake">밤중에 깬 횟수</string>
+    <string name="report_interpret_topic_noise">밤사이 소음</string>
+    <string name="report_interpret_topic_deep">깊은 잠</string>
+    <string name="report_interpret_topic_regularity">취침 시각의 규칙성</string>
+    <string name="report_interpret_wake">밤마다 평균 %1$s번 깼고, %2$d월 %3$d일이 %4$d번으로 가장 많았어요.</string>
+    <string name="report_interpret_noise">밤사이 평균 소음은 %1$ddB였고, 권장치(45dB)를 넘은 밤은 %2$d일이었어요.</string>
+    <string name="report_interpret_noise_quiet">밤사이 평균 소음은 %1$ddB로, 권장치(45dB) 안에서 조용히 잤어요.</string>
+    <string name="report_interpret_deep">깊은 잠은 평균 %1$s였어요.</string>
+    <string name="report_interpret_deep_up">깊은 잠은 평균 %1$s로, %2$s보다 %3$s 늘었어요.</string>
+    <string name="report_interpret_deep_down">깊은 잠은 평균 %1$s로, %2$s보다 %3$s 줄었어요.</string>
+    <string name="report_interpret_regular">취침 시각이 평균 ±%1$d분 안에서 움직여 규칙적인 편이에요.</string>
+    <string name="report_interpret_irregular">취침 시각이 평균 ±%1$d분씩 오갔어요. 30분 안으로 맞추면 리듬이 더 안정될 수 있어요.</string>
+    <string name="report_interpret_next_week">다음 주</string>
+    <string name="report_interpret_next_month">다음 달</string>
+    <string name="report_interpret_next_goal">%1$s 실천 목표: %2$s</string>
+    <string name="report_interpret_goal_more_sleep">취침 시각을 %1$d분 앞당겨 목표 수면 시간을 채워 보세요.</string>
+    <string name="report_interpret_goal_faster_onset">잠들기 30분 전부터 화면을 멀리해 잠들기까지 %1$d분 안쪽을 목표로 해 보세요.</string>
+    <string name="report_interpret_goal_fewer_wakes">잠들기 2시간 전부터 물·술을 줄여 깬 횟수를 밤마다 %1$d번 이하로 줄여 보세요.</string>
+    <string name="report_interpret_goal_quieter">창문을 닫고 백색소음을 틀어 밤사이 소음을 %1$ddB 아래로 낮춰 보세요.</string>
+    <string name="report_interpret_goal_regular">매일 같은 시각 앞뒤 %1$d분 안에 눕도록 취침 알림을 켜 보세요.</string>
+    <string name="report_interpret_goal_keep">지금 리듬이 좋아요. 같은 취침·기상 시각을 그대로 이어 가 보세요.</string>
     <string name="report_status_point_latency">잠들기까지 오래 걸림</string>
     <string name="report_status_point_waking">자주 깸</string>
     <string name="report_status_point_deep">깊은 잠 부족</string>
@@ -574,9 +680,7 @@
     <string name="report_status_point_high_efficiency">수면 효율 좋음</string>
     <string name="report_status_point_rarely_woke">거의 깨지 않았어요</string>
     <string name="report_range_month">이번 달</string>
-    <string name="report_period_trend_week_title">이번 주 수면 점수 추세</string>
-    <string name="report_period_trend_month_title">이번 달 수면 점수 추세</string>
-    <string name="report_period_trend_average">평균 %1$d점</string>
+    <string name="report_period_trend_selected_score">%1$d점</string>
     <string name="report_period_trend_empty">이 기간에는 아직 측정 기록이 없어요.</string>
     <string name="report_period_compare_week_title">지난 주와 비교</string>
     <string name="report_period_compare_month_title">지난 달과 비교</string>
@@ -590,21 +694,33 @@
     <string name="report_period_metric_latency">잠들기까지 걸린 시간</string>
     <string name="report_period_metric_deep">깊은 잠</string>
     <string name="report_period_metric_wake">밤중에 깬 횟수</string>
+    <string name="report_smart_wake_title">스마트 알람</string>
+    <string name="report_smart_wake_early_lead">얕은 잠에서</string>
+    <string name="report_smart_wake_early_unit">분 일찍 깨웠어요</string>
+    <string name="report_smart_wake_on_time">설정한 시각에 얕은 잠에서 깨웠어요.</string>
+    <string name="report_smart_wake_fallback">깊은 잠이 이어져 설정한 시각에 깨웠어요.</string>
+    <string name="report_smart_wake_reason_stage">수면 단계로 얕은 잠을 찾았어요.</string>
+    <string name="report_smart_wake_reason_movement">뒤척임</string>
+    <string name="report_smart_wake_reason_heart">심박 상승</string>
+    <string name="report_smart_wake_reason_breath">호흡 변화</string>
+    <string name="report_smart_wake_reason_light">밝아짐</string>
     <string name="insight_wake_title">밤사이 깬 순간과 원인</string>
-    <string name="insight_wake_tap_hint">시간을 누르면 소음 그래프에서 그 순간을 보여 드려요</string>
+    <string name="report_premium_wake_insight_title">수면 중 깬 원인과 맞춤 수면 개선 조언</string>
+    <string name="insight_wake_tap_hint">시간을 누르면 소음 그래프에서 그 순간을 보여 드려요.</string>
     <string name="insight_wake_row_time">%1$s:%2$s · %3$d분 깸</string>
-    <string name="insight_wake_cause_noise">직전에 큰 소리(%1$ddB)가 있었어요 — 소음 때문일 수 있어요</string>
-    <string name="insight_wake_cause_unknown">뚜렷한 원인은 보이지 않았어요 (뒤척임이나 자연스러운 깸일 수 있어요)</string>
+    <string name="insight_wake_cause_noise">직전에 큰 소리(%1$ddB)가 있었어요 — 소음 때문일 수 있어요.</string>
+    <string name="insight_wake_cause_unknown">뚜렷한 원인은 보이지 않았어요.</string>
+    <string name="insight_wake_cause_light">직전에 주변이 밝아졌어요 — 빛 때문일 수 있어요.</string>
+    <string name="insight_wake_cause_movement">깨기 직전에 뒤척임이 있었어요.</string>
+    <string name="insight_wake_cause_natural">꿈꾸는 잠(REM)이 끝나며 자연스럽게 깬 것 같아요.</string>
+    <string name="insight_wake_summary">%1$d번 깬 중 %2$d번은 원인을 찾았어요.</string>
     <string name="insight_wake_cause_none">잠든 뒤 깬 순간이 없었어요.</string>
-    <string name="home_sleep_debt_title">최근 7일 수면 빚</string>
-    <string name="home_sleep_debt_value">%1$d시간 %2$d분 부족해요</string>
-    <string name="home_sleep_debt_none">빚진 잠이 없어요. 잘하고 있어요!</string>
-    <string name="home_sleep_debt_bedtime">오늘은 %1$s:%2$s에 누워 보세요</string>
-    <string name="home_sleep_debt_reminder_action">알림 받기</string>
-    <string name="home_sleep_debt_reminder_set">알림을 맞춰 뒀어요</string>
-    <string name="alarm_volume_hint_off">소리가 꺼져 있어서 알람을 들을 수 없어요</string>
-    <string name="alarm_volume_hint_very_low">소리가 아주 작아요. 알람을 놓칠 수도 있어요</string>
-    <string name="alarm_volume_hint_mid">적당한 크기예요. 조용한 방이라면 충분해요</string>
-    <string name="alarm_volume_hint_high">넉넉한 크기예요. 웬만한 곳에서도 잘 들려요</string>
-    <string name="alarm_volume_hint_max">가장 큰 소리예요. 확실하게 깨워 드릴게요</string>
+    <string name="alarm_volume_hint_vibration_off">소리 없이 깨고 싶다면 상단의 '진동'을 켜주세요.</string>
+    <string name="alarm_volume_hint_vibration_on">볼륨을 높이려면 상단의 '진동'을 꺼주세요.</string>
+    <string name="alarm_vibration_label">진동</string>
+    <string name="alarm_volume_hint_very_low">소리가 아주 작아요. 알람을 놓칠 수도 있어요.</string>
+    <string name="alarm_volume_hint_mid">적당한 크기예요. 조용한 방이라면 충분해요.</string>
+    <string name="alarm_volume_hint_high">넉넉한 크기예요. 웬만한 곳에서도 잘 들려요.</string>
+    <string name="alarm_volume_hint_max">가장 큰 소리예요. 확실하게 깨워 드릴게요.</string>
+    <string name="report_chart_no_data">아직 주변 소음 기록이 없어요.</string>
 </resources>

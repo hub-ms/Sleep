@@ -1,0 +1,373 @@
+package com.somniwave.app.ui.component
+
+import androidx.compose.ui.text.style.TextAlign
+import com.somniwave.app.resources.music_timer_auto_end
+import com.somniwave.app.resources.music_timer_end_after
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.basicMarquee
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.dp
+import com.somniwave.app.domain.model.SeedMusic
+import com.somniwave.app.enum_.MusicCategory
+import com.somniwave.app.resources.Res
+import com.somniwave.app.resources.ic_pause
+import com.somniwave.app.resources.ic_play
+import com.somniwave.app.resources.ic_timer
+import com.somniwave.app.resources.music_pause
+import com.somniwave.app.resources.music_play
+import com.somniwave.app.resources.music_timer_auto_stop
+import com.somniwave.app.resources.music_timer_minutes_format
+import com.somniwave.app.resources.music_timer_settings
+import com.somniwave.app.ui.music.MusicContract
+import com.somniwave.app.ui.theme.IconSize
+import com.somniwave.app.ui.theme.SleepTheme
+import com.somniwave.app.ui.theme.SleepTheme.surface
+import com.somniwave.app.ui.theme.body
+import com.somniwave.app.ui.theme.caption
+import com.somniwave.app.ui.theme.title
+import com.somniwave.app.util.DateTimeUtil.formatSleepMusicSeconds
+import com.somniwave.app.util.ResourceMapper
+import org.jetbrains.compose.resources.painterResource
+import org.jetbrains.compose.resources.stringResource
+
+/**
+ * 카드 전체 높이. **선택 여부와 무관하게 고정한다.**
+ *
+ * 예전에는 곡을 고르지 않았을 때는 글자 두 줄짜리 짧은 카드였다가, 고르면 아트워크가
+ * 붙으면서 카드가 두 배 넘게 길어졌다. 홈 화면은 이 카드 아래에 "수면 시작" 버튼이 있어서,
+ * 카드가 자라는 만큼 버튼이 아래로 밀렸다 — 작은 화면에서는 화면 밖으로 나갔다.
+ *
+ * 아래 [ARTWORK_HEIGHT]·[TEXT_ROW_HEIGHT] 는 이 값을 상단 2/3·하단 1/3 로 나눈 것이다 —
+ * 합이 이 값과 정확히 같아야 한다(예전엔 120+90=210dp 콘텐츠가 150dp 카드에 눌려 잘렸다).
+ */
+internal val CARD_HEIGHT = 240.dp
+
+/** 아트워크가 차지하는 높이. 나머지는 제목·종료 타이머·재생 시간 한 줄이 쓴다. */
+private val ARTWORK_HEIGHT = 192.dp
+
+/** 제목·종료 타이머·재생 시간 한 줄의 높이. */
+private val TEXT_ROW_HEIGHT = 48.dp
+
+/**
+ * 홈 화면 미니 플레이어 바를 대체하는 축소 카드 높이. 예전 미니 플레이어 바(아이콘+제목+
+ * 재생/설정 버튼 한 줄)와 비슷한 높이를 유지하면서 아트워크를 아주 작게만 보여준다.
+ * [COMPACT_ARTWORK_HEIGHT] + [COMPACT_TEXT_ROW_HEIGHT]의 합과 정확히 같아야 한다.
+ */
+internal val COMPACT_CARD_HEIGHT = 136.dp
+private val COMPACT_ARTWORK_HEIGHT = 96.dp
+// 제목·종료 타이머·재생 시간 한 줄만 들어간다(북마크는 아트워크 위로 옮겼다).
+private val COMPACT_TEXT_ROW_HEIGHT = 40.dp
+
+/**
+ * 측정 화면용 낮은 카드. 예전엔 [CARD_HEIGHT](240dp)를 그대로 써서 작은 화면에서 아래 "위로 밀어서
+ * 수면 종료" 바가 화면 밖으로 밀렸다. 아트워크를 줄여 카드 높이를 약 2/3 로 낮춘다.
+ * [REDUCED_ARTWORK_HEIGHT] + [REDUCED_TEXT_ROW_HEIGHT] 의 합과 정확히 같아야 한다.
+ */
+internal val REDUCED_CARD_HEIGHT = 160.dp
+private val REDUCED_ARTWORK_HEIGHT = 120.dp
+private val REDUCED_TEXT_ROW_HEIGHT = 40.dp
+
+/**
+ * @param fixedHeight 곡 선택 여부와 무관하게 [CARD_HEIGHT] 로 높이를 묶는다. 이 카드 아래에
+ *   위치가 고정이어야 하는 것(홈의 "수면 시작" 버튼)이 있을 때만 켠다. 끄면 내용만큼만
+ *   차지한다(측정 화면).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun CurrentMusicCard(
+    musicState: MusicContract.State,
+    elapsedSleepMusicSeconds: Int,
+    onTogglePlaying: () -> Unit,
+    onToggleFavorite: (SeedMusic) -> Unit = {},
+    fixedHeight: Boolean = false,
+    onSendIntent: (MusicContract.Intent) -> Unit = {},
+    // 홈 화면이 예전 미니 플레이어 바 대신 이 카드를 재사용할 때 쓰는 축소 모드.
+    compact: Boolean = false,
+    // 측정 화면용 낮은 카드([REDUCED_CARD_HEIGHT]). fixedHeight 보다 우선한다.
+    reduced: Boolean = false,
+) {
+    val selectedMusic = musicState.selectedMusic
+    var showTimerSheet by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                when {
+                    compact -> Modifier.height(COMPACT_CARD_HEIGHT)
+                    reduced -> Modifier.height(REDUCED_CARD_HEIGHT)
+                    fixedHeight -> Modifier.height(CARD_HEIGHT)
+                    else -> Modifier
+                }
+            )
+            .background(color = surface, shape = RoundedCornerShape(16.dp))
+            .clip(RoundedCornerShape(16.dp)),
+        shape = RoundedCornerShape(16.dp),
+        color = Color.Transparent
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            SelectedMusicContent(
+                music = selectedMusic,
+                isPlaying = musicState.isPlaying,
+                elapsedSeconds = elapsedSleepMusicSeconds,
+                onTogglePlaying = onTogglePlaying,
+                onToggleFavorite = onToggleFavorite,
+                onOpenTimerSettings = { showTimerSheet = true },
+                compact = compact,
+                reduced = reduced,
+                musicState = musicState,
+            )
+        }
+    }
+
+    if (showTimerSheet) {
+        SleepBottomSheet(onDismissRequest = { showTimerSheet = false }) {
+            MusicTimerSheetContent(
+                musicState = musicState,
+                onSendIntent = onSendIntent,
+            )
+        }
+    }
+}
+
+/** 선택한 곡의 아트워크·제목·재생 버튼·경과 시간. */
+@Composable
+private fun SelectedMusicContent(
+    music: SeedMusic,
+    isPlaying: Boolean,
+    elapsedSeconds: Int,
+    onTogglePlaying: () -> Unit,
+    onToggleFavorite: (SeedMusic) -> Unit,
+    onOpenTimerSettings: () -> Unit,
+    compact: Boolean = false,
+    reduced: Boolean = false,
+    musicState: MusicContract.State,
+) {
+    val title = stringResource(ResourceMapper.getMusicTitleRes(music.musicName))
+    val artworkHeight = when {
+        compact -> COMPACT_ARTWORK_HEIGHT
+        reduced -> REDUCED_ARTWORK_HEIGHT
+        else -> ARTWORK_HEIGHT
+    }
+    val textRowHeight = when {
+        compact -> COMPACT_TEXT_ROW_HEIGHT
+        reduced -> REDUCED_TEXT_ROW_HEIGHT
+        else -> TEXT_ROW_HEIGHT
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(artworkHeight)
+            .clickable {
+                onTogglePlaying()
+            }
+        ,
+        contentAlignment = Alignment.Center
+    ) {
+        Image(
+            painter = painterResource(ResourceMapper.getMusicImageRes(music.imageName)),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            // 🐛 버그 수정: 네 모서리를 다 둥글게 자르면, 바로 아래 붙는 제목/재생시간
+            // 영역(사각형 블러 배경)과 만나는 하단 좌우에 카드 배경색이 작게 비쳐
+            // 이미지가 중간에 끊긴 것처럼 보였다. 위쪽 모서리만 둥글게 둔다 — 카드
+            // 전체는 바깥 Surface가 이미 한 번 더 둥글게 클립하므로 바깥 테두리는
+            // 그대로 둥글다.
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+        )
+        IconButton(
+            onClick = onTogglePlaying,
+            modifier = Modifier
+                .size(if (reduced || compact) 48.dp else 64.dp)
+                .background(SleepTheme.background.copy(0.4f), CircleShape)
+        ) {
+            Icon(
+                painter = painterResource(if (isPlaying) Res.drawable.ic_pause else Res.drawable.ic_play),
+                contentDescription = stringResource(
+                    if (isPlaying) Res.string.music_pause else Res.string.music_play
+                ),
+                tint = SleepTheme.iconPrimary,
+                modifier = Modifier.size(if (reduced || compact) IconSize.Default else IconSize.Large)
+            )
+        }
+        // 정사각 음악 썸네일과 같은 자리·같은 모양(오른쪽 위, primary, 즐겨찾기면 blur 채운 아이콘).
+        FavoriteBookmarkButton(
+            isFavorite = music.isFavorite,
+            onClick = { onToggleFavorite(music) },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp),
+        )
+    }
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Image(
+            painter = painterResource(ResourceMapper.getMusicImageRes(music.imageName)),
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.matchParentSize().blur(24.dp)
+        )
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            SleepTheme.background.copy(alpha = 0.5f),
+                            SleepTheme.background.copy(alpha = 0.8f)
+                        )
+                    )
+                )
+        )
+        // 한 줄: 제목 | 종료 타이머(시계 + "~분 후 종료") | 재생 시간.
+        // 종료 타이머 설정을 시계 아이콘 옆에 고정 문구로 보여 준다("30분 후 종료" / "자동 종료").
+        val timerLabel = when {
+            musicState.isAutoStopEnabled -> stringResource(Res.string.music_timer_auto_end)
+            musicState.timerMinutes != null ->
+                stringResource(Res.string.music_timer_end_after, musicState.timerMinutes)
+            else -> null
+        }
+        Row(
+            modifier = Modifier
+                .height(textRowHeight)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(
+                text = title,
+                color = SleepTheme.textPrimary,
+                style = MaterialTheme.typography.body,
+                maxLines = 1,
+                modifier = Modifier
+                    .weight(1f)
+                    .basicMarquee()
+            )
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(50))
+                    .clickable(onClick = onOpenTimerSettings)
+                    .padding(vertical = 4.dp, horizontal = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    painter = painterResource(Res.drawable.ic_timer),
+                    contentDescription = stringResource(Res.string.music_timer_settings),
+                    tint = SleepTheme.iconPrimary,
+                    modifier = Modifier.size(IconSize.Default)
+                )
+                if (timerLabel != null) {
+                    Text(
+                        text = timerLabel,
+                        style = MaterialTheme.typography.caption,
+                        color = SleepTheme.textSecondary,
+                        maxLines = 1,
+                    )
+                }
+            }
+            Text(
+                text = formatSleepMusicSeconds(elapsedSeconds),
+                color = SleepTheme.textSecondary,
+                style = MaterialTheme.typography.caption,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+/** [MusicTimerSheetContent]의 종료 타이머 칩 옵션. */
+private enum class TimerChipOption(val minutes: Int?) {
+    M15(15),
+    M30(30),
+    M60(60),
+    AUTO(null),
+}
+
+/**
+ * [CurrentMusicCard]의 종료 타이머 설정 바텀시트 내용.
+ *
+ * 다른 화면(홈 미니 플레이어, 음악 탭)에서도 재사용할 수 있도록 internal로 공개한다.
+ */
+@Composable
+internal fun MusicTimerSheetContent(
+    musicState: MusicContract.State,
+    onSendIntent: (MusicContract.Intent) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 8.dp)
+            .padding(bottom = 24.dp),
+    ) {
+        Text(
+            text = stringResource(Res.string.music_timer_settings),
+            style = MaterialTheme.typography.title,
+            color = SleepTheme.textPrimary,
+            modifier = Modifier.padding(bottom = 16.dp),
+        )
+
+        val selectedTimerOption = if (musicState.isAutoStopEnabled) {
+            TimerChipOption.AUTO
+        } else {
+            TimerChipOption.entries.firstOrNull { it.minutes == musicState.timerMinutes }
+        }
+        PillChipGroup(
+            items = TimerChipOption.entries,
+            selectedItem = selectedTimerOption,
+            onSelectItem = { option ->
+                if (option == TimerChipOption.AUTO) {
+                    onSendIntent(MusicContract.Intent.SetAutoStopTimer)
+                } else {
+                    onSendIntent(MusicContract.Intent.SetTimer(option.minutes))
+                }
+            },
+            modifier = Modifier
+                .align(Alignment.CenterHorizontally)
+                .padding(top = 8.dp, bottom = 20.dp),
+        ) { option ->
+            when (option) {
+                TimerChipOption.AUTO -> stringResource(Res.string.music_timer_auto_stop)
+                else -> stringResource(Res.string.music_timer_minutes_format, option.minutes!!)
+            }
+        }
+    }
+}

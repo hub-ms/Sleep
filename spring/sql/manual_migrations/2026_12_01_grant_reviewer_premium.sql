@@ -15,9 +15,10 @@
 BEGIN;
 
 INSERT INTO subscriptions
-    (user_id, product_id, purchase_token, order_id, status, start_time, expiry_time, auto_renewing, updated_at)
-SELECT user_id, 'somniwave_premium', 'manual-grant-store-reviewer', 'MANUAL-STORE-REVIEWER',
-       'ACTIVE', now(), TIMESTAMP '2027-03-31 23:59:59', false, now()
+    (user_id, product_id, purchase_token, status, expiry_time, auto_renewing, updated_at)
+-- order_id·start_time 은 2026-12-02 step2 에서 삭제된 컬럼이라 넣지 않는다.
+SELECT user_id, 'somniwave_premium', 'manual-grant-store-reviewer',
+       'ACTIVE', TIMESTAMP '2027-03-31 23:59:59', false, now()
 FROM users
 WHERE email = :'reviewer_email' AND is_deleted = false
 ON CONFLICT (purchase_token) DO UPDATE

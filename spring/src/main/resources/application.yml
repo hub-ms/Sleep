@@ -3,9 +3,14 @@ spring:
     import: optional:file:.env[.properties]
   datasource:
     driver-class-name: org.postgresql.Driver
-    url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME}
+    # 운영(Cloud Run)은 DB_SSLMODE=require. Cloud SQL 은 "SSL 연결만 허용"으로 강제돼 있다.
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME}?sslmode=${DB_SSLMODE:prefer}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
+    hikari:
+      # 인스턴스당 풀 × Cloud Run maxScale(4) 가 Cloud SQL max_connections(공유코어 ≈25)보다 작아야 한다.
+      maximum-pool-size: ${DB_POOL_SIZE:4}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
   jpa:
     database-platform: org.hibernate.dialect.PostgreSQLDialect
     # 기본값 true 면 뷰 렌더링 중에도 DB 커넥션을 붙들고 있어, 부하가 몰릴 때 커넥션 풀이
@@ -34,7 +39,7 @@ logging:
   file:
     encoding: UTF-8
   level:
-    com.soundsleeper.app: ${LOG_LEVEL_APP:INFO}
+    com.somniwave.app: ${LOG_LEVEL_APP:INFO}
 
 # 플랫폼 헬스체크용. health 만 노출한다 - env/beans/configprops 까지 열면 설정값이 샌다.
 management:
@@ -77,10 +82,16 @@ app:
     rtdn-audience: ${GOOGLE_PLAY_RTDN_AUDIENCE:}
     rtdn-allowed-service-account-email: ${GOOGLE_PLAY_RTDN_SA_EMAIL:}
   pricing:
-    # 신가 전환 시각(ISO-8601, 예: 2026-12-01T00:00:00Z). 비어 있으면 전원 구가 대상이라
-    # 신가 전환 전까지는 기존 동작과 같다.
-    legacy-cutoff-at: ${PRICING_LEGACY_CUTOFF_AT:}
+    # 가입(또는 게스트 시작)부터 얼리버드 오퍼로 결제할 수 있는 시간. QA 때만 PT5M 처럼 줄인다.
+    early-bird-window: ${PRICING_EARLY_BIRD_WINDOW:PT24H}
   google-oauth:
     # Android CredentialManager(GetGoogleIdOption.setServerClientId)와 같은 값을 넣어야
     # 한다 — local.properties의 google.oauth.client.id와 동일.
     client-id: ${GOOGLE_OAUTH_CLIENT_ID}
+  reviewer:
+    # 스토어 심사관 전용 로그인. 심사 제출 직전에만 true, 승인 후 false.
+    login-enabled: ${REVIEWER_LOGIN_ENABLED:false}
+    # 로그인할 수 있는 유일한 이메일. 비밀번호는 Firebase Authentication 이 검증한다.
+    allowed-email: ${REVIEWER_EMAIL:}
+    # Identity Toolkit API 로만 제한한 서버 전용 키(Secret Manager 로 주입).
+    firebase-web-api-key: ${FIREBASE_WEB_API_KEY:}

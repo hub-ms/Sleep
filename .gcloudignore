@@ -20,3 +20,11 @@ spring/src/main/resources/*.json
 # Cloud Build 가 .git 내부(히스토리에 남은 대용량 blob 9GB)까지
 # 업로드하지 않도록 명시적으로 막는다.
 .git/
+
+# 비밀값이 든 로컬 파일은 빌드 컨텍스트로 올리지 않는다(12-08 추가).
+local.properties
+**/local.properties
+androidApp/google-services*.json
+shared/google-services*.json
+*.jks
+*.keystore

@@ -1,6 +1,8 @@
 package com.somniwave.app.repository_new
 
 import com.somniwave.app.entity_new.SleepSessionSyncEntity
+import org.springframework.data.domain.Pageable
+import org.springframework.data.domain.Slice
 import org.springframework.data.jpa.repository.JpaRepository
 import org.springframework.data.jpa.repository.Modifying
 import org.springframework.data.jpa.repository.Query
@@ -13,6 +15,9 @@ interface SleepSessionSyncJpaRepository : JpaRepository<SleepSessionSyncEntity, 
 
     /** (사용자, 클라이언트 세션 ID) 쌍으로 기존 백업을 찾는다. 동기화 upsert 판단에 쓴다. */
     fun findByUserIdAndSessionId(userId: Long, sessionId: String): SleepSessionSyncEntity?
+
+    /** 사용자 백업을 오래된 것부터 페이지 단위로 읽는다(앱의 기록 복원 `GET /sleep/sessions`). */
+    fun findByUserIdOrderByIdAsc(userId: Long, pageable: Pageable): Slice<SleepSessionSyncEntity>
 
     /**
      * 사용자 본인의 세션 하나만 지운다. userId 조건을 함께 걸어 다른 사용자의 기록은 지울 수 없다.

@@ -67,4 +67,20 @@ class SleepSessionSyncServiceTest {
         assertThrows(IllegalArgumentException::class.java) { service.upsert(1L, body("""{"updatedAt":1}""")) }
         assertThrows(IllegalArgumentException::class.java) { service.upsert(1L, body("""{"sessionId":"s"}""")) }
     }
+
+    @Test
+    fun `목록 조회는 저장된 본문을 그대로 이어 붙이고 다음 페이지 여부를 알려준다`() {
+        val rows = listOf(
+            SleepSessionSyncEntity(userId = 1L, sessionId = "a", dateText = "2026-12-01", updatedAt = 1, payloadJson = """{"sessionId":"a"}"""),
+            SleepSessionSyncEntity(userId = 1L, sessionId = "b", dateText = "2026-12-02", updatedAt = 2, payloadJson = """{"sessionId":"b"}"""),
+        )
+        `when`(repository.findByUserIdOrderByIdAsc(1L, org.springframework.data.domain.PageRequest.of(0, 2)))
+            .thenReturn(org.springframework.data.domain.SliceImpl(rows, org.springframework.data.domain.PageRequest.of(0, 2), true))
+
+        val json = mapper.readTree(service.listPage(1L, 0, 2))
+
+        assertEquals(2, json["sessions"].size())
+        assertEquals("b", json["sessions"][1]["sessionId"].asText())
+        assertEquals(true, json["hasNext"].asBoolean())
+    }
 }

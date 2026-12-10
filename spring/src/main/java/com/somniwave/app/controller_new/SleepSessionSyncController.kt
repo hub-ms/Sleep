@@ -4,11 +4,14 @@ import com.fasterxml.jackson.core.JacksonException
 import com.fasterxml.jackson.module.kotlin.jacksonObjectMapper
 import com.somniwave.app.service_new.SleepSessionSyncService
 import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.security.core.annotation.AuthenticationPrincipal
 import org.springframework.security.core.userdetails.User
+import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
+import org.springframework.web.bind.annotation.RequestParam
 import org.springframework.web.bind.annotation.RestController
 
 /**
@@ -46,5 +49,19 @@ class SleepSessionSyncController(
         }
         sleepSessionSyncService.upsert(principal.username.toLong(), body)
         return ResponseEntity.ok().build()
+    }
+
+    /**
+     * 백업한 세션을 페이지 단위로 돌려준다. 앱이 다시 로그인했거나 로그인 수단을 바꿨을 때
+     * 로컬 DB를 서버 기록으로 채우는 데 쓴다. 본인(userId) 기록만 읽는다.
+     */
+    @GetMapping("/sleep/sessions", produces = [MediaType.APPLICATION_JSON_VALUE])
+    fun listSessions(
+        @AuthenticationPrincipal principal: User?,
+        @RequestParam(defaultValue = "0") page: Int,
+        @RequestParam(defaultValue = "50") size: Int,
+    ): ResponseEntity<String> {
+        if (principal == null) return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build()
+        return ResponseEntity.ok(sleepSessionSyncService.listPage(principal.username.toLong(), page, size))
     }
 }

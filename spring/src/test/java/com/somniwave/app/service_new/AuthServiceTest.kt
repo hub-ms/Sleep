@@ -282,6 +282,24 @@ class AuthServiceTest {
         assertEquals(null, user.deletedAt)
     }
 
+    @Test
+    fun `이메일이 있는 카카오 전용 계정에 구글이 연결된 것으로 나오지 않는다`() {
+        val user = UserEntity(userId = 41L, email = "k@kakao.com", nickname = "n")
+        `when`(authInfoJpaRepository.findAllByUser_UserId(41L))
+            .thenReturn(listOf(AuthInfoEntity(provider = AuthProvider.KAKAO, authId = "k-41", user = user)))
+
+        assertEquals(setOf(AuthProvider.KAKAO), authService.connectedAuthMethods(user))
+    }
+
+    @Test
+    fun `구글 행을 지운 뒤에는 연결 목록에서 구글이 빠진다`() {
+        val user = UserEntity(userId = 42L, email = "g@gmail.com", nickname = "n")
+        val kakao = AuthInfoEntity(provider = AuthProvider.KAKAO, authId = "k-42", user = user)
+        `when`(authInfoJpaRepository.findAllByUser_UserId(42L)).thenReturn(listOf(kakao))
+
+        assertEquals(setOf(AuthProvider.KAKAO), authService.connectedAuthMethods(user))
+    }
+
     private companion object {
         /** NicknameGenerator 형식: 한글 단어 둘 + 32자 문자셋 4자리. */
         val GENERATED = Regex("^[가-힣]{2,8}[0-9A-HJKMNP-TV-Z]{4}$")

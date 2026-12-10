@@ -59,8 +59,8 @@ class AuthService(
         val now = LocalDateTime.now()
         // deletedAt 이 없는 예전 데이터는 deleteAfter(탈퇴+7일)에서 거꾸로 계산한다.
         val deletedAt = user.deletedAt
-            ?: user.deleteAfter?.minusDays(WithdrawalPolicy.REJOIN_BLOCK_DAYS)
-            ?: now.minusDays(WithdrawalPolicy.REJOIN_BLOCK_DAYS)
+            ?: user.deleteAfter?.minus(WithdrawalPolicy.rejoinBlock)
+            ?: now.minus(WithdrawalPolicy.rejoinBlock)
         val rejoinAt = WithdrawalPolicy.rejoinAvailableAt(deletedAt)
         val restorableUntil = WithdrawalPolicy.restorableUntil(deletedAt)
 
@@ -375,12 +375,14 @@ class AuthService(
      * 한 곳에 모았다. 예전에는 서버는 social_info 행 수를, 앱은 자기 메모리에 쌓인 집합을
      * 각자 보고 있어서, 정상 해제가 409 로 막히거나 비활성 버튼이 되는 일이 생겼다.
      *
-     * 비정규화 값인 user.connectedProviders 는 믿지 않는다. 실제 자격증명 행과 이메일
-     * 인증 여부만으로 판단한다.
+     * 비정규화 값인 user.connectedProviders 는 믿지 않는다. 실제 자격증명(social_info) 행만 본다.
+     *
+     * 예전에는 "이메일이 있으면 GOOGLE" 을 더했다. 그런데 카카오도 이메일을 주므로 카카오만 쓰는 계정에
+     * 구글이 연결된 것처럼 보였고, 구글 행을 지운 뒤에도 구글이 계속 "연결됨" 으로 남아 다시 누르면
+     * 400(연결되지 않은 로그인 수단)이 났다. 모든 로그인 경로(소셜·연결·심사관)가 행을 만들므로 행만으로 충분하다.
      */
     fun connectedAuthMethods(user: UserEntity): Set<AuthProvider> =
-        authInfoJpaRepository.findAllByUser_UserId(user.userId).map { it.provider }.toSet() +
-            (if (user.email != null) setOf(AuthProvider.GOOGLE) else emptySet())
+        authInfoJpaRepository.findAllByUser_UserId(user.userId).map { it.provider }.toSet()
     /** 해제 가드용으로 남은 로그인 수단 개수를 센다. */
     private fun authMethodCount(user: UserEntity): Long =
         connectedAuthMethods(user).size.toLong()

@@ -38,7 +38,7 @@ class UserDeletionScheduler(
 ) {
     private val log = LoggerFactory.getLogger(UserDeletionScheduler::class.java)
 
-    @Scheduled(cron = "0 0 3 * * *")
+    @Scheduled(cron = "\${withdrawal.deletion-cron:0 0 3 * * *}")
     fun runDaily() = purgeAll("daily")
 
     /** 기동 때 한 번. 실패해도 서버 기동은 막지 않는다. */
@@ -57,7 +57,7 @@ class UserDeletionScheduler(
     fun deleteExpiredUsers(): Int {
         val now = timeProvider()
         val targets = userJpaRepository.findAllByIsDeletedTrueAndDeletedAtBefore(
-            now.minusDays(WithdrawalPolicy.RETENTION_DAYS)
+            now.minus(WithdrawalPolicy.retention)
         )
         if (targets.isEmpty()) {
             log.info("[Purge] 영구 삭제할 탈퇴 계정이 없습니다.")

@@ -3,6 +3,7 @@ package com.somniwave.app.service_new
 import com.fasterxml.jackson.databind.JsonNode
 import com.somniwave.app.entity_new.SleepSessionSyncEntity
 import com.somniwave.app.repository_new.SleepSessionSyncJpaRepository
+import org.springframework.data.domain.PageRequest
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
@@ -52,5 +53,21 @@ class SleepSessionSyncService(
         existing.payloadJson = payloadJson
         existing.syncedAt = Instant.now()
         repository.save(existing)
+    }
+
+    /**
+     * 사용자 백업을 한 페이지 읽어 `{"sessions":[...],"hasNext":bool}` JSON 문자열로 돌려준다.
+     * 저장된 본문은 앱이 보낸 JSON 그대로이므로 다시 파싱하지 않고 이어 붙인다.
+     */
+    @Transactional(readOnly = true)
+    fun listPage(userId: Long, page: Int, size: Int): String {
+        val safeSize = size.coerceIn(1, MAX_PAGE_SIZE)
+        val slice = repository.findByUserIdOrderByIdAsc(userId, PageRequest.of(page.coerceAtLeast(0), safeSize))
+        val items = slice.content.joinToString(",") { it.payloadJson }
+        return """{"sessions":[$items],"hasNext":${slice.hasNext()}}"""
+    }
+
+    companion object {
+        const val MAX_PAGE_SIZE = 100
     }
 }

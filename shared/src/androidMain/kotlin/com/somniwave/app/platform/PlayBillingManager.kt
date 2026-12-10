@@ -241,23 +241,18 @@ actual class PlayBillingManager(context: Context) {
     /**
      * 이 상품(base plan)에서 화면에 올릴 수 있는 오퍼들. 조회와 구매가 같은 목록을 써야 planId 가 어긋나지 않는다.
      *
-     * KMP SDK 는 전체 목록 대신 기본 요금제·첫 무료체험·첫 할인·기본 오퍼만 내준다. 얼리버드 오퍼도 첫 phase 가
-     * 무료라 `freeTrial`/`defaultOffer` 자리를 얼리버드가 차지하면 일반 체험 오퍼가 목록에서 빠질 수 있다 —
-     * 그래서 두 오퍼는 Play Console 태그(free-trial, early-bird)로 따로 집어 온다.
+     * KMP SDK 는 전체 목록 대신 기본 요금제·첫 무료체험·첫 할인·기본 오퍼만 내준다. 일반 체험 오퍼는
+     * Play Console 태그(free-trial)로 따로 집어 온다. 사용자별 오퍼(옛 얼리버드)는 고르지 않는다 —
+     * 파운더스 특별가는 base plan 가격 자체다(12-11 정책).
      */
     private fun StoreProduct.subscriptionOptionCandidates(): List<SubscriptionOption> = buildList {
         val options = subscriptionOptions ?: return@buildList
         options.basePlan?.let(::add)
         addAll(options.withTag(FREE_TRIAL_OFFER_TAG))
-        addAll(options.withTag(BillingProducts.EARLY_BIRD_OFFER_TAG))
         options.freeTrial?.let(::add)
         options.introOffer?.let(::add)
         options.defaultOffer?.let(::add)
     }.distinctBy { it.id }
-
-    private val SubscriptionOption.isEarlyBirdOffer: Boolean
-        get() = BillingProducts.EARLY_BIRD_OFFER_TAG in tags ||
-            id.substringAfter(':', "") == BillingProducts.EARLY_BIRD_OFFER_ID
 
     /** RevenueCat 구독 옵션을 화면용 상품 정보로 바꾼다. 정가 단계가 없으면 null. */
     private fun SubscriptionOption.toDomain(
@@ -309,8 +304,6 @@ actual class PlayBillingManager(context: Context) {
 
             introCycleCount =
                 introPhase?.billingCycleCount,
-
-            isEarlyBird = isEarlyBirdOffer,
         )
     }
 

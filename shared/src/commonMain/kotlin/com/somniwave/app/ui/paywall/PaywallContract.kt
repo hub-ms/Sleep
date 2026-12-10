@@ -35,8 +35,6 @@ object PaywallContract {
         object RestoreClicked : Intent()
         /** 오류 문구를 닫는다. */
         object DismissError : Intent()
-        /** 화면의 카운트다운이 0이 됐다. 정가 페이월로 다시 읽는다. */
-        object EarlyBirdExpired : Intent()
     }
 
     /** 페이월의 일회성 결과. */

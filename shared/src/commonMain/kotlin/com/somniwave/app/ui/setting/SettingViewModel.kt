@@ -91,9 +91,6 @@ class SettingViewModel(
             is SettingContract.Intent.LoadEarlyBirdStatus -> {
                 loadEarlyBirdStatus(intent.isGuest)
             }
-            SettingContract.Intent.EarlyBirdExpired -> {
-                _state.update { it.copy(earlyBird = null) }
-            }
         }
     }
     // Play 구독 관리 화면은 외부 브라우저로 열리기 때문에, 거기서 해지/변경한 결과가

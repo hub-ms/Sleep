@@ -243,7 +243,7 @@ class SubscriptionServiceTest {
 
     @Test
     fun `창 안에서 산 얼리버드는 오퍼만 기록하고 위반이 아니다`() {
-        val entity = verifyEarlyBird(signup.plusSeconds(23 * 3600))
+        val entity = verifyEarlyBird(signup.plusSeconds(364L * 86400))
 
         assertEquals(EARLY_BIRD_OFFER_ID, entity.offerId)
         assertFalse(entity.earlyBirdViolation)
@@ -251,7 +251,7 @@ class SubscriptionServiceTest {
 
     @Test
     fun `창이 끝난 뒤 산 얼리버드는 위반으로 기록하되 권한은 준다`() {
-        val entity = verifyEarlyBird(signup.plusSeconds(25 * 3600))
+        val entity = verifyEarlyBird(signup.plusSeconds(366L * 86400))
 
         assertTrue(entity.earlyBirdViolation)
         assertEquals(SubscriptionStatusType.ACTIVE, entity.status)

@@ -459,16 +459,16 @@
     <string name="paywall_feature_self_comparison_title">주간.월간 수면 변화 및 상세 풀이</string>
 
     <!-- 24시간 얼리버드(연간 첫해 50%) -->
-    <string name="early_bird_welcome_title">가입을 환영해요!</string>
-    <string name="early_bird_welcome_desc">지금 시작하면 연간 플랜 첫해를 50% 할인된 가격으로 이용할 수 있어요. 7일 무료체험도 그대로 드려요.</string>
-    <string name="early_bird_title">연간 플랜 첫해 50% 할인 혜택</string>
-    <string name="early_bird_guest_desc">처음 시작한 지 24시간 안에 가입하고 구독하면 받을 수 있는 신규 가입 혜택이에요.</string>
-    <string name="early_bird_member_desc">7일 무료체험 후 첫해는 반값으로 이용하고, 이후에는 정가로 갱신돼요.</string>
-    <string name="early_bird_countdown">혜택 종료까지 %1$s 남음</string>
-    <string name="early_bird_report_title">신규 가입 혜택 종료까지 %1$s 남음</string>
-    <string name="early_bird_report_desc">지금 구독하면 7일 무료체험 후 연간 플랜 첫해 50% 할인</string>
-    <string name="early_bird_badge">얼리버드 50%</string>
-    <string name="early_bird_toast_expired">신규 가입 혜택 시간이 끝나 정상가로 안내해 드려요.</string>
+    <string name="early_bird_welcome_title">함께해 주셔서 고마워요. 파운더스 특별가를 준비했어요</string>
+    <string name="early_bird_welcome_desc">처음 함께해 주신 분들께 정가의 절반인 월 4,400원, 연 24,500원으로 열어 드려요. 구독을 이어 가는 동안 이 가격은 계속 그대로예요.</string>
+    <string name="early_bird_title">출시 기념 파운더스 특별가</string>
+    <string name="early_bird_guest_desc">가입하고 구독하면 정가의 절반인 월 4,400원, 연 24,500원으로 시작할 수 있어요. 구독을 이어 가는 동안 이 가격은 계속 그대로예요.</string>
+    <string name="early_bird_member_desc">처음 함께해 주신 분들께 정가의 절반인 월 4,400원, 연 24,500원으로 열어 드려요. 구독을 이어 가는 동안 이 가격은 계속 그대로예요.</string>
+    <string name="early_bird_report_title">파운더스 특별가로 전체 리포트를 열어 보세요</string>
+    <string name="early_bird_report_desc">정가의 절반으로 시작하고, 구독을 이어 가는 동안 그 가격 그대로 이용할 수 있어요.</string>
+    <string name="early_bird_badge">파운더스 특별가</string>
+    <string name="paywall_regular_price_monthly">8,900원</string>
+    <string name="paywall_regular_price_yearly">49,000원</string>
 
     <string name="paywall_timeline_title">구독은 이렇게 진행돼요</string>
 

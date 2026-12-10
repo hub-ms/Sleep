@@ -107,20 +107,13 @@ class SettingViewModelTest {
     }
 
     @Test
-    fun `창이 없거나 카운트다운이 끝나면 배너가 없다`() = runTest {
+    fun `창이 없으면 배너가 없다`() = runTest {
         assertNull(
             settingViewModel(FakeBillingRepository(), backgroundScope).also {
                 it.sendIntent(SettingContract.Intent.LoadEarlyBirdStatus(isGuest = false))
                 runCurrent()
             }.state.value.earlyBird
         )
-
-        val vm = settingViewModel(FakeBillingRepository(earlyBird = offer), backgroundScope)
-        vm.sendIntent(SettingContract.Intent.LoadEarlyBirdStatus(isGuest = false))
-        runCurrent()
-        vm.sendIntent(SettingContract.Intent.EarlyBirdExpired)
-        runCurrent()
-        assertNull(vm.state.value.earlyBird)
     }
 
     private class FakeVersionRepository(private val latestVersion: String) : VersionRepository {

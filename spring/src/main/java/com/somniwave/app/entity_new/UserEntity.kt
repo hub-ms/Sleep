@@ -38,10 +38,11 @@ class UserEntity(
     @Column(nullable = false)
     var isActive: Boolean = true,
 
+    @Column(nullable = false)
     var isPremium: Boolean = false,
 
     /**
-     * 24시간 얼리버드 창의 시작 시각(EarlyBirdService). 가입 때 한 번 정해지고 바뀌지 않는다.
+     * 파운더스 특별가(얼리버드, 1년) 창의 시작 시각(EarlyBirdService). 가입 때 한 번 정해지고 바뀌지 않는다.
      * 게스트로 먼저 시작한 기기면 그 기기의 첫 시작 시각이다. 2026-12-08 이전 가입자는 null(대상 아님).
      */
     var earlyBirdStartedAt: LocalDateTime? = null,

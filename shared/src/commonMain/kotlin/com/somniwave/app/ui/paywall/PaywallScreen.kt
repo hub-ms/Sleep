@@ -1,6 +1,8 @@
 package com.somniwave.app.ui.paywall
 
 import com.somniwave.app.resources.early_bird_title
+import com.somniwave.app.resources.paywall_regular_price_monthly
+import com.somniwave.app.resources.paywall_regular_price_yearly
 import com.somniwave.app.resources.paywall_timeline_play_billing_notice
 import com.somniwave.app.resources.paywall_feature_self_comparison_title
 import com.somniwave.app.resources.paywall_feature_ai_advice_title
@@ -208,9 +210,8 @@ fun PaywallContent(
     onNavigateToPrivacy: () -> Unit,
     onBackClick: () -> Unit,
     onRestoreClicked: () -> Unit = {},
-    /** 가입 직후 띄운 페이월인지. 얼리버드 배너가 환영 문구로 바뀐다. */
+    /** 가입 직후 띄운 페이월인지. 파운더스 배너가 환영 문구로 바뀐다. */
     fromSignUp: Boolean = false,
-    onEarlyBirdExpired: () -> Unit = {},
 ) {
     val selectedProduct = state.products.find { it.planId == state.selectedPlanId }
     // 연간이 월간 대비 몇 % 싼지. 두 주기가 모두 내려왔을 때만 계산된다.
@@ -259,19 +260,20 @@ fun PaywallContent(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // 얼리버드 안내는 혜택 목록보다 위 — 가격을 보기 전에 "지금 시작하면 반값"과 남은 시간을
-                // 먼저 보여준다. 가입 직후 처음 뜨는 페이월이면 환영 문구로 바꾼다.
-                state.earlyBird?.let { offer ->
-                    // 배너는 제목 한 줄 + 남은 시간(마이페이지와 같은 early_bird_title).
-                    val title = if (fromSignUp) {
-                        stringResource(Res.string.early_bird_welcome_title)
-                    } else {
-                        stringResource(Res.string.early_bird_title)
-                    }
+                // 파운더스 특별가 안내는 혜택 목록보다 위. 서버 창(가입 후 1년) 안일 때만 보인다.
+                // 가입 직후 처음 뜨는 페이월이면 환영 문구로 바꾼다. 남은 시간은 보여주지 않는다.
+                if (state.earlyBird != null) {
                     EarlyBirdBanner(
-                        offer = offer,
-                        title = { title },
-                        onExpired = onEarlyBirdExpired,
+                        title = stringResource(
+                            if (fromSignUp) Res.string.early_bird_welcome_title else Res.string.early_bird_title
+                        ),
+                        description = stringResource(
+                            when {
+                                fromSignUp -> Res.string.early_bird_welcome_desc
+                                state.isGuest -> Res.string.early_bird_guest_desc
+                                else -> Res.string.early_bird_member_desc
+                            }
+                        ),
                     )
                 }
                 PlanComparison()
@@ -301,6 +303,7 @@ fun PaywallContent(
                                 product = product,
                                 isSelected = product.planId == state.selectedPlanId,
                                 savingsPercent = savingsPercent.takeIf { isYearly },
+                                founders = state.earlyBird != null,
                                 onClick = { onSelectPlan(product.planId) }
                             )
                         }
@@ -456,12 +459,19 @@ private fun PlanCard(
     product: BillingProductDetails,
     isSelected: Boolean,
     savingsPercent: Int?,
+    /** 파운더스 특별가 창 안인지. 배지와 취소선 정가(문자열 리소스)를 함께 보여준다. 결제 가격은 base plan 가격 그대로다. */
+    founders: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val isYearly = product.billingPeriodIso8601.equals("P1Y", ignoreCase = true)
-    // 얼리버드 카드의 첫해 가격. 할인 단계가 안 내려왔으면(콘솔 설정 누락) 정가 카드처럼 그린다.
-    val earlyBirdPrice = product.introPriceFormatted.takeIf { product.isEarlyBird }
+    val isMonthly = product.billingPeriodIso8601.equals("P1M", ignoreCase = true)
+    val regularPrice = when {
+        !founders -> null
+        isYearly -> stringResource(Res.string.paywall_regular_price_yearly)
+        isMonthly -> stringResource(Res.string.paywall_regular_price_monthly)
+        else -> null
+    }
     val borderColor = if (isSelected) primary else SleepTheme.textTertiary
     Box(modifier = modifier.padding(top = 10.dp)) {
         Surface(
@@ -486,8 +496,8 @@ private fun PlanCard(
                         style = MaterialTheme.typography.body,
                         color = SleepTheme.textPrimary,
                     )
-                    // 얼리버드는 월간 대비 할인율 대신 "얼리버드 50%"를 보여준다(첫해 기준).
-                    if (earlyBirdPrice != null) {
+                    // 파운더스 특별가 창 안이면 월간 대비 할인율 대신 "파운더스 특별가" 배지를 보여준다.
+                    if (founders) {
                         Text(
                             text = stringResource(Res.string.early_bird_badge),
                             style = MaterialTheme.typography.body,
@@ -510,12 +520,12 @@ private fun PlanCard(
                         }
                     }
                 }
-                val (amount, currencyUnit) = splitWonPrice(earlyBirdPrice ?: product.formattedPrice, product.currencyCode)
+                val (amount, currencyUnit) = splitWonPrice(product.formattedPrice, product.currencyCode)
                 Column(horizontalAlignment = Alignment.End) {
-                    // 얼리버드: 정가에 취소선을 긋고 첫해 가격을 크게 보여준다.
-                    if (earlyBirdPrice != null) {
+                    // 파운더스: 정가(나중에 오를 가격)에 취소선을 긋고, 지금 결제되는 base plan 가격을 크게 보여준다.
+                    if (regularPrice != null) {
                         Text(
-                            text = formatPriceAsWonText(product.formattedPrice, product.currencyCode),
+                            text = regularPrice,
                             style = MaterialTheme.typography.caption.copy(textDecoration = TextDecoration.LineThrough),
                             color = SleepTheme.textSecondary,
                         )

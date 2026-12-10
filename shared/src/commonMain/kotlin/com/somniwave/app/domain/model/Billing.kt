@@ -44,8 +44,6 @@ data class BillingProductDetails(
     val introPeriodIso8601: String? = null,
     /** 할인이 몇 주기 동안 적용되는지. */
     val introCycleCount: Int? = null,
-    /** 얼리버드 오퍼(태그 early-bird)인지. 창이 열린 사용자에게만 보여준다. */
-    val isEarlyBird: Boolean = false,
 ) {
     /** 기본 요금제 ID. 오퍼가 붙어 있어도 같은 요금제면 같은 값이다. */
     val basePlanId: String get() = planId.substringBefore(':')
@@ -83,7 +81,8 @@ data class SubscriptionStatus(
 )
 
 /**
- * 24시간 얼리버드(연간 첫해 50%) 창. 서버가 정한 [endsAtMillis] 를 기준으로 센다.
+ * 파운더스 특별가(얼리버드) 창. 서버가 가입(또는 게스트 시작)부터 1년으로 정한다. 값이 있으면 창 안이다.
+ * 화면은 배너·배지를 보일지만 정하고 남은 시간은 보여주지 않는다. 가격은 Play base plan 가격 그대로다.
  *
  * [clockOffsetMillis] = 서버 시각 − 기기 시각(응답 받은 순간). 남은 시간을 "기기 now + 보정값" 으로 계산하므로
  * 기기 시계를 뒤로 돌려도 창이 늘어나지 않는다.
@@ -109,15 +108,11 @@ object BillingProducts {
      */
     const val PREMIUM_SUBSCRIPTION = "somniwave_premium"
 
-    // 2026-12-08 가격 정책: 정가 월 8,900 / 연 49,000(연간 7일 무료 → 정가).
-    // 얼리버드(가입·게스트 시작 후 24시간 안): 연간만 7일 무료 → 첫해 24,500 → 정가. 월간은 할인 없음.
-    // 얼리버드 오퍼는 Play Console 에서 자격 "개발자 결정" + 태그 [EARLY_BIRD_OFFER_TAG] 로 만든다 —
-    // 앱이 고를 때만 결제할 수 있어, 창이 끝난 뒤에는 할인가로 결제할 길이 없다.
+    // 2026-12-11 가격 정책: 출시 기념 파운더스 특별가로 base plan 가격 자체를 월 4,400 / 연 24,500 으로 둔다
+    // (연간은 7일 무료체험 오퍼 유지). 나중에 정가(월 8,900 / 연 49,000)로 올릴 때 Play Console 에서 기존 구독자
+    // 가격을 유지하면 구독을 이어 가는 동안 특별가가 그대로 갱신된다. 사용자별 오퍼를 고르지 않는다.
     const val MONTHLY_BASE_PLAN = "somniwave-premium-monthly"
     const val YEARLY_BASE_PLAN = "somniwave-premium-yearly"
-    // Play Console 에 실제로 만든 오퍼 ID(12-08 확인). 오퍼 ID 는 만든 뒤 바꿀 수 없어 코드를 맞춘다.
-    const val EARLY_BIRD_OFFER_ID = "somniwave-earlybird-benefit"
-    const val EARLY_BIRD_OFFER_TAG = "early-bird"
 
     /** 화면에 올릴 수 있는 base plan. */
     val BASE_PLANS = setOf(MONTHLY_BASE_PLAN, YEARLY_BASE_PLAN)
@@ -128,7 +123,7 @@ object BillingProducts {
 
 /**
  * 오퍼 phase 가운데 카드에 "할인가"로 보일 단계: 무료(0원)도 정가 단계도 아닌 첫 유료 단계.
- * 얼리버드는 7일 무료 → 1년 24,500 → 정가 49,000 이라 가운데 단계가 고른다. 없으면 null.
+ * 예: 7일 무료 → 할인 1년 → 정가 순이면 가운데 단계를 고른다. 없으면 null.
  */
 fun <T> pickIntroPhase(phases: List<T>, fullPhase: T, amountMicros: (T) -> Long): T? =
     phases.firstOrNull { it != fullPhase && amountMicros(it) > 0L }

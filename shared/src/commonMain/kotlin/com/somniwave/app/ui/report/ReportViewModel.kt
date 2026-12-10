@@ -238,9 +238,6 @@ class ReportViewModel(
                     .getOrNull()
                 _state.update { it.copy(earlyBird = offer) }
             }
-            is ReportContract.Intent.EarlyBirdExpired -> {
-                _state.update { it.copy(earlyBird = null) }
-            }
             is ReportContract.Intent.ToggleCalendar -> {
                 _state.update { it.copy(isCalendarExpanded = intent.isExpanded) }
             }

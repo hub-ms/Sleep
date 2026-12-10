@@ -58,16 +58,16 @@ class EarlyBirdServiceTest {
     @Test
     fun `창 안이면 자격이 있고 마감 시각을 돌려준다`() {
         userStartedAt(start)
-        val r = service.statusForUser(1L, now = start.plusSeconds(24 * 3600 - 60))
+        val r = service.statusForUser(1L, now = start.plusSeconds(365L * 86400 - 60))
 
         assertTrue(r.eligible)
-        assertEquals("2026-12-16T00:00:00Z", r.endsAt)
+        assertEquals("2027-12-15T00:00:00Z", r.endsAt)
     }
 
     @Test
-    fun `24시간이 지나면 자격이 없다`() {
+    fun `1년이 지나면 자격이 없다`() {
         userStartedAt(start)
-        assertFalse(service.statusForUser(1L, now = start.plusSeconds(24 * 3600 + 60)).eligible)
+        assertFalse(service.statusForUser(1L, now = start.plusSeconds(365L * 86400 + 60)).eligible)
     }
 
     @Test
@@ -90,7 +90,7 @@ class EarlyBirdServiceTest {
         `when`(deviceRepository.findById(hash)).thenReturn(Optional.of(EarlyBirdDeviceEntity(hash, local(start))))
 
         assertTrue(service.statusForGuest(hash, now = start.plusSeconds(3600)).eligible)
-        assertFalse(service.statusForGuest(hash, now = start.plusSeconds(25 * 3600)).eligible)
+        assertFalse(service.statusForGuest(hash, now = start.plusSeconds(366L * 86400)).eligible)
     }
 
     private val endedService = EarlyBirdService(

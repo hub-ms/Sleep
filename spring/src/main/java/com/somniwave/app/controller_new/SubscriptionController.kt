@@ -68,7 +68,7 @@ class SubscriptionController(
         return ResponseEntity.ok(subscriptionService.currentStatus(principal.username.toLong()))
     }
 
-    /** 이 계정의 24시간 얼리버드 자격과 마감 시각. */
+    /** 이 계정의 파운더스 특별가(얼리버드, 1년) 자격과 마감 시각. */
     @GetMapping("/early-bird")
     fun earlyBird(
         @AuthenticationPrincipal principal: User?,

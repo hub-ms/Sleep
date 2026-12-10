@@ -152,14 +152,14 @@ fun SettingContent(
             style = MaterialTheme.typography.title,
             color = SleepTheme.textPrimary,
         )
-        // 24시간 얼리버드 배너는 로그인 혜택 카드보다 위 — 게스트에게는 "지금 가입하면", 회원에게는 남은 시간.
-        // 구독 중이면 띄우지 않는다. 누르면 페이월로 간다.
-        settingState.earlyBird?.takeIf { !isPremium }?.let { offer ->
-            val title = stringResource(Res.string.early_bird_title)
+        // 파운더스 특별가 배너는 로그인 항목보다 위. 서버 창(가입 후 1년) 안이고 구독 중이 아닐 때만 띄운다.
+        // 게스트에게는 가입 안내, 회원에게는 가격 안내. 누르면 페이월로 간다.
+        if (settingState.earlyBird != null && !isPremium) {
             EarlyBirdBanner(
-                offer = offer,
-                title = { title },
-                onExpired = { settingViewModel.sendIntent(SettingContract.Intent.EarlyBirdExpired) },
+                title = stringResource(Res.string.early_bird_title),
+                description = stringResource(
+                    if (isGuest) Res.string.early_bird_guest_desc else Res.string.early_bird_member_desc
+                ),
                 onClick = { settingViewModel.sendIntent(SettingContract.Intent.ClickSubscribe) },
                 // 아래 카드·소셜 로그인 버튼 묶음(가로 8dp 안쪽)과 폭을 맞춘다.
                 modifier = Modifier.padding(horizontal = 8.dp).padding(top = 8.dp),

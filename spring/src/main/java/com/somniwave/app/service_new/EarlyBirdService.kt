@@ -11,19 +11,20 @@ import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
 
-/** Play Console 연간 base plan 의 얼리버드 오퍼 ID(7일 무료 → 첫해 50% → 정가). 앱의 BillingProducts 와 같다. */
-// Play Console 의 얼리버드 오퍼 ID(앱 BillingProducts.EARLY_BIRD_OFFER_ID 와 같아야 한다, 12-08 확인).
+/**
+ * 12-08 정책의 얼리버드 오퍼 ID. 12-11 부터 이 오퍼는 콘솔에서 비활성화했고 앱도 고르지 않는다.
+ * 예전 구매 기록을 해석할 때만 쓴다.
+ */
 const val EARLY_BIRD_OFFER_ID = "somniwave-earlybird-benefit"
 
 /** 앱이 보내는 기기 해시 형식(SHA-256 hex). 다른 값은 무시한다. */
 private val DEVICE_HASH = Regex("^[0-9a-f]{64}$")
 
 /**
- * 사용자별 24시간 얼리버드 창.
+ * 사용자별 파운더스 특별가 창(기본 1년, [PricingProperties.earlyBirdWindow]).
  *
- * 창 시작 = 이 기기에서 처음 게스트로 시작한 시각, 없으면 소셜 가입 시각. 기기 행은 한 번 만들면 바꾸지 않아서
- * 앱을 지웠다 깔거나 같은 기기에서 새 계정을 만들어도 창이 다시 열리지 않는다. 한 번이라도 구독한 계정은
- * 창이 남아 있어도 자격이 없다(첫해 할인은 첫 구독에만).
+ * 창 시작 = 이 기기에서 처음 게스트로 시작한 시각, 없으면 소셜 가입 시각. 창 안이면 앱이 특별가 배너를 보여 준다.
+ * 가격은 Play base plan 이 정하므로 이 판정은 안내용이다. 이미 구독한 계정은 배너가 필요 없어 자격 없음으로 본다.
  */
 @Service
 class EarlyBirdService(

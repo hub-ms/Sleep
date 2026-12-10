@@ -11,7 +11,6 @@ import com.somniwave.app.platform.AnalyticsTracker
 import com.somniwave.app.platform.NoOpAnalyticsTracker
 import com.somniwave.app.platform.PlayBillingManager
 import com.somniwave.app.resources.Res
-import com.somniwave.app.resources.early_bird_toast_expired
 import com.somniwave.app.resources.paywall_error_load_failed
 import com.somniwave.app.resources.paywall_error_purchase_failed
 import com.somniwave.app.resources.paywall_error_restore_failed
@@ -94,13 +93,6 @@ class PaywallViewModel(
         is PaywallContract.Intent.DismissError -> {
             _state.update { it.copy(errorMessage = null) }
         }
-        is PaywallContract.Intent.EarlyBirdExpired -> {
-            if (_state.value.earlyBird != null) {
-                loadPaywall()
-                _effect.emit(PaywallContract.Effect.ShowToast(getString(Res.string.early_bird_toast_expired)))
-            }
-            Unit
-        }
     }
 
     /** 사용자 상태와 요금제 분기를 확인하고 보여줄 상품을 고른다. 상품이 없으면 오류 문구를 띄운다. */
@@ -115,19 +107,11 @@ class PaywallViewModel(
             runCatching { playBillingManager.queryProductDetails(BillingProducts.ALL_PRODUCTS) }
                 .onFailure { Napier.e("구독 상품 조회 실패: ${it.message}", it) }
 
-        // 24시간 얼리버드: 서버가 창을 정한다. 확인하지 못하면(실패) 할인을 약속하지 않고 정가만 보여준다.
+        // 파운더스 특별가: 가격은 Play base plan 가격 그대로이고, 서버 창(가입 후 1년)은 배너·배지를 보일지만 정한다.
         val earlyBird = billingRepository.getEarlyBird(isGuest)
-            .onFailure { Napier.e("얼리버드 조회 실패: ${it.message}", it) }
+            .onFailure { Napier.e("파운더스 특별가 조회 실패: ${it.message}", it) }
             .getOrNull()
-        val products = selectPlanCards(productsResult.getOrDefault(emptyList()), earlyBirdEligible = earlyBird != null)
-        // 창은 열렸는데(배너는 보이는데) 얼리버드 카드가 없으면 원인을 남긴다. 할인가는 Play 오퍼에서만
-        // 가져온다 — 서버 문자열로 지어 보여주면 실제 결제 금액과 어긋날 수 있다.
-        if (earlyBird != null) {
-            earlyBirdCardIssue(productsResult.getOrDefault(emptyList()))?.let { issue ->
-                Napier.w("얼리버드 창은 열렸지만 카드가 없음: $issue")
-                QaLog.log(QaEvent.BILL_PRODUCTS, "earlyBirdIssue" to issue)
-            }
-        }
+        val products = selectPlanCards(productsResult.getOrDefault(emptyList()))
 
         QaLog.log(
             QaEvent.BILL_PRODUCTS,
@@ -203,17 +187,6 @@ class PaywallViewModel(
         // 결제창을 띄우기 전에 고른 요금제를 붙잡아 둔다(성공 이벤트에도 같은 값을 쓴다).
         val selected = _state.value.products.firstOrNull { it.planId == _state.value.selectedPlanId }
 
-        // 얼리버드 카드를 골랐으면 결제 직전에 서버로 창을 다시 확인한다. 화면을 오래 열어 둔 사이 끝났으면
-        // 할인가 결제창을 띄우지 않고 정가 페이월로 바꾼다.
-        if (selected?.isEarlyBird == true) {
-            val stillOpen = billingRepository.getEarlyBird(isGuest = false).getOrNull() != null
-            if (!stillOpen) {
-                _state.update { it.copy(isPurchasing = false) }
-                loadPaywall()
-                _effect.emit(PaywallContract.Effect.ShowToast(getString(Res.string.early_bird_toast_expired)))
-                return
-            }
-        }
         val billingPeriod = selected?.billingPeriodIso8601?.uppercase().orEmpty()
         val hasTrial = !selected?.freeTrialPeriodIso8601.isNullOrBlank()
         analytics.track(AnalyticsEvent.SubscribeClick(billingPeriod, hasTrial))
@@ -281,7 +254,7 @@ class PaywallViewModel(
                     AnalyticsEvent.SubscriptionStart(
                         billingPeriod = billingPeriod,
                         hasTrial = hasTrial,
-                        earlyBird = selected?.isEarlyBird == true,
+                        earlyBird = _state.value.earlyBird != null,
                     )
                 )
                 _effect.emit(
@@ -363,31 +336,14 @@ class PaywallViewModel(
  * Play 에서 받은 오퍼들 중 화면에 올릴 카드(결제 주기마다 한 장, 긴 주기 먼저)를 고른다.
  *
  * 1. 화면에 올리는 base plan(월간·연간)만 남긴다.
- * 2. 얼리버드 창이 없으면 얼리버드 오퍼를 뺀다. 오퍼 자격이 "개발자 결정"이라 Play 는 늘 내려주므로
- *    여기서 걸러야 창이 끝난 뒤 할인가 결제가 막힌다.
- * 3. 같은 주기 안에서는 얼리버드 > 무료체험 > 할인 > 기본 요금제 순으로 하나만 남긴다.
+ * 2. 같은 주기 안에서는 무료체험 오퍼 > 기본 요금제 > 그 밖의 오퍼 순으로 하나만 남긴다.
+ *    사용자마다 다른 오퍼를 고르지 않는다 — 파운더스 특별가는 base plan 가격 자체다(12-11 정책).
  */
-internal fun selectPlanCards(all: List<BillingProductDetails>, earlyBirdEligible: Boolean): List<BillingProductDetails> =
+internal fun selectPlanCards(all: List<BillingProductDetails>): List<BillingProductDetails> =
     all.filter { product -> BillingProducts.BASE_PLANS.any { product.matchesBasePlan(it) } }
-        .filter { earlyBirdEligible || !it.isEarlyBird }
         .sortedWith(
-            compareByDescending<BillingProductDetails> { it.isEarlyBird }
-                .thenByDescending { !it.freeTrialPeriodIso8601.isNullOrBlank() }
-                .thenByDescending { it.introPriceAmountMicros != null }
+            compareByDescending<BillingProductDetails> { !it.freeTrialPeriodIso8601.isNullOrBlank() }
+                .thenByDescending { it.offerId == null }
         )
         .distinctBy { it.billingPeriodIso8601.uppercase() }
         .sortedByDescending { BillingPeriod.approximateDays(it.billingPeriodIso8601) }
-
-/**
- * 얼리버드 창이 열렸을 때 연간 카드에 할인가를 못 그리는 이유. 문제없으면 null.
- * - offer_not_returned: Play 가 `early-bird` 태그 오퍼를 내려주지 않음(콘솔에 없음·비활성·태그 누락)
- * - no_discount_phase: 오퍼는 왔지만 0원도 정가도 아닌 할인 단계(첫해 24,500)가 없음
- */
-internal fun earlyBirdCardIssue(all: List<BillingProductDetails>): String? {
-    val offers = all.filter { it.isEarlyBird }
-    return when {
-        offers.isEmpty() -> "offer_not_returned"
-        offers.none { it.introPriceFormatted != null } -> "no_discount_phase"
-        else -> null
-    }
-}

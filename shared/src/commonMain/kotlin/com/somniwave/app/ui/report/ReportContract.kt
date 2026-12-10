@@ -192,7 +192,5 @@ object ReportContract {
         data class ToggleCalendar(val isExpanded: Boolean) : Intent()
         /** 얼리버드 창을 서버에 묻는다(게스트는 이 기기의 창). */
         data class LoadEarlyBird(val isGuest: Boolean) : Intent()
-        /** 배너 카운트다운이 0이 됐다. 배너를 내린다. */
-        object EarlyBirdExpired : Intent()
     }
 }

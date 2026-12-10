@@ -702,9 +702,6 @@ data class HomeScreen(
                             onRequestAdvice = {
                                 reportViewModel.loadSleepAdvice()
                             },
-                            onEarlyBirdExpired = {
-                                reportViewModel.sendIntent(ReportContract.Intent.EarlyBirdExpired)
-                            },
                         )
                     }
 
@@ -1364,7 +1361,6 @@ data class PaywallScreen(
                 onBackClick = dismiss,
                 onRestoreClicked = { paywallViewModel.sendIntent(PaywallContract.Intent.RestoreClicked) },
                 fromSignUp = fromSignUp,
-                onEarlyBirdExpired = { paywallViewModel.sendIntent(PaywallContract.Intent.EarlyBirdExpired) },
             )
             // 결제 실패 같은 에러는 화면 안 경고 상자(errorMessage)로 보이고, 여기는 구독·복원 결과 같은 안내만 온다.
             SleepSnackbarHost(

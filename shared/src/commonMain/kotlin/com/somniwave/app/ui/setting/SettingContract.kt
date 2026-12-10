@@ -35,8 +35,6 @@ object SettingContract {
         /** 24시간 얼리버드 창을 서버에 묻는다(게스트는 이 기기의 창). */
         data class LoadEarlyBirdStatus(val isGuest: Boolean) : Intent()
 
-        /** 배너 카운트다운이 0이 됐다. 배너를 내린다. */
-        data object EarlyBirdExpired : Intent()
     }
     /** 화면 이동 같은 일회성 결과. */
     sealed class Effect {

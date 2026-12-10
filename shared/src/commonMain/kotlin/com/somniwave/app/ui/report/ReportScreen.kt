@@ -303,7 +303,6 @@ fun ReportContent(
     onDismissDeleteDialog: () -> Unit,
     onUpgradeClicked: () -> Unit = {},
     onRequestAdvice: () -> Unit = {},
-    onEarlyBirdExpired: () -> Unit = {},
 ) {
 
     // 보고 있는 세션이 바뀔 때만 다시 부른다. 매 리컴포지션마다 부르면 캐시가 있어도
@@ -683,7 +682,7 @@ fun ReportContent(
                                                     desiredChangeKey = reportState.surveyDesiredChange,
                                                 )
                                             } else {
-                                                ReportEarlyBirdBanner(reportState, isUserPremium, onUpgradeClicked, onEarlyBirdExpired)
+                                                ReportEarlyBirdBanner(reportState, isUserPremium, onUpgradeClicked)
                                                 PeriodPremiumLockCard(
                                                     period = period,
                                                     onUnlockClick = onUpgradeClicked
@@ -713,7 +712,7 @@ fun ReportContent(
                                         ?.map { it.localizedFallbackText(reportState.date.toEpochDays().toInt()) }
                                         ?.joinToString(separator = "\n\n")
                                 }
-                                ReportEarlyBirdBanner(reportState, isUserPremium, onUpgradeClicked, onEarlyBirdExpired)
+                                ReportEarlyBirdBanner(reportState, isUserPremium, onUpgradeClicked)
                                 PremiumReportSections(
                                     reportData = reportState.reportData
                                         ?: DemoReportFactory.createPreviewData(
@@ -2207,25 +2206,21 @@ private fun PremiumWakeInsightCard(
 }
 
 /**
- * 잠긴 리포트 영역 바로 위의 신규 가입 혜택 카운트다운. 내 실제 리포트를 보는 비프리미엄 사용자에게만,
- * 서버가 정한 24시간 창이 남아 있는 동안 보인다(예시 리포트에는 띄우지 않는다). 누르면 페이월.
+ * 잠긴 리포트 영역 바로 위의 파운더스 특별가 배너. 내 실제 리포트를 보는 비프리미엄 사용자에게만,
+ * 서버 창(가입 후 1년) 안일 때 보인다(예시 리포트에는 띄우지 않는다). 누르면 페이월.
  */
 @Composable
 private fun ReportEarlyBirdBanner(
     reportState: ReportContract.State,
     isUserPremium: Boolean,
     onUpgradeClicked: () -> Unit,
-    onExpired: () -> Unit,
 ) {
-    val offer = reportState.earlyBird ?: return
+    if (reportState.earlyBird == null) return
     if (isUserPremium || reportState.isPreview) return
-    val titleFormat = Res.string.early_bird_report_title
     EarlyBirdBanner(
-        offer = offer,
-        title = { countdown -> stringResource(titleFormat, countdown) },
-        onExpired = onExpired,
+        title = stringResource(Res.string.early_bird_report_title),
+        description = stringResource(Res.string.early_bird_report_desc),
         onClick = onUpgradeClicked,
-        showCountdownLine = false,
         modifier = Modifier.padding(top = 8.dp),
     )
 }

@@ -6,7 +6,7 @@ import kotlin.math.roundToInt
  * "나에게 효과가 있었던 음원" — 최근 기록에서 음원별로 그날 밤 점수를 묶어, 내 평균보다 잘 잔 음원을 고른다.
  *
  * 홈 "오늘의 추천"(프리미엄)에서 판정 기반 추천보다 앞에 둔다. 남의 평점이 아니라 내 기록이므로
- * 추천이 쓸수록 나에게 맞춰진다. 한 밤은 우연일 수 있어 [MIN_NIGHTS]밤 이상 들은 음원만,
+ * 추천이 쓸수록 나에게 맞춰진다. 한 밤은 우연일 수 있어 [MIN_NIGHTS]밤 이상 들은 음원만, 그 음원을 듣지 않은 밤도 [MIN_NIGHTS]밤 이상 있을 때,
  * 그리고 평균보다 [MIN_DELTA]점 이상 높았던 음원만 고른다.
  */
 object PersonalMusicEffect {
@@ -22,14 +22,18 @@ object PersonalMusicEffect {
     fun helpfulTracks(nights: List<Night>): List<Effect> {
         val valid = nights.filter { it.score > 0 }
         if (valid.isEmpty()) return emptyList()
-        val overall = valid.map { it.score }.average()
         return valid
             .filter { it.musicName != null }
             .groupBy { it.musicName!! }
             .filterValues { it.size >= MIN_NIGHTS }
-            .map { (name, list) ->
+            .mapNotNull { (name, list) ->
+                // 비교 기준은 "이 음원을 듣지 않은 밤"의 평균이다. 예전에는 이 음원 밤까지 포함한 전체 평균과
+                // 비교해, 자주 들은 음원일수록 차이가 작게 나와 효과가 있어도 추천에서 빠졌다.
+                val others = valid.filter { it.musicName != name }
+                if (others.size < MIN_NIGHTS) return@mapNotNull null
                 val avg = list.map { it.score }.average()
-                Effect(name, list.size, avg.roundToInt(), (avg - overall).roundToInt())
+                val baseline = others.map { it.score }.average()
+                Effect(name, list.size, avg.roundToInt(), (avg - baseline).roundToInt())
             }
             .filter { it.deltaVsAverage >= MIN_DELTA }
             .sortedWith(compareByDescending<Effect> { it.deltaVsAverage }.thenByDescending { it.nights })

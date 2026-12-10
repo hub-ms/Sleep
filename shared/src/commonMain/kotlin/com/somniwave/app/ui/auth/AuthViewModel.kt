@@ -15,6 +15,12 @@ import com.somniwave.app.util.FailureReason
 import com.somniwave.app.util.classifyFailure
 import org.jetbrains.compose.resources.StringResource
 import com.somniwave.app.resources.error_reason_network
+import com.somniwave.app.resources.auth_connect_failed
+import com.somniwave.app.resources.account_disconnect_pending_sync
+import com.somniwave.app.resources.account_disconnect_switched
+import com.somniwave.app.resources.account_disconnect_done
+import com.somniwave.app.resources.auth_provider_kakao
+import com.somniwave.app.resources.auth_provider_google
 import com.somniwave.app.resources.reviewer_login_failed
 import com.somniwave.app.resources.reviewer_login_too_many
 import com.somniwave.app.resources.reviewer_read_only
@@ -192,6 +198,13 @@ class AuthViewModel(
                                 // 오프라인이었거나 서버 장애로 못 올린 수면 기록을 다시 올린다.
                                 runCatching { sleepSessionRepository.syncPendingSessions() }
                                     .onFailure { Napier.w("대기 중인 수면 기록 동기화 실패: ${it.message}") }
+                                // 다시 로그인했거나 기기를 바꿨으면 로컬이 비어 있다. 서버 백업으로 채운다.
+                                sleepSessionRepository.restoreFromServer().onSuccess { restored ->
+                                    if (restored > 0) {
+                                        refreshSleepCalendar()
+                                        _effect.emit(AuthContract.Effect.DataResetCompleted)
+                                    }
+                                }
                             }
                         }
                     }
@@ -326,32 +339,10 @@ class AuthViewModel(
     private suspend fun processIntent(intent: AuthContract.Intent) = when (intent) {
         is AuthContract.Intent.SocialLoginClicked -> socialLogin(intent.provider)
         is AuthContract.Intent.SocialConnectClicked -> connectSocial(intent.provider)
-        is AuthContract.Intent.SocialDisConnectClicked -> {
-            val jwt = tokenRepository.getAccessToken()
-            if (jwt != null) {
-                authRepository.disconnectSocial(jwt = jwt, provider = intent.provider)
-                    .onSuccess {
-                        // 낙관적으로 먼저 지워 화면이 즉시 반응하게 하고, 서버 기준으로 다시 맞춘다.
-                        _state.update { it.copy(connectedProviders = it.connectedProviders - intent.provider) }
-                        refreshConnectedProviders()
-                    }.onFailure { error ->
-                        // 마지막 수단 차단(409)은 일반 실패와 달리 차단 안내로 보여준다.
-                        if (error is LastAuthMethodError) {
-                            QaLog.log(QaEvent.SOCIAL_LINK, "action" to "unlink", "result" to "blocked_last_method", "provider" to intent.provider)
-                            _state.update { it.copy(lastAuthMethodBlockMessage = error.message) }
-                        } else {
-                            // 🐛 성능/정확성: error.message가 있으면 쓸 일이 없는데도 fallback을
-                            // 매번 미리 계산했다. ?: 의 지연 평가를 살려 필요할 때만 조회한다.
-                            _state.update {
-                                it.copy(message = readOnlyMessageOrNull(error) ?: error.message ?: getString(Res.string.auth_disconnect_failed))
-                            }
-                        }
-                    }
-            } else {
-                _state.update { it.copy(message = getString(Res.string.auth_disconnect_unavailable)) }
-            }
-        }
-
+        is AuthContract.Intent.DisconnectRequested -> requestDisconnect(intent.provider)
+        is AuthContract.Intent.DisconnectConfirmDismissed -> _state.update { it.copy(disconnectConfirm = null) }
+        is AuthContract.Intent.DisconnectErrorDismissed -> _state.update { it.copy(disconnectError = null) }
+        is AuthContract.Intent.SocialDisConnectClicked -> disconnect(intent.provider)
 
         is AuthContract.Intent.LastAuthMethodBlockDismissed ->
             _state.update { it.copy(lastAuthMethodBlockMessage = null) }
@@ -517,6 +508,120 @@ class AuthViewModel(
             }
     }
 
+    /** 지금 로그인한 수단. 로그인 상태가 아니면 null. */
+    private fun activeProvider(): AuthProvider? =
+        (_state.value.userType as? User.AuthInfo.Member)?.provider ?: _state.value.lastUsedProvider
+
+    /** 해제 버튼: 지금 로그인한 수단이면 강한 안내(자동 전환), 아니면 가벼운 안내를 띄운다. */
+    private fun requestDisconnect(provider: AuthProvider) {
+        val state = _state.value
+        if (state.isDisconnecting) return
+        val others = state.connectedProviders - provider
+        _state.update {
+            it.copy(
+                disconnectConfirm = AuthContract.DisconnectConfirm(
+                    provider = provider,
+                    isActive = provider == activeProvider(),
+                    switchTo = others.firstOrNull(),
+                ),
+            )
+        }
+    }
+
+    /**
+     * 확인 다이얼로그에서 해제를 눌렀다.
+     *
+     * 지금 로그인한 수단(A)을 해제하면 남은 수단(B)으로 전환한다. 같은 계정이라 토큰은 그대로지만,
+     * 이 기기의 로컬 캐시는 비우고 서버 기록으로 다시 채운다. 서버에 못 올린 기록이 있는데 올릴 수 없으면
+     * (오프라인) 그 기록이 사라지지 않게 해제 자체를 멈추고 안내한다.
+     */
+    private suspend fun disconnect(provider: AuthProvider) {
+        val confirm = _state.value.disconnectConfirm
+        _state.update { it.copy(disconnectConfirm = null) }
+        val jwt = tokenRepository.getAccessToken()
+        if (jwt == null) {
+            _state.update { it.copy(message = getString(Res.string.auth_disconnect_unavailable)) }
+            return
+        }
+        val isActive = confirm?.isActive ?: (provider == activeProvider())
+        val switchTo = confirm?.switchTo ?: (_state.value.connectedProviders - provider).firstOrNull()
+        _state.update { it.copy(isDisconnecting = true) }
+        try {
+            if (isActive && sleepSessionRepository.pendingSyncCount() > 0) {
+                runCatching { sleepSessionRepository.syncPendingSessions() }
+                if (sleepSessionRepository.pendingSyncCount() > 0) {
+                    QaLog.log(QaEvent.SOCIAL_LINK, "action" to "unlink", "result" to "blocked_pending_sync", "provider" to provider)
+                    _state.update { it.copy(message = getString(Res.string.account_disconnect_pending_sync), isMessageInfo = false) }
+                    return
+                }
+            }
+            authRepository.disconnectSocial(jwt = jwt, provider = provider)
+                .onSuccess {
+                    // 낙관적으로 먼저 지워 화면이 즉시 반응하게 하고, 서버 기준으로 다시 맞춘다.
+                    _state.update { it.copy(connectedProviders = it.connectedProviders - provider) }
+                    if (isActive && switchTo != null) switchToRemainingProvider(switchTo)
+                    refreshConnectedProviders()
+                    _state.update {
+                        it.copy(
+                            message = if (isActive && switchTo != null) {
+                                getString(Res.string.account_disconnect_switched, providerLabel(switchTo))
+                            } else {
+                                getString(Res.string.account_disconnect_done, providerLabel(provider))
+                            },
+                            isMessageInfo = true,
+                        )
+                    }
+                }
+                .onFailure { error -> handleDisconnectFailure(provider, error) }
+        } finally {
+            _state.update { it.copy(isDisconnecting = false) }
+        }
+    }
+
+    /** 남은 수단으로 전환: 현재 수단 기록 → 로컬 캐시 비우기 → 서버 기록 복원 → 화면 갱신. */
+    private suspend fun switchToRemainingProvider(next: AuthProvider) {
+        authRepository.switchActiveProvider(next)
+        settings.putString(LAST_USED_PROVIDER, next.name)
+        _state.update { state ->
+            state.copy(
+                lastUsedProvider = next,
+                userType = (state.userType as? User.AuthInfo.Member)?.copy(provider = next) ?: state.userType,
+            )
+        }
+        clearLocalAccountData("provider_switch")
+        sleepSessionRepository.restoreFromServer()
+            .onFailure { Napier.w("전환 후 서버 기록 복원 실패: ${it.message}") }
+        refreshSleepCalendar()
+        _effect.emit(AuthContract.Effect.DataResetCompleted)
+    }
+
+    private suspend fun handleDisconnectFailure(provider: AuthProvider, error: Throwable) {
+        if (error is LastAuthMethodError) {
+            QaLog.log(QaEvent.SOCIAL_LINK, "action" to "unlink", "result" to "blocked_last_method", "provider" to provider)
+            _state.update { it.copy(lastAuthMethodBlockMessage = error.message) }
+            return
+        }
+        readOnlyMessageOrNull(error)?.let { msg ->
+            _state.update { it.copy(message = msg, isMessageInfo = false) }
+            return
+        }
+        val kind = when {
+            // 서버: "연결되지 않은 로그인 수단" → 이미 해제된 상태다. 목록을 서버 기준으로 다시 맞춘다.
+            error is ApiHttpException && error.status == 400 -> AuthContract.DisconnectError.ALREADY_DISCONNECTED
+            classifyFailure(error) == FailureReason.NETWORK -> AuthContract.DisconnectError.NETWORK
+            else -> AuthContract.DisconnectError.GENERIC
+        }
+        if (kind == AuthContract.DisconnectError.ALREADY_DISCONNECTED) refreshConnectedProviders()
+        _state.update { it.copy(disconnectError = kind) }
+    }
+
+    private suspend fun providerLabel(provider: AuthProvider): String = getString(
+        when (provider) {
+            AuthProvider.KAKAO -> Res.string.auth_provider_kakao
+            AuthProvider.GOOGLE -> Res.string.auth_provider_google
+        }
+    )
+
     /** 로컬 기록 수와 최근 1년 달력 데이터를 가져온다. */
     @OptIn(kotlin.time.ExperimentalTime::class)
     private fun refreshSleepCalendar() {
@@ -548,7 +653,7 @@ class AuthViewModel(
      * 로그아웃·탈퇴 뒤 이 기기에 남은 계정 데이터(수면 기록, 조언 캐시)를 지운다.
      *
      * 예전에는 토큰과 사용자 캐시만 지워서, 같은 기기로 다른 계정이 로그인하면 이전 계정의
-     * 수면 기록과 조언이 새 계정 화면에 섞여 보였다. 서버에 올라간 기록은 다시 로그인하면 내려받는다.
+     * 수면 기록과 조언이 새 계정 화면에 섞여 보였다. 서버에 올라간 기록은 다시 로그인하면 restoreFromServer 로 내려받는다.
      */
     private suspend fun clearLocalAccountData(reason: String) {
         sleepSessionRepository.deleteAllLocalSessions()
@@ -666,7 +771,10 @@ class AuthViewModel(
                                 handleWithdrawnAccountError(provider, withdrawn)
                                 return@onFailure
                             }
-                            _state.update { it.copy(isLoading = false, message = readOnlyMessageOrNull(error) ?: error.message) }
+                            val msg = readOnlyMessageOrNull(error)
+                                ?: if (classifyFailure(error) == FailureReason.NETWORK) getString(Res.string.error_reason_network)
+                                else getString(Res.string.auth_connect_failed)
+                            _state.update { it.copy(isLoading = false, message = msg, isMessageInfo = false) }
                             Napier.e("소셜 연결 실패: ${error.message}")
                         }
                 }

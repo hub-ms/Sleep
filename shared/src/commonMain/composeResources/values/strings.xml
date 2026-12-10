@@ -88,6 +88,8 @@
     <string name="reviewer_login_email">이메일</string>
     <string name="reviewer_login_password">비밀번호</string>
     <string name="reviewer_login_confirm">로그인</string>
+    <string name="reviewer_login_show_password">비밀번호 보기</string>
+    <string name="reviewer_login_hide_password">비밀번호 숨기기</string>
     <string name="reviewer_login_failed">이메일 또는 비밀번호가 맞지 않아요.</string>
     <string name="reviewer_login_too_many">시도 횟수가 많아요. 잠시 후 다시 시도해 주세요.</string>
     <string name="reviewer_read_only">심사용 계정에서는 사용할 수 없는 기능이에요.</string>
@@ -96,6 +98,24 @@
     <string name="auth_session_expired">로그인이 만료됐어요. 다시 로그인해 주세요.</string>
     <string name="auth_disconnect_failed">연결을 해제하지 못했어요.</string>
     <string name="auth_disconnect_unavailable">지금은 연결을 해제할 수 없어요.\n로그인 상태를 확인해 주세요.</string>
+    <string name="auth_connect_failed">계정을 연결하지 못했어요. 잠시 후 다시 시도해 주세요.</string>
+    <string name="account_disconnect_title">%1$s 연결을 해제할까요?</string>
+    <string name="account_disconnect_active_body">지금 %1$s로 로그인되어 있어요.
+해제하면 %2$s 계정으로 자동 전환되고, 이 기기의 기록은 서버에서 다시 불러와요.</string>
+    <string name="account_disconnect_inactive_body">%1$s 로그인 연결만 해제돼요.
+기존 수면 기록은 안전하게 보관돼요.</string>
+    <string name="account_disconnect_confirm">연결 해제</string>
+    <string name="account_disconnect_pending_sync">아직 서버에 저장되지 않은 수면 기록이 있어요. 네트워크에 연결해 동기화를 마친 뒤 다시 시도해 주세요.</string>
+    <string name="account_disconnect_switched">%1$s 계정으로 전환했어요.</string>
+    <string name="account_disconnect_done">%1$s 연결을 해제했어요.</string>
+    <string name="account_disconnect_error_already_title">이미 연결이 해제된 계정이에요</string>
+    <string name="account_disconnect_error_already_body">최신 연결 상태로 화면을 새로 고쳤어요.</string>
+    <string name="account_disconnect_error_network_title">인터넷 연결을 확인해 주세요</string>
+    <string name="account_disconnect_error_network_body">연결이 불안정해 해제하지 못했어요.
+잠시 후 다시 시도해 주세요.</string>
+    <string name="account_disconnect_error_generic_title">연결을 해제하지 못했어요</string>
+    <string name="account_disconnect_error_generic_body">잠시 후 다시 시도해 주세요.
+문제가 계속되면 1:1 문의로 알려 주세요.</string>
     <!--</editor-fold>-->
 
     <string name="auth_login_failed">로그인에 실패했어요.\n잠시 후 다시 시도해 주세요.</string>
@@ -299,19 +319,19 @@
     <string name="report_total_sleep">수면 시간</string>
 
     <!-- ===== 수면 개선 조언(규칙 기반) ===== -->
-    <string name="advice_efficiency_below_personal_baseline">오늘 수면 효율은 대략 %1$d%로, 최근 평균(%2$d%)보다 낮은 편으로 보여요. 평소와 다른 일이 있었는지 돌이켜보면 도움이 될 거예요.</string>
-    <string name="advice_latency_worsening_trend">오늘은 잠드는 데 대략 %1$d분 정도 걸린 것으로 보여요. 최근 평균(%2$d분)보다 오래 걸린 편이에요.</string>
-    <string name="advice_low_sleep_efficiency">침대에 누워 있던 시간 중 실제로 잠든 비율이 대략 %1$d% 정도로 보여요. 85% 이상이면 좋아요. 잠이 오지 않을 땐 잠시 침대에서 벗어났다가 졸릴 때 다시 누워 보세요.</string>
-    <string name="advice_long_sleep_latency">잠드는 데 대략 %1$d분 정도 걸린 것으로 보여요. 30분 넘게 걸리는 날이 이어진다면, 잠들기 1시간 전부터 화면 밝기를 낮추고 카페인을 피해 보세요.</string>
-    <string name="advice_frequent_awakening">밤중에 대략 %1$d번 깬 것으로 보여요. 자주 깬다면 잠들기 전 수분 섭취와 방 온도를 함께 살펴보세요.</string>
+    <string name="advice_efficiency_below_personal_baseline">오늘 수면 효율은 약 %1$d%로, 최근 평균(%2$d%)보다 낮은 편으로 보여요. 평소와 다른 일이 있었는지 돌이켜보면 도움이 될 거예요.</string>
+    <string name="advice_latency_worsening_trend">오늘은 잠드는 데 약 %1$d분 걸린 것으로 보여요. 최근 평균(%2$d분)보다 오래 걸린 편이에요.</string>
+    <string name="advice_low_sleep_efficiency">침대에 누워 있던 시간 중 실제로 잠든 비율이 약 %1$d%로 보여요. 85% 이상이면 좋아요. 잠이 오지 않을 땐 잠시 침대에서 벗어났다가 졸릴 때 다시 누워 보세요.</string>
+    <string name="advice_long_sleep_latency">잠드는 데 약 %1$d분 걸린 것으로 보여요. 30분 넘게 걸리는 날이 이어진다면, 잠들기 1시간 전부터 화면 밝기를 낮추고 카페인을 피해 보세요.</string>
+    <string name="advice_frequent_awakening">밤중에 약 %1$d번 깬 것으로 보여요. 자주 깬다면 잠들기 전 수분 섭취와 방 온도를 함께 살펴보세요.</string>
     <string name="advice_noisy_environment">밤사이 평균 소음이 %1$ddB로 권장치(45dB)보다 높았어요. 창문을 닫거나, 음악 탭에서 백색소음·수면음악을 틀어두면 깨는 횟수를 줄일 수 있어요.</string>
     <string name="advice_noise_caused_awakening">자는 중 %1$ddB의 소음이 있었고, 그 직후 깬 것으로 보여요. 소음이 각성의 원인이었을 수 있어요 — 음악 탭에서 백색소음을 틀어두면 다음엔 덜 깰 수 있어요.</string>
-    <string name="advice_short_total_sleep">총 수면 시간은 대략 %1$d시간 %2$d분 정도로 보여요. 어른에게는 7시간 이상이 권장돼요. 알람 탭에서 기상 시각을 조금 늦춰 보는 것도 방법이에요.</string>
-    <string name="advice_low_deep_sleep">깊은 잠 비율은 대략 %1$d% 정도로 낮은 편으로 보여요. 기상 시각을 매일 비슷하게 맞추고 낮에 가볍게 움직이면 깊은 잠을 늘리는 데 도움이 돼요.</string>
+    <string name="advice_short_total_sleep">총 수면 시간은 약 %1$d시간 %2$d분으로 보여요. 어른에게는 7시간 이상이 권장돼요. 알람 탭에서 기상 시각을 조금 늦춰 보는 것도 방법이에요.</string>
+    <string name="advice_low_deep_sleep">깊은 잠 비율은 약 %1$d%로 낮은 편으로 보여요. 기상 시각을 매일 비슷하게 맞추고 낮에 가볍게 움직이면 깊은 잠을 늘리는 데 도움이 돼요.</string>
     <string name="advice_insufficient_data">이번 밤은 수면 단계를 분석할 만큼 기록이 모이지 않았어요. 측정을 시작한 뒤 휴대폰을 침대 위에 그대로 두면 더 정확하게 기록할 수 있어요.</string>
     <string name="advice_good_night">특별히 고칠 점이 보이지 않는 밤이었어요. 지금의 취침 습관을 그대로 이어가 보세요.</string>
-    <string name="advice_weekday_pattern_latency">%1$s엔 유독 잠드는 데 오래 걸리는 편으로 보여요(평균 대략 %2$d분, 전체 평균은 대략 %3$d분). 그 요일에 특별히 다른 습관이 있는지 살펴보세요.</string>
-    <string name="advice_weekend_bedtime_drift">주말엔 평일보다 평균 대략 %1$d분 정도 늦게 잠드는 편으로 보여요. 주중/주말 취침 시각 차이가 크면 월요일 컨디션에 영향을 줄 수 있어요.</string>
+    <string name="advice_weekday_pattern_latency">%1$s엔 유독 잠드는 데 오래 걸리는 편으로 보여요(평균 약 %2$d분, 전체 평균은 약 %3$d분). 그 요일에 특별히 다른 습관이 있는지 살펴보세요.</string>
+    <string name="advice_weekend_bedtime_drift">주말엔 평일보다 평균 약 %1$d분 늦게 잠드는 편으로 보여요. 평일과 주말의 취침 시각 차이가 크면 월요일 컨디션에 영향을 줄 수 있어요.</string>
     <string name="advice_first_night_baseline">오늘 밤이 내 수면의 기준선이 돼요. 내일부터는 오늘과 비교해서 무엇이 달라졌는지 알려 드릴게요.</string>
     <string name="advice_first_night_baseline_2">첫 기록이 쌓였어요. 내일 밤 기록부터 오늘과 비교해 드릴게요.</string>
     <string name="advice_first_night_baseline_3">오늘 기록이 앞으로 비교할 기준이 돼요. 며칠 더 쌓이면 내 평균과 비교해 드릴게요.</string>
@@ -329,44 +349,44 @@
     <string name="advice_followup_improved">어제 짚었던 부분이 오늘 밤 나아졌어요. 지금 하고 있는 방법이 잘 맞는 것 같아요.</string>
     <string name="advice_followup_not_improved">어제 짚었던 부분이 오늘 밤도 비슷했어요. 다른 방법을 한번 시도해 볼까요?</string>
     <!-- 조언 문구 변형(같은 판정이 이어져도 문구가 질리지 않게). 첫 문구는 위의 접미사 없는 키다. -->
-    <string name="advice_efficiency_below_personal_baseline_2">오늘 수면 효율은 대략 %1$d%예요. 최근 평균 %2$d%에 비해 조금 떨어졌어요. 늦은 식사나 음주, 평소보다 늦은 취침 같은 변화가 있었는지 떠올려 보세요.</string>
-    <string name="advice_efficiency_below_personal_baseline_3">평소(%2$d%)보다 낮은 대략 %1$d%의 수면 효율이었어요. 하루쯤은 흔한 일이니, 오늘 밤엔 평소 리듬대로 눕는 것부터 지켜 보세요.</string>
-    <string name="advice_efficiency_below_personal_baseline_4">누워 있던 시간에 비해 잠든 시간이 평소보다 짧았어요(대략 %1$d%, 최근 평균 %2$d%). 잠이 오지 않을 땐 억지로 누워 있기보다 잠시 일어났다가 졸릴 때 다시 누워 보세요.</string>
-    <string name="advice_latency_worsening_trend_2">잠들기까지 대략 %1$d분이 걸렸어요. 최근 평균 %2$d분보다 길어졌어요. 오늘은 잠들기 30분 전부터 휴대폰을 내려놓고 조명을 낮춰 보세요.</string>
-    <string name="advice_latency_worsening_trend_3">평소(%2$d분)보다 잠드는 데 오래 걸렸어요(대략 %1$d분). 오후 늦게 마신 커피나 늦은 운동이 있었다면 시간을 조금 앞당겨 보세요.</string>
-    <string name="advice_low_sleep_efficiency_2">누워 있던 시간 중 잠든 비율이 대략 %1$d%였어요. 침대는 잠잘 때만 쓰고, 졸릴 때 눕는 습관이 수면 효율을 높이는 데 도움이 돼요.</string>
-    <string name="advice_low_sleep_efficiency_3">수면 효율이 대략 %1$d%로 85%에 못 미쳤어요. 일찍 눕기보다 기상 시각을 고정하고, 실제로 졸릴 때 눕는 쪽이 효율을 올리기 쉬워요.</string>
-    <string name="advice_low_sleep_efficiency_4">침대에서 깨어 있던 시간이 길었어요(수면 효율 대략 %1$d%). 누워서 휴대폰을 보는 시간이 있었다면 그 시간부터 줄여 보세요.</string>
-    <string name="advice_long_sleep_latency_2">잠들기까지 대략 %1$d분이 걸렸어요. 잠자리에 들기 전 따뜻한 물로 씻거나 가볍게 스트레칭하면 몸이 잠들 준비를 하는 데 도움이 될 수 있어요.</string>
-    <string name="advice_long_sleep_latency_3">대략 %1$d분 동안 뒤척인 뒤 잠든 것으로 보여요. 머릿속 생각이 많다면 내일 할 일을 짧게 적어 두고 눕는 것도 방법이에요.</string>
-    <string name="advice_long_sleep_latency_4">오늘 입면까지 대략 %1$d분이 걸렸어요. 방을 조금 서늘하고 어둡게 맞추고, 잔잔한 수면 음원을 낮은 소리로 틀어 보세요.</string>
-    <string name="advice_frequent_awakening_2">밤사이 대략 %1$d번 깬 것으로 보여요. 자기 전 2시간 안에는 술과 많은 양의 물을 피하면 깨는 횟수를 줄이는 데 도움이 될 수 있어요.</string>
-    <string name="advice_frequent_awakening_3">대략 %1$d번 잠에서 깼어요. 방이 덥거나 건조하면 자주 깰 수 있으니 온도(18~22도)와 습도를 확인해 보세요.</string>
-    <string name="advice_frequent_awakening_4">밤중에 깬 횟수가 대략 %1$d번이에요. 깬 원인 타임라인에서 소음이 겹친 순간이 있었는지 함께 살펴보세요.</string>
+    <string name="advice_efficiency_below_personal_baseline_2">오늘 수면 효율은 약 %1$d%예요. 최근 평균 %2$d%에 비해 조금 떨어졌어요. 늦은 식사나 음주, 평소보다 늦은 취침 같은 변화가 있었는지 떠올려 보세요.</string>
+    <string name="advice_efficiency_below_personal_baseline_3">평소(%2$d%)보다 낮은 약 %1$d%의 수면 효율이었어요. 하루쯤은 흔한 일이니, 오늘 밤엔 평소 리듬대로 눕는 것부터 지켜 보세요.</string>
+    <string name="advice_efficiency_below_personal_baseline_4">누워 있던 시간에 비해 잠든 시간이 평소보다 짧았어요(약 %1$d%, 최근 평균 %2$d%). 잠이 오지 않을 땐 억지로 누워 있기보다 잠시 일어났다가 졸릴 때 다시 누워 보세요.</string>
+    <string name="advice_latency_worsening_trend_2">잠들기까지 약 %1$d분이 걸렸어요. 최근 평균 %2$d분보다 길어졌어요. 오늘은 잠들기 30분 전부터 휴대폰을 내려놓고 조명을 낮춰 보세요.</string>
+    <string name="advice_latency_worsening_trend_3">평소(%2$d분)보다 잠드는 데 오래 걸렸어요(약 %1$d분). 오후 늦게 마신 커피나 늦은 운동이 있었다면 시간을 조금 앞당겨 보세요.</string>
+    <string name="advice_low_sleep_efficiency_2">누워 있던 시간 중 잠든 비율이 약 %1$d%였어요. 침대는 잠잘 때만 쓰고, 졸릴 때 눕는 습관이 수면 효율을 높이는 데 도움이 돼요.</string>
+    <string name="advice_low_sleep_efficiency_3">수면 효율이 약 %1$d%로 85%에 못 미쳤어요. 일찍 눕기보다 기상 시각을 고정하고, 실제로 졸릴 때 눕는 쪽이 효율을 올리기 쉬워요.</string>
+    <string name="advice_low_sleep_efficiency_4">침대에서 깨어 있던 시간이 길었어요(수면 효율 약 %1$d%). 누워서 휴대폰을 보는 시간이 있었다면 그 시간부터 줄여 보세요.</string>
+    <string name="advice_long_sleep_latency_2">잠들기까지 약 %1$d분이 걸렸어요. 잠자리에 들기 전 따뜻한 물로 씻거나 가볍게 스트레칭하면 몸이 잠들 준비를 하는 데 도움이 될 수 있어요.</string>
+    <string name="advice_long_sleep_latency_3">약 %1$d분 동안 뒤척인 뒤 잠든 것으로 보여요. 머릿속 생각이 많다면 내일 할 일을 짧게 적어 두고 눕는 것도 방법이에요.</string>
+    <string name="advice_long_sleep_latency_4">오늘 입면까지 약 %1$d분이 걸렸어요. 방을 조금 서늘하고 어둡게 맞추고, 잔잔한 수면 음원을 낮은 소리로 틀어 보세요.</string>
+    <string name="advice_frequent_awakening_2">밤사이 약 %1$d번 깬 것으로 보여요. 자기 전 2시간 안에는 술과 많은 양의 물을 피하면 깨는 횟수를 줄이는 데 도움이 될 수 있어요.</string>
+    <string name="advice_frequent_awakening_3">약 %1$d번 잠에서 깼어요. 방이 덥거나 건조하면 자주 깰 수 있으니 온도(18~22도)와 습도를 확인해 보세요.</string>
+    <string name="advice_frequent_awakening_4">밤중에 깬 횟수가 약 %1$d번이에요. 깬 원인 타임라인에서 소음이 겹친 순간이 있었는지 함께 살펴보세요.</string>
     <string name="advice_noisy_environment_2">밤사이 평균 소음이 %1$ddB였어요. 45dB보다 시끄러운 편이에요. 귀마개를 쓰거나 침대 위치를 창문에서 떨어뜨려 보세요.</string>
     <string name="advice_noisy_environment_3">방 소음이 평균 %1$ddB로 높았어요. 일정한 백색소음을 낮게 틀어 두면 갑자기 튀는 소리가 덜 거슬릴 수 있어요.</string>
     <string name="advice_noisy_environment_4">평균 %1$ddB의 소음 속에서 잤어요. 냉장고·가습기·선풍기처럼 밤새 켜 두는 기기 소리도 확인해 보세요.</string>
     <string name="advice_noise_caused_awakening_2">%1$ddB의 소리가 난 직후 깬 것으로 보여요. 그 시간대에 반복되는 소음이 있다면 창문이나 문을 닫아 두는 것부터 해 보세요.</string>
-    <string name="advice_noise_caused_awakening_3">밤중에 %1$ddB의 소음이 있었고, 바로 뒤에 잠이 깨졌어요. 휴대폰 알림 소리였다면 방해 금지 모드를 켜 두세요.</string>
+    <string name="advice_noise_caused_awakening_3">밤중에 %1$ddB의 소음이 있었고, 바로 뒤에 잠에서 깼어요. 휴대폰 알림 소리였다면 방해 금지 모드를 켜 두세요.</string>
     <string name="advice_noise_caused_awakening_4">%1$ddB 소음과 각성이 거의 같은 시각에 겹쳤어요. 깬 원인 타임라인에서 그 순간을 눌러 소음 그래프와 함께 확인해 보세요.</string>
-    <string name="advice_short_total_sleep_2">총 수면 시간이 대략 %1$d시간 %2$d분이었어요. 오늘 밤은 평소보다 15~30분 일찍 누워 보세요. 한 번에 몰아 자기보다 며칠에 나눠 늘리는 편이 좋아요.</string>
-    <string name="advice_short_total_sleep_3">대략 %1$d시간 %2$d분 잤어요. 7시간에 못 미쳐요. 내일 낮에 졸리다면 20분 이내의 짧은 낮잠으로 채워 보세요.</string>
-    <string name="advice_short_total_sleep_4">수면 시간이 대략 %1$d시간 %2$d분으로 짧았어요. 기상 시각은 그대로 두고 취침 시각을 앞당기는 쪽이 리듬을 덜 흔들어요.</string>
-    <string name="advice_low_deep_sleep_2">깊은 잠이 대략 %1$d%로 적은 편이었어요. 자기 직전의 음주는 깊은 잠을 줄일 수 있으니 피해 보세요.</string>
-    <string name="advice_low_deep_sleep_3">깊은 잠 비율이 대략 %1$d%였어요. 낮에 햇빛을 쬐고 몸을 움직이면 밤에 깊은 잠이 늘어나는 데 도움이 돼요.</string>
-    <string name="advice_low_deep_sleep_4">오늘 깊은 잠은 대략 %1$d%였어요. 서늘하고 어두운 방이 깊은 잠에 유리하니 조명과 온도를 한번 점검해 보세요.</string>
+    <string name="advice_short_total_sleep_2">총 수면 시간이 약 %1$d시간 %2$d분이었어요. 오늘 밤은 평소보다 15~30분 일찍 누워 보세요. 한 번에 몰아 자기보다 며칠에 나눠 늘리는 편이 좋아요.</string>
+    <string name="advice_short_total_sleep_3">약 %1$d시간 %2$d분 잤어요. 7시간에 못 미쳐요. 내일 낮에 졸리다면 20분 이내의 짧은 낮잠으로 채워 보세요.</string>
+    <string name="advice_short_total_sleep_4">수면 시간이 약 %1$d시간 %2$d분으로 짧았어요. 기상 시각은 그대로 두고 취침 시각을 앞당기는 쪽이 리듬을 덜 흔들어요.</string>
+    <string name="advice_low_deep_sleep_2">깊은 잠이 약 %1$d%로 적은 편이었어요. 자기 직전의 음주는 깊은 잠을 줄일 수 있으니 피해 보세요.</string>
+    <string name="advice_low_deep_sleep_3">깊은 잠 비율이 약 %1$d%였어요. 낮에 햇빛을 쬐고 몸을 움직이면 밤에 깊은 잠이 늘어나는 데 도움이 돼요.</string>
+    <string name="advice_low_deep_sleep_4">오늘 깊은 잠은 약 %1$d%였어요. 서늘하고 어두운 방이 깊은 잠에 유리하니 조명과 온도를 한번 점검해 보세요.</string>
     <string name="advice_insufficient_data_2">이번 밤은 분석할 기록이 부족했어요. 측정 시간이 너무 짧았거나 휴대폰이 몸에서 멀리 있었을 수 있어요.</string>
     <string name="advice_insufficient_data_3">수면 단계를 판단할 만큼 데이터가 모이지 않았어요. 휴대폰을 베개 옆 매트리스 위에 두고 측정해 보세요.</string>
     <string name="advice_insufficient_data_4">이번 기록은 분석하기엔 짧았어요. 다음엔 잠들기 직전에 측정을 시작하고 아침까지 그대로 두세요.</string>
     <string name="advice_good_night_2">잘 잔 밤이었어요. 오늘과 비슷한 시간에 눕고 일어나면 좋은 리듬을 이어갈 수 있어요.</string>
     <string name="advice_good_night_3">눈에 띄는 문제 없이 안정적으로 잤어요. 어제 저녁에 한 일들을 기억해 두면 좋은 습관이 될 거예요.</string>
     <string name="advice_good_night_4">편안한 밤이었어요. 지금처럼 규칙적인 취침 습관을 지켜 보세요.</string>
-    <string name="advice_weekday_pattern_latency_2">%1$s 밤엔 잠들기까지 평균 대략 %2$d분이 걸려요(전체 평균 대략 %3$d분). 그날 저녁 일정이나 카페인 섭취를 한번 살펴보세요.</string>
-    <string name="advice_weekday_pattern_latency_3">기록을 보면 %1$s에 유독 늦게 잠들어요(대략 %2$d분, 평소 대략 %3$d분). 그 전날의 늦잠이나 낮잠이 영향을 줬을 수 있어요.</string>
-    <string name="advice_weekday_pattern_latency_4">%1$s엔 입면이 평소보다 길어지는 패턴이 있어요(대략 %2$d분 vs %3$d분). 그날만큼은 조금 일찍 휴대폰을 내려놓아 보세요.</string>
-    <string name="advice_weekend_bedtime_drift_2">주말 취침이 평일보다 대략 %1$d분 늦어요. 주말에도 1시간 이내로 차이를 줄이면 월요일 아침이 한결 가벼워질 수 있어요.</string>
-    <string name="advice_weekend_bedtime_drift_3">평일과 주말의 취침 시각 차이가 대략 %1$d분이에요. 주말엔 늦게 자더라도 기상 시각만은 평일과 비슷하게 맞춰 보세요.</string>
-    <string name="advice_weekend_bedtime_drift_4">주말마다 대략 %1$d분씩 늦게 잠드는 편이에요. 일요일 밤만이라도 평일 시각에 맞춰 누워 보세요.</string>
+    <string name="advice_weekday_pattern_latency_2">%1$s 밤엔 잠들기까지 평균 약 %2$d분이 걸려요(전체 평균 약 %3$d분). 그날 저녁 일정이나 카페인 섭취를 한번 살펴보세요.</string>
+    <string name="advice_weekday_pattern_latency_3">기록을 보면 %1$s에 유독 늦게 잠들어요(약 %2$d분, 평소 약 %3$d분). 그 전날의 늦잠이나 낮잠이 영향을 줬을 수 있어요.</string>
+    <string name="advice_weekday_pattern_latency_4">%1$s엔 입면이 평소보다 길어지는 패턴이 있어요(약 %2$d분 vs %3$d분). 그날만큼은 조금 일찍 휴대폰을 내려놓아 보세요.</string>
+    <string name="advice_weekend_bedtime_drift_2">주말 취침이 평일보다 약 %1$d분 늦어요. 주말에도 1시간 이내로 차이를 줄이면 월요일 아침이 한결 가벼워질 수 있어요.</string>
+    <string name="advice_weekend_bedtime_drift_3">평일과 주말의 취침 시각 차이가 약 %1$d분이에요. 주말엔 늦게 자더라도 기상 시각만은 평일과 비슷하게 맞춰 보세요.</string>
+    <string name="advice_weekend_bedtime_drift_4">주말마다 약 %1$d분씩 늦게 잠드는 편이에요. 일요일 밤만이라도 평일 시각에 맞춰 누워 보세요.</string>
     <string name="advice_followup_improved_2">어제 아쉬웠던 부분이 오늘은 좋아졌어요. 바꿔 본 습관을 며칠 더 이어가 보세요.</string>
     <string name="advice_followup_improved_3">어제보다 나아졌어요. 어떤 점을 바꿨는지 기억해 두면 다음에도 도움이 될 거예요.</string>
     <string name="advice_followup_improved_4">어제 짚은 부분이 개선됐어요. 지금 방향이 잘 맞는 것 같아요.</string>
@@ -510,6 +530,10 @@
     <string name="home_sleep_setting_short">취침 및 기상 설정</string>
     <string name="guest_benefit_title">로그인하면 이런 점이 좋아요</string>
     <string name="guest_benefit_backup">수면 기록 자동 백업</string>
+    <string name="guest_benefit_restore">휴대폰을 바꿔도 수면 기록 그대로 불러오기</string>
+    <string name="login_benefits_screen_title">로그인</string>
+    <string name="mypage_login_entry_title">로그인하고 수면 기록 지키기</string>
+    <string name="mypage_login_entry_subtitle">기록 백업·기기 변경 복원·구독 유지</string>
     <string name="guest_benefit_sync">기기를 바꿔도 이어지는 구독 혜택</string>
     <string name="guest_local_records_title">%1$d일의 수면 기록이 사라질 수 있어요.</string>
     <string name="guest_local_records_description">로그인하지 않으면 앱을 삭제하거나 기기를 바꿀 때 모든 데이터가 삭제돼요.</string>

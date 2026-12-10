@@ -42,7 +42,8 @@ internal val BackgroundDark = Color(0xFF0D0F1A)         // 최하단 배경(딥 
 internal val SurfaceDark = Color(0xFF16192B)            // 수면 리포트 카드, 알람·사운드 리스트 컨테이너
 internal val SurfaceDimDark = Color(0xFF080910)         // 타임 피커 휠, 스위치 트랙 등 오목한 영역
 internal val ScrimDark = Color(0xBF000000)              // 모달·바텀시트 뒤 오버레이(75%)
-internal val ErrorDark = Color(0xFFFBBF24)              // 주의·경고 (빨강 배제, 앰버 골드) — 11.4:1
+internal val ErrorDark = Color(0xFFFBBF24)              // 주의·경고 (앰버 골드) — 11.4:1. 코드에서는 SleepTheme.warning
+internal val DestructiveDark = Color(0xFFF87171)        // 오류·삭제·해제·탈퇴·종료 (소프트 코랄, 12-10 추가) — 6.9:1
 
 // Text
 internal val TextPrimaryDark = Color(0xFFF3F4F8)        // 화면 제목, 기상 시간, 수면 점수 — 17.4:1
@@ -124,6 +125,12 @@ object SleepTheme {
     /** 주의·경고 (#FBBF24, 빨강 배제). */
     val warning: Color
         @Composable get() = MaterialTheme.colorScheme.error
+    /**
+     * 오류·되돌리기 어려운 동작 (#F87171): 삭제·연결 해제·탈퇴·측정 종료·알람 끄기 버튼과 아이콘,
+     * 오류 다이얼로그·오류 스낵바. 단순 주의(소음 위험 등)는 [warning] 을 쓴다.
+     */
+    val error: Color
+        @Composable get() = DestructiveDark
 
     // ── Text ──
     /** 제목, 기상 시간, 수면 점수 (#F3F4F8). */

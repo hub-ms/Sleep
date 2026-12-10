@@ -6,12 +6,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.remember
 import androidx.compose.material3.SnackbarHostState
 import com.somniwave.app.resources.account_member_number_copied
-import com.somniwave.app.resources.account_email_copied
 import com.somniwave.app.resources.account_member_number_copy
 import com.somniwave.app.resources.account_member_number_copy_description
-import com.somniwave.app.resources.account_email_title
-import com.somniwave.app.resources.account_email_guest
-import com.somniwave.app.resources.account_email_copy_description
 import com.somniwave.app.resources.ic_copy
 import androidx.compose.foundation.layout.Box
 import androidx.compose.ui.text.AnnotatedString
@@ -22,11 +18,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.material3.IconButton
 import kotlinx.coroutines.launch
-import com.somniwave.app.resources.guest_benefit_backup
-import com.somniwave.app.resources.guest_benefit_sync
-import com.somniwave.app.resources.guest_benefit_title
 import com.somniwave.app.resources.guest_last_used_provider
-import com.somniwave.app.resources.guest_local_records_description
 import com.somniwave.app.resources.guest_local_records_title
 import com.somniwave.app.resources.early_bird_guest_desc
 import com.somniwave.app.resources.early_bird_member_desc
@@ -63,6 +55,8 @@ import androidx.compose.ui.unit.dp
 import com.somniwave.app.domain.model.User
 import com.somniwave.app.enum_.AuthProvider
 import com.somniwave.app.resources.Res
+import com.somniwave.app.resources.mypage_login_entry_subtitle
+import com.somniwave.app.resources.mypage_login_entry_title
 import com.somniwave.app.resources.common_privacy_policy
 import com.somniwave.app.resources.common_terms_of_service
 import com.somniwave.app.resources.ic_headset
@@ -89,8 +83,6 @@ import com.somniwave.app.resources.mypage_premium_subscribe
 import com.somniwave.app.resources.mypage_sleep_alarm_setting
 import com.somniwave.app.resources.mypage_title
 import com.somniwave.app.ui.auth.AuthViewModel
-import com.somniwave.app.ui.component.AuthMethod
-import com.somniwave.app.ui.component.LoginButton
 import com.somniwave.app.ui.component.WithdrawnAccountDialog
 import com.somniwave.app.ui.theme.IconSize
 import com.somniwave.app.ui.theme.SleepTheme.primary
@@ -109,7 +101,7 @@ import com.somniwave.app.ui.theme.body
 fun SettingContent(
     authViewModel: AuthViewModel,
     settingViewModel: SettingViewModel,
-    onSocialLogin: (AuthProvider) -> Unit,
+    onNavigateToLogin: () -> Unit,
     onNavigateToAccountSetting: () -> Unit,
     onNavigateToSleepSetting: () -> Unit,
     onWithdrawnAccountRestore: () -> Unit,
@@ -143,7 +135,6 @@ fun SettingContent(
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val memberNumberCopiedMessage = stringResource(Res.string.account_member_number_copied)
-    val emailCopiedMessage = stringResource(Res.string.account_email_copied)
 
     Box(modifier = Modifier.fillMaxSize()) {
     Column(
@@ -174,32 +165,20 @@ fun SettingContent(
                 modifier = Modifier.padding(horizontal = 8.dp).padding(top = 8.dp),
             )
         }
-        // 게스트에게만 "로그인하면 이런 점이 좋아요" 카드를 보여 준다(닉네임 기능은 12-07 제거).
+        // 게스트에게는 로그인 진입 항목 하나만 둔다. 혜택 안내와 로그인 버튼은 별도 화면(LoginBenefitsScreen)으로 옮겼다(12-10).
         if (isGuest) {
             SettingCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 8.dp)) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    GuestLoginBenefits(localSleepRecordCount = authState.localSleepRecordCount)
-                }
-            }
-        }
-        if(isGuest) {
-            Column(
-                // 아래 메뉴 카드(.padding(8.dp))와 좌우 폭을 맞춘다. 위 혜택 카드와는 16dp 띄운다.
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                LoginButton(
-                    method = AuthMethod.Member(provider = AuthProvider.KAKAO),
-                    onClick = { onSocialLogin(AuthProvider.KAKAO) },
-                )
-                LoginButton(
-                    method = AuthMethod.Member(provider = AuthProvider.GOOGLE),
-                    onClick = { onSocialLogin(AuthProvider.GOOGLE) },
+                SettingItem(
+                    icon = painterResource(Res.drawable.ic_profile),
+                    title = stringResource(Res.string.mypage_login_entry_title),
+                    subtitle = if (authState.localSleepRecordCount > 0) {
+                        stringResource(Res.string.guest_local_records_title, authState.localSleepRecordCount)
+                    } else {
+                        stringResource(Res.string.mypage_login_entry_subtitle)
+                    },
+                    onClick = onNavigateToLogin,
                 )
             }
-            // 로그인 버튼과 아래 설정 메뉴 카드가 붙어 보이지 않게 띄운다.
-            Spacer(Modifier.height(12.dp))
             authState.withdrawnAccountMessage?.let { message ->
                 WithdrawnAccountDialog(
                     type = authState.withdrawnAccountType,
@@ -273,28 +252,7 @@ fun SettingContent(
                     },
                 )
             }
-            // 이메일: 게스트는 안내 문구만, 회원은 가입 이메일과 복사 버튼.
-            val memberEmail = (authState.userType as? User.AuthInfo.Member)?.memberEmail?.takeIf { it.isNotBlank() }
-            if (isGuest) {
-                CopyableInfoRow(
-                    title = stringResource(Res.string.account_email_title),
-                    value = stringResource(Res.string.account_email_guest),
-                    copyDescription = null,
-                    onCopy = null,
-                )
-            } else if (memberEmail != null) {
-                CopyableInfoRow(
-                    title = stringResource(Res.string.account_email_title),
-                    value = memberEmail,
-                    copyDescription = stringResource(Res.string.account_email_copy_description),
-                    onCopy = {
-                        clipboardManager.setText(AnnotatedString(memberEmail))
-                        if (!systemShowsClipboardConfirmation) {
-                            coroutineScope.launch { snackbarHostState.showInfo(emailCopiedMessage) }
-                        }
-                    },
-                )
-            }
+            // 가입 이메일 복사는 계정 설정의 달력 위 카드로 옮겼다(12-10).
         }
         Column(
             modifier = Modifier.fillMaxWidth(),
@@ -474,50 +432,5 @@ fun SettingItem(
 internal fun String.displayVersion(): String =
     Regex("""^\d+(\.\d+)*""").find(trim())?.value.orEmpty()
 
-/** 게스트 마이페이지 맨 위 카드의 "로그인하면 이런 점이 좋아요" 내용. */
-@Composable
-private fun GuestLoginBenefits(localSleepRecordCount: Int) {
-    val benefits = listOf(
-        Res.drawable.ic_paper to Res.string.guest_benefit_backup,
-        Res.drawable.ic_diamond to Res.string.guest_benefit_sync,
-    )
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        if (localSleepRecordCount > 0) {
-            Text(
-                text = stringResource(Res.string.guest_local_records_title, localSleepRecordCount),
-                style = MaterialTheme.typography.body,
-                color = SleepTheme.textPrimary,
-            )
-            Text(
-                text = stringResource(Res.string.guest_local_records_description),
-                style = MaterialTheme.typography.caption,
-                color = SleepTheme.textSecondary,
-            )
-        }
-        Text(
-            text = stringResource(Res.string.guest_benefit_title),
-            style = MaterialTheme.typography.body,
-            color = SleepTheme.textPrimary,
-        )
-        benefits.forEach { (icon, text) ->
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    painter = painterResource(icon),
-                    contentDescription = null,
-                    tint = primary,
-                    modifier = Modifier.size(IconSize.Default),
-                )
-                Text(
-                    text = stringResource(text),
-                    style = MaterialTheme.typography.body,
-                    color = SleepTheme.textSecondary,
-                )
-            }
-        }
-    }
-}
 
 

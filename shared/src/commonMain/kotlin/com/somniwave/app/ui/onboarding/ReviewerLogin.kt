@@ -23,6 +23,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import com.somniwave.app.resources.ic_eye
+import com.somniwave.app.resources.ic_eye_off
+import com.somniwave.app.resources.reviewer_login_hide_password
+import com.somniwave.app.resources.reviewer_login_show_password
+import com.somniwave.app.ui.theme.IconSize
+import org.jetbrains.compose.resources.painterResource
 import com.somniwave.app.resources.Res
 import com.somniwave.app.resources.common_cancel
 import com.somniwave.app.resources.reviewer_login_confirm
@@ -125,6 +135,7 @@ private fun ReviewerLoginDialog(
 ) {
     var email by rememberSaveable { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var passwordVisible by remember { mutableStateOf(false) }
     val fieldColors = OutlinedTextFieldDefaults.colors(
         focusedTextColor = SleepTheme.textPrimary,
         unfocusedTextColor = SleepTheme.textPrimary,
@@ -171,7 +182,19 @@ private fun ReviewerLoginDialog(
             textStyle = MaterialTheme.typography.body,
             singleLine = true,
             enabled = !isLoading,
-            visualTransformation = PasswordVisualTransformation(),
+            visualTransformation = if (passwordVisible) VisualTransformation.None else PasswordVisualTransformation(),
+            trailingIcon = {
+                IconButton(onClick = { passwordVisible = !passwordVisible }, enabled = !isLoading) {
+                    Icon(
+                        painter = painterResource(if (passwordVisible) Res.drawable.ic_eye_off else Res.drawable.ic_eye),
+                        contentDescription = stringResource(
+                            if (passwordVisible) Res.string.reviewer_login_hide_password else Res.string.reviewer_login_show_password
+                        ),
+                        tint = SleepTheme.textSecondary,
+                        modifier = Modifier.size(IconSize.Default),
+                    )
+                }
+            },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password, imeAction = ImeAction.Done),
             colors = fieldColors,
         )
@@ -179,7 +202,7 @@ private fun ReviewerLoginDialog(
             LoadingIndicator(size = 32.dp)
         }
         if (error != null) {
-            Text(text = error, style = MaterialTheme.typography.caption, color = SleepTheme.warning)
+            Text(text = error, style = MaterialTheme.typography.caption, color = SleepTheme.error)
         }
     }
 }

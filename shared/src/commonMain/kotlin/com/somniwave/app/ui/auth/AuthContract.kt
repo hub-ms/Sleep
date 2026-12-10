@@ -64,7 +64,27 @@ object AuthContract {
         val isReviewerLoginLoading: Boolean = false,
         /** 심사관 로그인 팝업 안에 보여 줄 실패 문구. */
         val reviewerLoginError: String? = null,
+        /** 연결 해제 확인 다이얼로그. null 이면 닫혀 있다. */
+        val disconnectConfirm: DisconnectConfirm? = null,
+        /** 연결 해제가 실패한 이유. null 이 아니면 안내 다이얼로그를 띄운다. */
+        val disconnectError: DisconnectError? = null,
+        /** 해제·전환·기록 복원이 진행 중이다(버튼 중복 탭 방지, 진행 표시). */
+        val isDisconnecting: Boolean = false,
     )
+
+    /**
+     * 연결 해제 확인 내용.
+     * [isActive] 면 지금 로그인한 수단이라 해제하면 [switchTo] 로 자동 전환된다(강한 안내).
+     * 아니면 기록은 그대로 남는다는 가벼운 안내를 띄운다.
+     */
+    data class DisconnectConfirm(
+        val provider: AuthProvider,
+        val isActive: Boolean,
+        val switchTo: AuthProvider?,
+    )
+
+    /** 연결 해제 실패 종류. 영어 예외 문구 대신 화면이 고른 한국어 안내를 띄운다. */
+    enum class DisconnectError { ALREADY_DISCONNECTED, NETWORK, GENERIC }
     /** 로그인·계정 화면의 사용자 동작. */
     sealed class Intent {
         // 소셜 로그인
@@ -73,6 +93,10 @@ object AuthContract {
         data class SocialConnectClicked(val provider: AuthProvider) : Intent()
         // 다른 소셜 계정 해제
         data class SocialDisConnectClicked(val provider: AuthProvider) : Intent()
+        /** 해제 버튼을 눌렀다. 바로 해제하지 않고 상황에 맞는 확인 다이얼로그를 띄운다. */
+        data class DisconnectRequested(val provider: AuthProvider) : Intent()
+        data object DisconnectConfirmDismissed : Intent()
+        data object DisconnectErrorDismissed : Intent()
         // 게스트 로그인
         object GuestLoginClicked: Intent()
         /** 온보딩(소개·로그인 화면)이 열렸다. 심사관 로그인을 열지 서버에 묻는다. */

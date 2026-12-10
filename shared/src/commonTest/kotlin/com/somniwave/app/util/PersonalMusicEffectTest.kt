@@ -35,4 +35,22 @@ class PersonalMusicEffectTest {
         val nights = listOf(Night("rain", 71), Night("rain", 71), Night(null, 70), Night(null, 70))
         assertTrue(PersonalMusicEffect.helpfulTracks(nights).isEmpty())
     }
+
+    @Test
+    fun frequentlyPlayedTrackIsComparedWithNightsWithoutIt() {
+        // 6밤 중 4밤을 rain 으로 잤다. 전체 평균(포함)과 비교하면 +3.3 이었지만 안 들은 밤과 비교하면 +5.
+        val nights = listOf(
+            Night("rain", 75), Night("rain", 75), Night("rain", 75), Night("rain", 75),
+            Night(null, 70), Night(null, 70),
+        )
+        val effect = PersonalMusicEffect.helpfulTracks(nights).single()
+        assertEquals("rain", effect.musicName)
+        assertEquals(5, effect.deltaVsAverage)
+    }
+
+    @Test
+    fun needsEnoughNightsWithoutTheTrack() {
+        val nights = listOf(Night("rain", 90), Night("rain", 90), Night(null, 60))
+        assertTrue(PersonalMusicEffect.helpfulTracks(nights).isEmpty())
+    }
 }

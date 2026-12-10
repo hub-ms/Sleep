@@ -106,4 +106,25 @@ class DisplayStageRulesTest {
         repeat(DisplayStageRules.LATE_DEEP_MIN_EPOCHS - 1) { assertEquals(N1, s.next(N3)) }
         assertEquals(N3, s.next(N3))
     }
+
+    @Test
+    fun `45분 이후라도 1분 30초보다 짧은 REM 조각은 얕은 잠으로 바뀐다`() {
+        val stages = night(AWAKE to 4, N1 to 100, REM to 2, N1 to 20, REM to 8, N1 to 4)
+        val out = DisplayStageRules.applyToNight(stages)
+        assertEquals(night(AWAKE to 4, N1 to 122, REM to 8, N1 to 4), out)
+    }
+
+    @Test
+    fun `30초 각성으로 끊긴 REM 은 이어 붙인 뒤 길이를 잰다`() {
+        val stages = night(AWAKE to 4, N1 to 100, REM to 2, AWAKE to 1, REM to 2, N1 to 10)
+        val out = DisplayStageRules.applyToNight(stages)
+        assertEquals(night(AWAKE to 4, N1 to 100, REM to 5, N1 to 10), out)
+    }
+
+    @Test
+    fun `한 칸짜리 깊은 잠 섬은 얕은 잠으로 바뀌고 이어진 깊은 잠은 남는다`() {
+        val stages = night(AWAKE to 4, N1 to 30, N3 to 1, N1 to 5, N3 to 2, N1 to 10)
+        val out = DisplayStageRules.applyToNight(stages)
+        assertEquals(night(AWAKE to 4, N1 to 36, N3 to 2, N1 to 10), out)
+    }
 }

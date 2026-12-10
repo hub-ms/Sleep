@@ -1,8 +1,12 @@
 package com.somniwave.app.data.remote.api
 
+import com.somniwave.app.data.remote.dto.request.SleepSessionPage
 import com.somniwave.app.data.remote.dto.request.SleepSessionRequest
 import io.ktor.client.HttpClient
+import io.ktor.client.call.body
 import io.ktor.client.request.delete
+import io.ktor.client.request.get
+import io.ktor.client.request.parameter
 import io.ktor.client.request.post
 import io.ktor.client.request.setBody
 import io.ktor.client.statement.bodyAsText
@@ -31,6 +35,18 @@ class SleepSessionApi(
         }
     }
 
+    /** `GET /sleep/sessions` — 서버에 백업된 세션을 한 페이지씩 읽는다(기록 복원). */
+    suspend fun fetchSessions(page: Int, size: Int = PAGE_SIZE): Result<SleepSessionPage> = runCatching {
+        val response = client.get("/sleep/sessions") {
+            parameter("page", page)
+            parameter("size", size)
+        }
+        if (!response.status.isSuccess()) {
+            throw ApiHttpException(response.status.value, "세션 목록 조회 실패 (${response.status.value})")
+        }
+        response.body<SleepSessionPage>()
+    }
+
     /**
      * 서버에 백업된 세션 하나를 지운다(`DELETE /api/sleep-session/{id}`).
      * 서버는 본인 세션만 지우며, 서버에 없는 세션이어도 204로 응답한다.
@@ -57,5 +73,9 @@ class SleepSessionApi(
                 code = reviewerReadOnlyCodeOrNull(response.status.value, body),
             )
         }
+    }
+
+    companion object {
+        const val PAGE_SIZE = 50
     }
 }

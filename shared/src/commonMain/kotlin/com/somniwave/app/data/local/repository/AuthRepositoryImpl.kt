@@ -255,6 +255,11 @@ class AuthRepositoryImpl(
             )
         }
 
+    override suspend fun switchActiveProvider(provider: AuthProvider) {
+        appPreferencesManager.saveProvider(provider)
+        QaLog.log(QaEvent.SOCIAL_LINK, "action" to "switch_active", "provider" to provider)
+    }
+
     override suspend fun resetLocalUserData(): Result<Unit> = runCatching {
         appPreferencesManager.resetLocalUserData()
     }

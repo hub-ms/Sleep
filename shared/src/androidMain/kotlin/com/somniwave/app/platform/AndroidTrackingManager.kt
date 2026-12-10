@@ -243,7 +243,7 @@ class AndroidTrackingManager(
         private const val DEFAULT_NOISE_DB = 30f
         private const val NOISE_DANGER_THRESHOLD = 60f
         private const val WINDOW_BUCKET_MS = 30_000L
-        private const val CALIBRATION_BUCKET_COUNT = 4 // 첫 2분(4×30초)을 세션 배경소음 기준선으로 사용
+        private val CALIBRATION_BUCKET_COUNT = com.somniwave.app.util.NoiseBaseline.CALIBRATION_BUCKETS // 첫 10분(20×30초)의 하위 20% 분위수를 기준선으로 사용
         private const val DANGER_BASELINE_DELTA_DB = 30f // 개인 기준선 대비 이만큼 이상 올라야 위험으로 판단
         private const val MIN_CONSECUTIVE_DANGER_BUCKETS = 2 // 연속 2버킷(60초) 이상 지속되어야 위험으로 판단
         private const val MIN_ENV_WINDOWS = (MIN_TRACKING_MINUTES * 60) / ENV_SAMPLE_INTERVAL_SECONDS
@@ -1373,7 +1373,7 @@ class AndroidTrackingManager(
 
     /**
      * 이번 버킷이 "소음 위험"인지 판정합니다.
-     * 1) 세션 초반 [CALIBRATION_BUCKET_COUNT]개 버킷 평균으로 이 밤의 개인 배경소음 기준선을
+     * 1) 세션 초반 [CALIBRATION_BUCKET_COUNT]개 버킷의 하위 20% 분위수로 이 밤의 개인 배경소음 기준선을
      *    추정하고, 절대 임계값([NOISE_DANGER_THRESHOLD])보다 낮아지지는 않게 하한을 둔 채
      *    기준선 대비 상대적으로 판단합니다.
      * 2) 연속 [MIN_CONSECUTIVE_DANGER_BUCKETS]개 버킷 이상 임계값을 넘어야 위험으로 확정해
@@ -1388,7 +1388,8 @@ class AndroidTrackingManager(
         if (sessionAmbientBaselineDb == null) {
             calibrationBucketNoiseAvgs.add(noiseStats.avg)
             if (calibrationBucketNoiseAvgs.size >= CALIBRATION_BUCKET_COUNT) {
-                sessionAmbientBaselineDb = calibrationBucketNoiseAvgs.average().toFloat()
+                // 평균 대신 하위 20% 분위수: 초반 뒤척임·폰 조작 소음에 기준선이 끌려 올라가지 않게 한다.
+                sessionAmbientBaselineDb = com.somniwave.app.util.NoiseBaseline.estimate(calibrationBucketNoiseAvgs)
             }
         }
 

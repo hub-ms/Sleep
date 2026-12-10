@@ -254,7 +254,7 @@ private fun DialogButton(action: DialogAction) {
             Text(
                 text = action.text,
                 style = MaterialTheme.typography.caption,
-                color = if (action.isDestructive) SleepTheme.warning else SleepTheme.primary,
+                color = if (action.isDestructive) SleepTheme.error else SleepTheme.primary,
             )
         }
     }

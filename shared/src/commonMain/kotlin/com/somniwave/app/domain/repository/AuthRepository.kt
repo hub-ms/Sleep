@@ -64,4 +64,7 @@ interface AuthRepository {
 
     /** "데이터 초기화"의 로컬 부분: 로그인 수단 기록을 지우고 첫 실행 표시를 끈다. */
     suspend fun resetLocalUserData(): Result<Unit>
+
+    /** 현재 로그인 수단을 해제한 뒤 남은 수단을 "지금 로그인한 수단"으로 기록한다(같은 계정·같은 토큰). */
+    suspend fun switchActiveProvider(provider: AuthProvider) {}
 }

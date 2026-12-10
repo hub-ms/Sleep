@@ -57,4 +57,13 @@ interface SleepSessionRepository {
 
     /** 서버 백업에 실패했던 세션을 다시 올린다. 성공한 개수를 돌려준다. */
     suspend fun syncPendingSessions(): Int = 0
+
+    /** 아직 서버에 못 올린 세션 수. */
+    fun pendingSyncCount(): Int = 0
+
+    /**
+     * 서버 백업을 로컬에 채운다(재로그인·로그인 수단 전환 직후). 로컬에 이미 있는 세션은 건드리지 않는다
+     * (로컬 쪽이 깬 원인 등 더 많은 정보를 갖고 있다). 새로 넣은 개수를 돌려준다.
+     */
+    suspend fun restoreFromServer(): Result<Int> = Result.success(0)
 }

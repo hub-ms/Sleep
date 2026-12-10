@@ -5,6 +5,7 @@ package com.somniwave.app.data.local.repository
 import com.somniwave.app.data.local.PendingSessionSyncStore
 import com.somniwave.app.data.local.dao.SleepSessionDao
 import com.somniwave.app.data.remote.api.SleepSessionApi
+import com.somniwave.app.data.remote.mapper.toDomain
 import com.somniwave.app.data.remote.mapper.toRequest
 import com.somniwave.app.data.sleep.PredictionHistoryManager
 import com.somniwave.app.data.sleep.SleepSessionFactory
@@ -321,8 +322,35 @@ class SleepSessionRepositoryImpl(
             pendingSync?.clear()
         }
 
+    override fun pendingSyncCount(): Int = pendingSync?.pendingIds()?.size ?: 0
+
+    override suspend fun restoreFromServer(): Result<Int> = runCatching {
+        var page = 0
+        var inserted = 0
+        while (page < MAX_RESTORE_PAGES) {
+            val result = sleepSessionApi.fetchSessions(page).getOrThrow()
+            for (remote in result.sessions) {
+                if (sleepSessionDao.getSessionById(remote.sessionId) != null) continue
+                val session = runCatching { remote.toDomain(sleepStatisticsCalculator) }
+                    .onFailure { Napier.w("복원 건너뜀(sessionId=${remote.sessionId}): ${it.message}") }
+                    .getOrNull() ?: continue
+                sleepSessionDao.insertSession(session)
+                inserted++
+            }
+            if (!result.hasNext) break
+            page++
+        }
+        QaLog.log(QaEvent.SESSION_SAVE, "step" to "server_restore", "result" to "ok", "inserted" to inserted)
+        inserted
+    }.onFailure { Napier.e("서버 기록 복원 실패", it) }
+
     override suspend fun deleteAllLocalSessions(): Result<Unit> = runCatching {
         sleepSessionDao.deleteAllSessions()
         pendingSync?.clear()
+    }
+
+    private companion object {
+        /** 50건 × 40쪽 = 2,000박. 서버 응답이 이상해도 끝없이 돌지 않게 막는다. */
+        const val MAX_RESTORE_PAGES = 40
     }
 }

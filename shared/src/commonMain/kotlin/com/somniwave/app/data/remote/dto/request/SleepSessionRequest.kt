@@ -1,7 +1,9 @@
 package com.somniwave.app.data.remote.dto.request
 
+import com.somniwave.app.domain.model.EnvironmentFeature
 import com.somniwave.app.domain.model.SleepStage
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.LocalDateTime
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -35,5 +37,20 @@ data class SleepSessionRequest(
     @SerialName("avgNoiseDb") val avgNoiseDb: Float? = null,
 
     @SerialName("stages")
-    val stages: List<SleepStage>
+    val stages: List<SleepStage>,
+
+    // ── 기록 복원용(12-10 추가). 예전 앱이 올린 백업에는 없으므로 모두 기본값을 둔다. ──
+    @SerialName("wakeTime") val wakeTime: LocalDateTime? = null,
+    @SerialName("targetMinutes") val targetMinutes: Double? = null,
+    @SerialName("playedMusicName") val playedMusicName: String? = null,
+    @SerialName("noiseHistory") val noiseHistory: List<EnvironmentFeature.Snapshot>? = null,
+    @SerialName("noiseStats") val noiseStats: EnvironmentFeature.Statistics? = null,
+    @SerialName("noiseFlags") val noiseFlags: EnvironmentFeature.Flag? = null,
+)
+
+/** `GET /sleep/sessions` 한 페이지. 항목은 앱이 올렸던 [SleepSessionRequest] 본문 그대로다. */
+@Serializable
+data class SleepSessionPage(
+    @SerialName("sessions") val sessions: List<SleepSessionRequest> = emptyList(),
+    @SerialName("hasNext") val hasNext: Boolean = false,
 )

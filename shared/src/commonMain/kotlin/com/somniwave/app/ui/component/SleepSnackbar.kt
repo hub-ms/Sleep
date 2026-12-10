@@ -90,7 +90,7 @@ fun SleepNoticeBar(
     // 안쪽은 종류 색을 옅게(알파 0.15), 테두리는 같은 색 2dp(대화상자와 같은 두께), 글자는 기본 글자색.
     val accent = when (kind) {
         SleepSnackbarKind.Info -> SleepTheme.primary
-        SleepSnackbarKind.Error -> SleepTheme.warning
+        SleepSnackbarKind.Error -> SleepTheme.error
     }
     val content = SleepTheme.textSecondary
     Surface(

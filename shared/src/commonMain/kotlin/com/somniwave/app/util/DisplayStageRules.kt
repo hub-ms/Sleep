@@ -12,6 +12,9 @@ import com.somniwave.app.enum_.PredictionStageType
  * 3. 깊은 잠은 밤 전반부에 몰린다 — [LATE_DEEP_START_EPOCHS](5시간) 뒤에는 [LATE_DEEP_MIN_EPOCHS](10분) 넘게
  *    이어진 깊은 잠만 남기고 짧은 조각은 얕은 잠으로.
  * 4. 자는 중 30초 한 칸짜리 각성은 측정 잡음일 때가 많다 — 앞 단계로 이어 붙인다(1분 이상 각성은 그대로).
+ * 5. (12-10) REM 은 한 번 오면 보통 수 분 이상 이어진다 — [MIN_REM_EPOCHS](1분 30초)보다 짧은 REM 조각은 얕은 잠으로.
+ *    4번 뒤에 돌려, 30초 각성으로 끊긴 REM 은 하나로 이어진 뒤 길이를 잰다.
+ * 6. (12-10) 깊은 잠은 지속되는 덩어리로 나타난다 — 앞뒤가 깊은 잠이 아닌 30초 한 칸짜리 깊은 잠은 얕은 잠으로.
  *
  * 스마트 알람·음악 자동 정지는 원래 단계를 그대로 쓴다.
  */
@@ -28,6 +31,9 @@ object DisplayStageRules {
     /** 늦은 깊은 잠으로 인정하는 최소 길이 — 20 epoch = 10분. */
     const val LATE_DEEP_MIN_EPOCHS = 20
 
+    /** 이보다 짧은 REM 조각은 얕은 잠으로 보여 준다 — 3 epoch = 1분 30초. */
+    const val MIN_REM_EPOCHS = 3
+
     /** 측정 중 화면이 새 단계로 바뀌려면 그 단계가 이어져야 하는 epoch 수 — 2 = 1분. */
     const val LIVE_HOLD_EPOCHS = 2
 
@@ -35,7 +41,7 @@ object DisplayStageRules {
     fun sleepOnsetIndex(stages: List<PredictionStageType>): Int =
         stages.indexOfFirst { it != PredictionStageType.AWAKE }
 
-    /** 밤 전체(리포트 저장용)에 규칙 1~4를 건다. 길이는 그대로고, 바뀐 것이 없으면 원본을 그대로 돌려준다. */
+    /** 밤 전체(리포트 저장용)에 규칙 1~6을 건다. 길이는 그대로고, 바뀐 것이 없으면 원본을 그대로 돌려준다. */
     fun applyToNight(stages: List<PredictionStageType>): List<PredictionStageType> {
         val onset = sleepOnsetIndex(stages)
         if (onset < 0) return stages
@@ -73,6 +79,24 @@ object DisplayStageRules {
             ) {
                 set(k, out[k - 1])
             }
+        }
+
+        // 5. 짧은 REM 조각 → 얕은 잠.
+        var r = onset
+        while (r < out.size) {
+            if (out[r] != PredictionStageType.REM) { r++; continue }
+            var end = r
+            while (end < out.size && out[end] == PredictionStageType.REM) end++
+            if (end - r < MIN_REM_EPOCHS) for (k in r until end) set(k, PredictionStageType.N1)
+            r = end
+        }
+
+        // 6. 한 칸짜리 깊은 잠 섬 → 얕은 잠.
+        for (k in onset until out.size) {
+            if (out[k] != PredictionStageType.N3) continue
+            val prevDeep = k > 0 && out[k - 1] == PredictionStageType.N3
+            val nextDeep = k + 1 < out.size && out[k + 1] == PredictionStageType.N3
+            if (!prevDeep && !nextDeep) set(k, PredictionStageType.N1)
         }
         return if (changed) out else stages
     }

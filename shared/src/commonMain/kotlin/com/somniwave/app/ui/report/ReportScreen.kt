@@ -755,7 +755,7 @@ fun ReportContent(
                                     modifier = Modifier.size(IconSize.Default),
                                     painter = painterResource(Res.drawable.ic_trash),
                                     contentDescription = stringResource(Res.string.report_delete_report),
-                                    tint = SleepTheme.textTertiary
+                                    tint = SleepTheme.error
                                 )
                             }
                         }

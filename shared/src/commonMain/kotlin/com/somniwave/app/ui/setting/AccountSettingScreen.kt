@@ -59,10 +59,22 @@ import com.somniwave.app.resources.account_member_number_copied
 import com.somniwave.app.resources.account_email_copied
 import com.somniwave.app.resources.account_email_copy_description
 import com.somniwave.app.resources.account_email_title
+import com.somniwave.app.resources.account_disconnect_title
+import com.somniwave.app.resources.account_disconnect_active_body
+import com.somniwave.app.resources.account_disconnect_inactive_body
+import com.somniwave.app.resources.account_disconnect_confirm
+import com.somniwave.app.resources.account_disconnect_error_already_title
+import com.somniwave.app.resources.account_disconnect_error_already_body
+import com.somniwave.app.resources.account_disconnect_error_network_title
+import com.somniwave.app.resources.account_disconnect_error_network_body
+import com.somniwave.app.resources.account_disconnect_error_generic_title
+import com.somniwave.app.resources.account_disconnect_error_generic_body
 import com.somniwave.app.resources.mypage_account_profile
 import com.somniwave.app.resources.account_member_number_copy_description
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalClipboardManager
+import com.somniwave.app.platform.systemShowsClipboardConfirmation
+import com.somniwave.app.ui.auth.AuthContract.DisconnectError
 import androidx.compose.ui.text.AnnotatedString
 import kotlinx.coroutines.launch
 import com.somniwave.app.resources.ic_pencil
@@ -191,7 +203,7 @@ import com.somniwave.app.ui.component.SelectableCard
 import com.somniwave.app.ui.theme.SleepTheme.background
 import com.somniwave.app.ui.theme.SleepTheme.primary
 import com.somniwave.app.ui.theme.SleepTheme.surface
-import com.somniwave.app.ui.theme.SleepTheme.warning
+import com.somniwave.app.ui.theme.SleepTheme.error
 import com.somniwave.app.ui.theme.SleepTheme
 import com.somniwave.app.ui.theme.body
 import com.somniwave.app.ui.theme.caption
@@ -208,6 +220,10 @@ fun AccountSettingContent(
     onSocialConnect: (AuthProvider) -> Unit,
     onSocialDisConnect: (AuthProvider) -> Unit,
     onLastAuthMethodBlockDismiss: () -> Unit,
+    /** 확인 다이얼로그에서 해제를 눌렀다. [onSocialDisConnect] 는 해제 버튼(확인 다이얼로그 열기)이다. */
+    onDisconnectConfirmed: (AuthProvider) -> Unit = {},
+    onDisconnectConfirmDismiss: () -> Unit = {},
+    onDisconnectErrorDismiss: () -> Unit = {},
     onMessageShown: () -> Unit = {},
     onResetDataClick: () -> Unit = {},
     onResetDataConfirmed: () -> Unit = {},
@@ -234,6 +250,8 @@ fun AccountSettingContent(
     val memberEmail = (authState.userType as? User.AuthInfo.Member)?.memberEmail?.takeIf { it.isNotBlank() }
     // 로그아웃은 한 번 더 묻는다(실수로 눌러 로그인 수단을 다시 거쳐야 하는 일을 막는다).
     var showLogoutDialog by remember { mutableStateOf(false) }
+    val clipboardManager = LocalClipboardManager.current
+    val emailCopiedMessage = stringResource(Res.string.account_email_copied)
 
     // 선제 차단(로컬 판단)을 띄울지. 서버 409(state.lastAuthMethodBlockMessage)와 같은 팝업을 쓴다.
     var showLastAuthMethodDialog by remember { mutableStateOf(false) }
@@ -274,7 +292,23 @@ fun AccountSettingContent(
                             layout(constraints.maxWidth, placeable.height) { placeable.place(-inset, -inset) }
                         },
                 )
-                // 맨 위 카드에는 측정 기록 달력만 둔다.
+                // 가입 이메일 복사(12-10 마이페이지 메뉴에서 옮김). 아래 연결 계정 카드와 같은 SettingCard 를 쓴다.
+                if (!isGuest && memberEmail != null) {
+                    SettingCard(modifier = Modifier.fillMaxWidth()) {
+                        CopyableInfoRow(
+                            title = stringResource(Res.string.account_email_title),
+                            value = memberEmail,
+                            copyDescription = stringResource(Res.string.account_email_copy_description),
+                            onCopy = {
+                                clipboardManager.setText(AnnotatedString(memberEmail))
+                                if (!systemShowsClipboardConfirmation) {
+                                    coroutineScope.launch { snackbarHostState.showInfo(emailCopiedMessage) }
+                                }
+                            },
+                        )
+                    }
+                }
+                // 측정 기록 달력.
                 if (!isGuest) {
                     SettingCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -304,7 +338,7 @@ fun AccountSettingContent(
             SettingCard {
                 SettingItem(
                     icon = painterResource(Res.drawable.ic_trash),
-                    iconTint = warning,
+                    iconTint = error,
                     title = stringResource(Res.string.account_reset_data),
                     onClick = onResetDataClick,
                 )
@@ -339,7 +373,7 @@ fun AccountSettingContent(
                 ) {
                     Text(
                         stringResource(Res.string.account_withdraw),
-                        color = SleepTheme.textSecondary,
+                        color = SleepTheme.error,
                         style = MaterialTheme.typography.body
                     )
                 }
@@ -431,6 +465,51 @@ fun AccountSettingContent(
             )
         }
 
+        // 연결 해제 확인. 지금 로그인한 수단이면 자동 전환을 강하게 알리고, 아니면 기록이 남는다고만 알린다.
+        authState.disconnectConfirm?.let { confirm ->
+            val name = providerName(confirm.provider)
+            val switchName = confirm.switchTo?.let { providerName(it) }
+            CustomDialog(
+                onDismissRequest = onDisconnectConfirmDismiss,
+                title = stringResource(Res.string.account_disconnect_title, name),
+                message = if (confirm.isActive && switchName != null) {
+                    stringResource(Res.string.account_disconnect_active_body, name, switchName)
+                } else {
+                    stringResource(Res.string.account_disconnect_inactive_body, name)
+                },
+                confirm = DialogAction(
+                    text = stringResource(Res.string.account_disconnect_confirm),
+                    onClick = { onDisconnectConfirmed(confirm.provider) },
+                    isDestructive = confirm.isActive,
+                ),
+                dismiss = DialogAction(
+                    text = stringResource(Res.string.common_cancel),
+                    onClick = onDisconnectConfirmDismiss,
+                ),
+            )
+        }
+
+        // 연결 해제 실패. 예전엔 "disconnectSocial failed: 400 Bad Request" 같은 영어 예외 문구가 스낵바로 떴다.
+        authState.disconnectError?.let { error ->
+            val (title, body) = when (error) {
+                DisconnectError.ALREADY_DISCONNECTED ->
+                    Res.string.account_disconnect_error_already_title to Res.string.account_disconnect_error_already_body
+                DisconnectError.NETWORK ->
+                    Res.string.account_disconnect_error_network_title to Res.string.account_disconnect_error_network_body
+                DisconnectError.GENERIC ->
+                    Res.string.account_disconnect_error_generic_title to Res.string.account_disconnect_error_generic_body
+            }
+            CustomDialog(
+                onDismissRequest = onDisconnectErrorDismiss,
+                title = stringResource(title),
+                message = stringResource(body),
+                confirm = DialogAction(
+                    text = stringResource(Res.string.common_close),
+                    onClick = onDisconnectErrorDismiss,
+                ),
+            )
+        }
+
         authState.withdrawnAccountMessage?.let { message ->
             WithdrawnAccountDialog(
                 type = authState.withdrawnAccountType,
@@ -499,14 +578,14 @@ fun AccountConnectItem(
             // 왜 안 되는지와 무엇을 하면 되는지를 팝업으로 알려준다.
             Button(
                 modifier = Modifier
-                    .border(2.dp, warning, RoundedCornerShape(16.dp))
+                    .border(2.dp, error, RoundedCornerShape(16.dp))
                     .height(32.dp),
                 onClick = {
                     if (canDisconnect) onDisconnect(provider) else onLastAuthMethodAttempt()
                 },
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
-                    containerColor = warning.copy(0.4f),
+                    containerColor = error.copy(0.4f),
                 )
             ) {
                 Text(
@@ -768,7 +847,7 @@ private fun WithdrawActionRow(
     confirmLabel: String,
     confirmEnabled: Boolean,
     onConfirm: () -> Unit,
-    containerColor: Color = warning,
+    containerColor: Color = error,
     contentColor: Color = SleepTheme.textPrimary,
 ) {
     // 로그아웃 버튼과 같은 60dp. 예전엔 height(60) 안쪽에 padding(8)을 걸어 실제로는 44dp였다.
@@ -794,14 +873,14 @@ private fun WithdrawActionRow(
 /** 탈퇴 버튼 위의 경고 상자(꼬리 없는 둥근 상자). */
 @Composable
 private fun WarningBubble(text: String, modifier: Modifier = Modifier) {
-    val bubbleColor = warning.copy(alpha = 0.12f)
+    val bubbleColor = error.copy(alpha = 0.12f)
     Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         // 아래 "탈퇴하기" 버튼과 같은 폭, 테두리 2dp.
         Surface(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(16.dp),
             color = bubbleColor,
-            border = BorderStroke(2.dp, warning),
+            border = BorderStroke(2.dp, error),
         ) {
             Text(
                 text = text,
@@ -1062,3 +1141,10 @@ private fun SleepRecordCalendar(scores: Map<LocalDate, Int>) {
 /** 계정 달력에서 거슬러 볼 수 있는 달 수(연속 측정 계산에 읽는 1년과 맞춘다). */
 private const val CALENDAR_MONTHS_BACK = 11
 
+@Composable
+private fun providerName(provider: AuthProvider): String = stringResource(
+    when (provider) {
+        AuthProvider.KAKAO -> Res.string.auth_provider_kakao
+        AuthProvider.GOOGLE -> Res.string.auth_provider_google
+    }
+)

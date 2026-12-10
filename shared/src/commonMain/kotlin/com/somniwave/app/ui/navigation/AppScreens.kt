@@ -39,6 +39,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.mutableStateOf
+import kotlinx.coroutines.flow.first
 import com.somniwave.app.platform.rememberPermissionHandler
 import com.somniwave.app.enum_.PermissionType
 import androidx.compose.foundation.background
@@ -75,6 +76,7 @@ import cafe.adriel.voyager.navigator.LocalNavigator
 import cafe.adriel.voyager.navigator.currentOrThrow
 import com.russhwolf.settings.ExperimentalSettingsApi
 import com.somniwave.app.ui.setting.AccountSettingContent
+import com.somniwave.app.ui.setting.LoginBenefitsContent
 import com.somniwave.app.ui.setting.SettingContent
 import com.somniwave.app.ui.alarm.AlarmContract
 import com.somniwave.app.ui.alarm.AlarmViewModel
@@ -94,6 +96,7 @@ import com.somniwave.app.ui.onboarding.ReviewerLoginHost
 import com.somniwave.app.ui.onboarding.OnboardingSurveyContent
 import com.somniwave.app.ui.onboarding.SignUpContent
 import com.somniwave.app.ui.onboarding.SplashContent
+import com.somniwave.app.ui.onboarding.SPLASH_MIN_DISPLAY_MILLIS
 import com.somniwave.app.util.MusicRecommendationRules
 import com.somniwave.app.util.PersonalMusicEffect
 import com.somniwave.app.domain.repository.SleepSessionRepository
@@ -352,6 +355,15 @@ object SplashScreen : Screen {
         val authState by authViewModel.state.collectAsState()
 
         SplashContent()
+        // 로그인 확인이 바로 끝나도 스플래시 애니메이션을 최소 시간만큼은 보여 준다(갑자기 바뀌지 않게).
+        var minDisplayDone by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            kotlinx.coroutines.delay(SPLASH_MIN_DISPLAY_MILLIS)
+            minDisplayDone = true
+        }
+        suspend fun awaitMinDisplay() {
+            androidx.compose.runtime.snapshotFlow { minDisplayDone }.first { it }
+        }
 
         // 🐛 버그 수정: 고정 900ms 타임아웃으로 "로그인 상태가 정해졌는지"를 추측했었다. 세션
         // 복원(observeAuthStatus 파이프라인)이 900ms보다 오래 걸리면(실측 2~13초, 기기/백엔드
@@ -367,14 +379,15 @@ object SplashScreen : Screen {
         LaunchedEffect(Unit) {
             authViewModel.effect.collect { effect ->
                 when (effect) {
-                    is AuthContract.Effect.NavigateToHome -> navigator.replaceAll(HomeScreen())
-                    is AuthContract.Effect.NavigateToSignUpLoading -> navigator.replaceAll(SignUpLoadingScreen)
+                    is AuthContract.Effect.NavigateToHome -> { awaitMinDisplay(); navigator.replaceAll(HomeScreen()) }
+                    is AuthContract.Effect.NavigateToSignUpLoading -> { awaitMinDisplay(); navigator.replaceAll(SignUpLoadingScreen) }
                     else -> Unit
                 }
             }
         }
         LaunchedEffect(authState.hasResolvedInitialAuthStatus, authState.isAuthenticated) {
             if (!authState.hasResolvedInitialAuthStatus) return@LaunchedEffect
+            awaitMinDisplay()
             if (!authState.isAuthenticated) {
                 navigator.replaceAll(OnboardingScreen)
                 return@LaunchedEffect
@@ -720,7 +733,7 @@ data class HomeScreen(
                     HomeTab.MYPAGE -> SettingContent(
                         authViewModel = authViewModel,
                         settingViewModel = settingViewModel,
-                        onSocialLogin = { authViewModel.sendIntent(AuthContract.Intent.SocialLoginClicked(it)) },
+                        onNavigateToLogin = { navigator.push(LoginBenefitsScreen) },
                         onNavigateToAccountSetting = { navigator.push(AccountSettingScreen) },
                         onNavigateToSleepSetting = { navigateToSleepSetting() },
                         onWithdrawnAccountRestore = {
@@ -1035,6 +1048,43 @@ object SleepSettingScreen : Screen {
         )
     }
 }
+/** 마이페이지 게스트 → 로그인 혜택과 소셜 로그인 버튼(12-10 분리). */
+@ExperimentalTime
+@ExperimentalMaterial3Api
+@ExperimentalCoroutinesApi
+@ExperimentalSettingsApi
+@InternalVoyagerApi
+object LoginBenefitsScreen : Screen {
+    @Composable
+    override fun Content() {
+        val navigator = LocalNavigator.currentOrThrow
+        val authViewModel = koinScreenModel<AuthViewModel>()
+        val authState by authViewModel.state.collectAsState()
+        LaunchedEffect(Unit) {
+            authViewModel.effect.collect { effect ->
+                when (effect) {
+                    // 로그인하면 마이페이지로 돌아간다(이 화면은 스택에서 뺀다).
+                    is AuthContract.Effect.NavigateToHome -> navigator.replaceWithHome(HomeTab.MYPAGE)
+                    is AuthContract.Effect.NavigateToSignUpLoading -> navigator.replaceAll(SignUpLoadingScreen)
+                    else -> Unit
+                }
+            }
+        }
+        LoginBenefitsContent(
+            authState = authState,
+            onSocialLogin = { authViewModel.sendIntent(AuthContract.Intent.SocialLoginClicked(it)) },
+            onNavigateToTerms = { navigator.push(TermsScreen) },
+            onNavigateToPrivacy = { navigator.push(PrivacyPolicyScreen) },
+            onBackClick = { navigator.pop() },
+            onMessageShown = { authViewModel.sendIntent(AuthContract.Intent.MessageShown) },
+            onWithdrawnAccountRestore = { authViewModel.sendIntent(AuthContract.Intent.WithdrawnAccountRestoreConfirmed) },
+            onWithdrawnAccountDismiss = { authViewModel.sendIntent(AuthContract.Intent.WithdrawnAccountDismissed) },
+            onWithdrawnAccountStartNew = { authViewModel.sendIntent(AuthContract.Intent.WithdrawnAccountStartNewConfirmed) },
+            onWithdrawnAccountSupport = { authViewModel.sendIntent(AuthContract.Intent.AlternativeSupportClicked) },
+        )
+    }
+}
+
 /** 계정 설정 화면(로그인 수단, 측정 기록 달력, 데이터 초기화, 로그아웃·탈퇴). */
 @ExperimentalTime
 @ExperimentalMaterial3Api
@@ -1069,7 +1119,10 @@ object AccountSettingScreen : Screen {
             onLogoutClick = { authViewModel.sendIntent(AuthContract.Intent.LogoutClicked) },
             onWithdrawClick = { navigator.push(WithdrawalReasonScreen) },
             onSocialConnect = { authViewModel.sendIntent(AuthContract.Intent.SocialConnectClicked(it)) },
-            onSocialDisConnect = { authViewModel.sendIntent(AuthContract.Intent.SocialDisConnectClicked(it)) },
+            onSocialDisConnect = { authViewModel.sendIntent(AuthContract.Intent.DisconnectRequested(it)) },
+            onDisconnectConfirmed = { authViewModel.sendIntent(AuthContract.Intent.SocialDisConnectClicked(it)) },
+            onDisconnectConfirmDismiss = { authViewModel.sendIntent(AuthContract.Intent.DisconnectConfirmDismissed) },
+            onDisconnectErrorDismiss = { authViewModel.sendIntent(AuthContract.Intent.DisconnectErrorDismissed) },
             onLastAuthMethodBlockDismiss = {
                 authViewModel.sendIntent(AuthContract.Intent.LastAuthMethodBlockDismissed)
             },

@@ -52,7 +52,7 @@ fun <T> PillChipGroup(
                 onClick = { if (locked) onLockedClick() else onSelectItem(item) },
                 shape = RoundedCornerShape(50),
                 color = if (selected) SleepTheme.primary else Color.Transparent,
-                contentColor = if (selected) SleepTheme.textPrimary else SleepTheme.textSecondary,
+                contentColor = if (selected) SleepTheme.onPrimary else SleepTheme.textSecondary,
                 border = if (selected) null else BorderStroke(2.dp, SleepTheme.primary),
             ) {
                 Row(
@@ -71,7 +71,11 @@ fun <T> PillChipGroup(
                     Text(
                         text = label(item),
                         style = MaterialTheme.typography.body,
-                        color = if (locked) SleepTheme.textSecondary else SleepTheme.textPrimary,
+                        color = when {
+                            locked -> SleepTheme.textSecondary
+                            selected -> SleepTheme.onPrimary
+                            else -> SleepTheme.textPrimary
+                        },
                     )
                 }
             }

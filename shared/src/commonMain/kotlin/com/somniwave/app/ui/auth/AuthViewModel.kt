@@ -301,7 +301,12 @@ class AuthViewModel(
             .getOrDefault(emptyList())
             .filter { it.state == BillingPurchaseState.PURCHASED }
 
-        if (purchased.isEmpty()) return
+        // 기기에 구매가 없어도 서버의 구독 상태(웹훅 반영, 다른 기기 구매, 만료)를 받아 로컬 판정을 맞춘다.
+        if (purchased.isEmpty()) {
+            billingRepository.getSubscriptionStatus()
+                .onFailure { Napier.w("로그인 후 구독 상태 조회 실패: ${it.message}") }
+            return
+        }
 
         billingRepository.restorePurchases(purchased)
             .onFailure { Napier.w("로그인 후 결제 자동 복구 실패: ${it.message}") }

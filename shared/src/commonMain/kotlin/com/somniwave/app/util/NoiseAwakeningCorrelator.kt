@@ -50,6 +50,8 @@ object NoiseAwakeningCorrelator {
     data class Match(
         val awakeStage: com.somniwave.app.domain.model.SleepStage,
         val noiseDb: Float,
+        /** 깨기 전 창(10분 전~1분 뒤) 안에서 기준을 넘은 소음 표본 수. 근거 문장에 쓴다. */
+        val spikeCount: Int = 1,
     )
 
     /**
@@ -117,7 +119,7 @@ object NoiseAwakeningCorrelator {
             }
             val loudest = spikesBefore.maxByOrNull { it.second }
             if (loudest != null) {
-                matches += Match(awakeStage = stage, noiseDb = loudest.second)
+                matches += Match(awakeStage = stage, noiseDb = loudest.second, spikeCount = spikesBefore.size)
             }
         }
         return matches

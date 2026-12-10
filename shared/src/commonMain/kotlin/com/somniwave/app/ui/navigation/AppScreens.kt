@@ -469,15 +469,16 @@ data class HomeScreen(
         val latestRealReport = homeReportState.reportData?.takeIf { !homeReportState.isPreview }
         // 프리미엄: 최근 30일 기록에서 "들었더니 평소보다 잘 잔" 음원을 맨 앞에 올린다(PersonalMusicEffect).
         val sleepSessionRepository = koinInject<SleepSessionRepository>()
-        val provenMusicNames by produceState(emptyList<String>(), isUserPremium, latestRealReport?.sessionId) {
+        val provenEffects by produceState(emptyList<PersonalMusicEffect.Effect>(), isUserPremium, latestRealReport?.sessionId) {
             value = if (!isUserPremium) emptyList() else runCatching {
                 val today = Clock.System.todayIn(TimeZone.currentSystemDefault())
                 val nights = sleepSessionRepository
                     .getSessionByDateRange(today.minus(30, DateTimeUnit.DAY), today)
                     .map { PersonalMusicEffect.Night(it.playedMusicName, it.sleepEfficiency) }
-                PersonalMusicEffect.helpfulTracks(nights).map { it.musicName }
+                PersonalMusicEffect.helpfulTracks(nights)
             }.getOrDefault(emptyList())
         }
+        val provenMusicNames = remember(provenEffects) { provenEffects.map { it.musicName } }
         val surveyMusicNames = remember(latestRealReport?.sessionId, provenMusicNames) {
             val findings = latestRealReport
                 ?.let { data -> SleepAdviceAnalyzer.analyze(data).map { it.code } }
@@ -757,6 +758,8 @@ data class HomeScreen(
                         isUserPremium = isUserPremium,
                         isGuest = isGuest,
                         recommendedMusic = recommendedMusic,
+                        // 맨 앞 추천이 "들었더니 잘 잔" 음원이면 몇 밤을 비교했는지 함께 보여 준다.
+                        recommendationEffect = provenEffects.firstOrNull { it.musicName == recommendedMusic.firstOrNull()?.musicName },
                         elapsedSleepMusicSeconds = musicViewModel.elapsedSleepMusicSeconds.collectAsState().value,
                         onLockedTrackClicked = onLockedTrackClicked,
                         onStartTracking = { musicName -> requestPermission(musicName) },

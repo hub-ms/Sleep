@@ -54,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -758,8 +759,16 @@ private fun AlarmSoundRow(
     selectedAlarm: Alarm.Sound,
     onChangeAlarmSound: (() -> Unit)? = null,
 ) {
+    // 줄 어디를 눌러도 알람음 시트가 열리게 한다(예전엔 오른쪽 화살표만 눌렸다).
+    val canChange = onChangeAlarmSound != null && alarmState.isAlarmEnabled
+    val changeLabel = stringResource(Res.string.change_alarm_sound)
     Row(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (canChange) Modifier.clickable(onClickLabel = changeLabel, role = Role.Button) { onChangeAlarmSound?.invoke() }
+                else Modifier
+            ),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
@@ -795,13 +804,11 @@ private fun AlarmSoundRow(
                 .weight(1f)
                 .then(if (alarmState.isAlarmEnabled) Modifier.basicMarquee() else Modifier),
         )
-        if (onChangeAlarmSound != null && alarmState.isAlarmEnabled) {
+        if (canChange) {
             Icon(
-                modifier = Modifier
-                    .size(IconSize.Default)
-                    .clickable { onChangeAlarmSound() },
+                modifier = Modifier.size(IconSize.Default),
                 painter = painterResource(Res.drawable.ic_caret_right),
-                contentDescription = stringResource(Res.string.change_alarm_sound),
+                contentDescription = null,
                 tint = SleepTheme.iconPrimary
             )
         }
@@ -876,6 +883,9 @@ fun CommonTimeSection(
     scrollEnabled: Boolean = true,
     /** false 면 가운데 값 위아래 숫자를 숨긴다(돌릴 수 없다는 걸 보여 주려고). */
     showNeighbors: Boolean = true,
+    /** 스크롤이 멈추기 전에도 화면 가운데 시·분을 바로 알린다. 확인 버튼이 있는 시트용. */
+    onLiveHour: ((Int) -> Unit)? = null,
+    onLiveMinute: ((Int) -> Unit)? = null,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -891,6 +901,7 @@ fun CommonTimeSection(
             digitColor = digitColor,
             scrollEnabled = scrollEnabled,
             showNeighbors = showNeighbors,
+            onLiveValue = onLiveHour,
         )
         // 콜론도 숫자와 같은 색으로 빛나야 시/분이 한 덩어리로 읽힌다.
         CircleCanvas(isEnabled = isEnabled, shadowColor = shadowColor, color = digitColor)
@@ -904,6 +915,7 @@ fun CommonTimeSection(
             digitColor = digitColor,
             scrollEnabled = scrollEnabled,
             showNeighbors = showNeighbors,
+            onLiveValue = onLiveMinute,
         )
     }
 }
@@ -920,6 +932,7 @@ fun CommonTimePicker(
     digitColor: Color = textPrimary,
     scrollEnabled: Boolean = true,
     showNeighbors: Boolean = true,
+    onLiveValue: ((Int) -> Unit)? = null,
 ) {
     val itemHeight = 40.dp
     val itemHeightPx = with(LocalDensity.current) { itemHeight.toPx() }
@@ -975,6 +988,15 @@ fun CommonTimePicker(
             val targetIndex = middle - (middle % items.size) + baseIndex
             listState.animateScrollToItem((targetIndex - centerIndexOffset).coerceAtLeast(0))
         }
+    }
+    // 🐛 버그 수정: onValueChanged 는 스크롤이 멈추고 보정까지 끝나야 온다. 빠르게 튕긴 뒤 바로 확인을
+    // 누르면 예전 값이 제출됐다(시트가 닫히며 대기 중이던 알림도 취소됨). 가운데 칸을 실시간으로도 알린다.
+    val latestOnLiveValue by rememberUpdatedState(onLiveValue)
+    LaunchedEffect(listState) {
+        snapshotFlow { currentCenterIndex }
+            .collect { index ->
+                if (index != null && userScrolled) latestOnLiveValue?.invoke(items[index % items.size])
+            }
     }
     LaunchedEffect(listState) {
         // 보정 스크롤 중에는 "움직이는 중"으로 치지 않는다. 그래야 보정 애니메이션이 자기 자신 때문에

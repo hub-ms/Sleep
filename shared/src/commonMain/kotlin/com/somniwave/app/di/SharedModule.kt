@@ -97,7 +97,7 @@ val sharedModule = module {
     single { TrackingViewModel(get(), get(), get(), get()) }
     single { ReportViewModel(get(), get(), get(), get(), get()) }
     single { ChatViewModel(get()) }
-    single { PaywallViewModel(get(), get(), get(), analytics = get()) }
+    single { PaywallViewModel(get(), get(), get(), analytics = get(), premiumFlow = get<PremiumGate>().isPremium) }
     single { SettingViewModel(get(), get(), get(), get()) }
 
     single { Json { ignoreUnknownKeys = true } }

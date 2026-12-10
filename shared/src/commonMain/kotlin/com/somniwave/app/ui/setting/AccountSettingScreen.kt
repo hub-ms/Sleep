@@ -56,9 +56,6 @@ import com.somniwave.app.resources.ic_trash
 import com.somniwave.app.resources.ic_copy
 import com.somniwave.app.resources.account_member_number_copy
 import com.somniwave.app.resources.account_member_number_copied
-import com.somniwave.app.resources.account_email_copied
-import com.somniwave.app.resources.account_email_copy_description
-import com.somniwave.app.resources.account_email_title
 import com.somniwave.app.resources.account_disconnect_title
 import com.somniwave.app.resources.account_disconnect_active_body
 import com.somniwave.app.resources.account_disconnect_inactive_body
@@ -71,12 +68,7 @@ import com.somniwave.app.resources.account_disconnect_error_generic_title
 import com.somniwave.app.resources.account_disconnect_error_generic_body
 import com.somniwave.app.resources.mypage_account_profile
 import com.somniwave.app.resources.account_member_number_copy_description
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.platform.LocalClipboardManager
-import com.somniwave.app.platform.systemShowsClipboardConfirmation
 import com.somniwave.app.ui.auth.AuthContract.DisconnectError
-import androidx.compose.ui.text.AnnotatedString
-import kotlinx.coroutines.launch
 import com.somniwave.app.resources.ic_pencil
 
 import androidx.compose.foundation.BorderStroke
@@ -245,13 +237,8 @@ fun AccountSettingContent(
     val isLastAuthMethod = authState.connectedProviders.size <= 1
 
     val snackbarHostState = remember { SnackbarHostState() }
-    val coroutineScope = rememberCoroutineScope()
-    // 가입할 때 쓴 이메일. 카카오에서 이메일 제공에 동의하지 않았으면 비어 있어 행을 숨긴다.
-    val memberEmail = (authState.userType as? User.AuthInfo.Member)?.memberEmail?.takeIf { it.isNotBlank() }
     // 로그아웃은 한 번 더 묻는다(실수로 눌러 로그인 수단을 다시 거쳐야 하는 일을 막는다).
     var showLogoutDialog by remember { mutableStateOf(false) }
-    val clipboardManager = LocalClipboardManager.current
-    val emailCopiedMessage = stringResource(Res.string.account_email_copied)
 
     // 선제 차단(로컬 판단)을 띄울지. 서버 409(state.lastAuthMethodBlockMessage)와 같은 팝업을 쓴다.
     var showLastAuthMethodDialog by remember { mutableStateOf(false) }
@@ -292,22 +279,6 @@ fun AccountSettingContent(
                             layout(constraints.maxWidth, placeable.height) { placeable.place(-inset, -inset) }
                         },
                 )
-                // 가입 이메일 복사(12-10 마이페이지 메뉴에서 옮김). 아래 연결 계정 카드와 같은 SettingCard 를 쓴다.
-                if (!isGuest && memberEmail != null) {
-                    SettingCard(modifier = Modifier.fillMaxWidth()) {
-                        CopyableInfoRow(
-                            title = stringResource(Res.string.account_email_title),
-                            value = memberEmail,
-                            copyDescription = stringResource(Res.string.account_email_copy_description),
-                            onCopy = {
-                                clipboardManager.setText(AnnotatedString(memberEmail))
-                                if (!systemShowsClipboardConfirmation) {
-                                    coroutineScope.launch { snackbarHostState.showInfo(emailCopiedMessage) }
-                                }
-                            },
-                        )
-                    }
-                }
                 // 측정 기록 달력.
                 if (!isGuest) {
                     SettingCard(modifier = Modifier.fillMaxWidth()) {
@@ -318,7 +289,7 @@ fun AccountSettingContent(
                 }
 
             SettingCard {
-                // 이메일은 위 카드로 옮겼다. isSocial 은 AuthProvider 에 이미 있는 헬퍼.
+                // isSocial 은 AuthProvider 에 이미 있는 헬퍼.
                 Column(
                     modifier = Modifier.padding(vertical = 8.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)

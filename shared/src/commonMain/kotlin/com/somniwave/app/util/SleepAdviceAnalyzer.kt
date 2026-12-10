@@ -187,18 +187,18 @@ object SleepAdviceAnalyzer {
          * 가리키는 값(보통 기상일의 epoch day)이라, 같은 밤의 리포트는 다시 열어도 같은 문구가 나오고
          * 다음 밤엔 다른 문구가 나온다.
          */
-        suspend fun localizedFallbackText(variantSeed: Int = 0): String {
-            // 사실·이유(판정 문구) 다음 줄에 "오늘 밤 해 볼 것" 한 문장을 붙여, 읽고 바로 따라 할 수 있게 한다.
+        suspend fun localizedFallbackText(variantSeed: Int = 0, previousSeed: Int? = null): String {
+            // 사실·이유(판정 문구) 뒤에 오늘 밤 해 볼 만한 일을 한 문장으로 이어 붙인다(목록처럼 끊지 않는다).
             val action = actionVariants(code).takeIf { it.isNotEmpty() }?.let { list ->
-                getString(Res.string.advice_action_prefix, getString(list[adviceVariantIndex(code, variantSeed, list.size)]))
+                getString(Res.string.advice_action_prefix, getString(list[adviceVariantIndex(code, variantSeed, list.size, previousSeed)]))
             }
-            val body = localizedFindingText(variantSeed)
-            return if (action == null) body else "$body\n$action"
+            val body = localizedFindingText(variantSeed, previousSeed)
+            return if (action == null) body else "$body $action"
         }
 
-        private suspend fun localizedFindingText(variantSeed: Int): String {
+        private suspend fun localizedFindingText(variantSeed: Int, previousSeed: Int?): String {
             if (code == FindingCode.YESTERDAY_COMPARISON) return localizedComparisonText()
-            val res = adviceVariantFor(code, variantSeed)
+            val res = adviceVariantFor(code, variantSeed, previousSeed)
             return when (code) {
                 FindingCode.SHORT_TOTAL_SLEEP ->
                     getString(res, (measured / 60).toInt(), (measured % 60).toInt())
@@ -288,9 +288,19 @@ object SleepAdviceAnalyzer {
     internal fun adviceVariantIndex(code: FindingCode, seed: Int, size: Int): Int =
         ((seed + code.ordinal) % size + size) % size
 
-    private fun adviceVariantFor(code: FindingCode, seed: Int): StringResource {
+    /**
+     * 직전에 기록한 밤([previousSeed])과 같은 문구가 나오면 다음 문구로 넘긴다. 날짜만으로 고르면 며칠 건너
+     * 기록했을 때(예: 4일 간격) 연달아 본 두 리포트에 같은 문구가 나왔다. 같은 밤은 늘 같은 결과다.
+     */
+    internal fun adviceVariantIndex(code: FindingCode, seed: Int, size: Int, previousSeed: Int?): Int {
+        val index = adviceVariantIndex(code, seed, size)
+        if (previousSeed == null || previousSeed == seed || size < 2) return index
+        return if (index == adviceVariantIndex(code, previousSeed, size)) (index + 1) % size else index
+    }
+
+    private fun adviceVariantFor(code: FindingCode, seed: Int, previousSeed: Int?): StringResource {
         val list = adviceVariants(code)
-        return list[adviceVariantIndex(code, seed, list.size)]
+        return list[adviceVariantIndex(code, seed, list.size, previousSeed)]
     }
 
     /**

@@ -164,18 +164,26 @@ actual class PlayBillingManager(context: Context) {
             // 여전히 raw BillingClient(queryActivePurchases)로 조회해야 한다.
             Purchases.sharedInstance.awaitPurchase(subscriptionOption = option)
 
-            val rawPurchase =
-                queryActivePurchases()
-                    .firstOrNull {
-                        it.productId ==
-                                option.purchasingData.productId
-                    }
+            // 🐛 버그 수정: 결제 직후엔 raw BillingClient 가 새 구매를 아직 못 볼 때가 있다. 그러면
+            // 토큰이 빈 문자열로 서버에 가서 InvalidToken 으로 거부되고 프리미엄이 기록되지 않았다.
+            // 토큰이 보일 때까지 짧게 몇 번 다시 조회한다.
+            var rawPurchase: BillingPurchaseResult? = null
+            for (attempt in 0 until TOKEN_QUERY_ATTEMPTS) {
+                rawPurchase = queryActivePurchases().firstOrNull {
+                    it.productId == option.purchasingData.productId && it.purchaseToken.isNotBlank()
+                }
+                if (rawPurchase != null) break
+                kotlinx.coroutines.delay(TOKEN_QUERY_INTERVAL_MS)
+            }
+            if (rawPurchase == null) {
+                Napier.e("launchPurchaseFlow: 결제는 끝났지만 구매 토큰을 찾지 못했습니다.")
+                error("purchase token not found after purchase")
+            }
 
             BillingPurchaseResult(
                 productId = option.purchasingData.productId,
 
-                purchaseToken =
-                    rawPurchase?.purchaseToken.orEmpty(),
+                purchaseToken = rawPurchase.purchaseToken,
 
                 state =
                     BillingPurchaseState.PURCHASED,
@@ -341,3 +349,6 @@ actual class PlayBillingManager(context: Context) {
         )
     }
 }
+
+private const val TOKEN_QUERY_ATTEMPTS = 6
+private const val TOKEN_QUERY_INTERVAL_MS = 500L

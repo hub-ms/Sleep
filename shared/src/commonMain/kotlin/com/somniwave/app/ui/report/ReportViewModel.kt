@@ -8,6 +8,16 @@ import com.somniwave.app.ui.common.AppScopedScreenModel
 import com.somniwave.app.domain.model.SleepSession
 import com.somniwave.app.domain.model.User
 import com.somniwave.app.util.SleepAdviceAnalyzer
+import com.somniwave.app.resources.Res
+import com.somniwave.app.resources.advice_recent_summary
+import com.somniwave.app.resources.advice_recent_score_up
+import com.somniwave.app.resources.advice_recent_score_down
+import com.somniwave.app.resources.advice_recent_score_same
+import com.somniwave.app.resources.advice_recent_wake_fewer
+import com.somniwave.app.resources.advice_recent_wake_more
+import com.somniwave.app.resources.advice_recent_wake_same
+import com.somniwave.app.util.RecentNightsSummary
+import org.jetbrains.compose.resources.getString
 import com.somniwave.app.domain.repository.AuthRepository
 import com.somniwave.app.domain.repository.BillingRepository
 import com.somniwave.app.domain.repository.SleepSessionRepository
@@ -593,9 +603,31 @@ class ReportViewModel(
             )
             // 문구는 리소스 로딩이 필요해 코루틴에서 만든다.
             val seed = data.wakeTime.date.toEpochDays().toInt()
-            val text = findings.map { it.localizedFallbackText(seed) }.joinToString(separator = "\n\n")
+            // 바로 앞에 기록한 밤과 같은 문구가 이어지지 않게 그 밤의 seed 도 넘긴다.
+            val previousSeed = recentSessions.map { it.wakeTime.date }.filter { it < data.wakeTime.date }
+                .maxOrNull()?.toEpochDays()?.toInt()
+            val adviceText = findings.map { it.localizedFallbackText(seed, previousSeed) }.joinToString(separator = "\n\n")
+            // 3박 이상 쌓였으면 최근 평균과 점수·깬 횟수를 한 문장으로 비교해 맨 앞에 둔다.
+            val recentSummary = RecentNightsSummary.from(data.sleepScore, data.wakeCount, recentSessions)
+                ?.let { recentSummaryText(it) }
+            val text = listOfNotNull(recentSummary, adviceText.takeIf { it.isNotBlank() }).joinToString(separator = "\n\n")
             _state.update { it.copy(sleepAdvice = ReportContract.SleepAdviceUiState.Ready(text)) }
         }
+    }
+
+    /** "최근 3일 평균보다 점수는 6점 높았고, 깬 횟수는 2번 적었어요." */
+    private suspend fun recentSummaryText(summary: RecentNightsSummary): String {
+        val score = when {
+            summary.scoreDelta > 0 -> getString(Res.string.advice_recent_score_up, summary.scoreDelta)
+            summary.scoreDelta < 0 -> getString(Res.string.advice_recent_score_down, -summary.scoreDelta)
+            else -> getString(Res.string.advice_recent_score_same)
+        }
+        val wake = when {
+            summary.wakeDelta < 0 -> getString(Res.string.advice_recent_wake_fewer, -summary.wakeDelta)
+            summary.wakeDelta > 0 -> getString(Res.string.advice_recent_wake_more, summary.wakeDelta)
+            else -> getString(Res.string.advice_recent_wake_same)
+        }
+        return getString(Res.string.advice_recent_summary, summary.nights, score, wake)
     }
 
     /**

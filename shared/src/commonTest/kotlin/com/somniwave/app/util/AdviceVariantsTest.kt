@@ -41,4 +41,27 @@ class AdviceVariantsTest {
             assertTrue(i in 0..3)
         }
     }
+
+    @Test
+    fun skippedNightsNeverRepeatPreviousRecordedVariant() {
+        // 4일 간격으로 기록하면 날짜만으로는 같은 문구가 나온다. 직전 기록 밤과는 늘 달라야 한다.
+        FindingCode.entries.forEach { code ->
+            val prev = 20_000
+            val prevIndex = SleepAdviceAnalyzer.adviceVariantIndex(code, prev, 4)
+            listOf(1, 2, 3, 4, 8).forEach { gap ->
+                val i = SleepAdviceAnalyzer.adviceVariantIndex(code, prev + gap, 4, previousSeed = prev)
+                assertTrue(i != prevIndex, "$code gap=$gap")
+                assertTrue(i in 0..3)
+            }
+        }
+    }
+
+    @Test
+    fun noPreviousNightKeepsDateBasedVariant() {
+        val code = FindingCode.LONG_SLEEP_LATENCY
+        assertEquals(
+            SleepAdviceAnalyzer.adviceVariantIndex(code, 20_431, 4),
+            SleepAdviceAnalyzer.adviceVariantIndex(code, 20_431, 4, previousSeed = null),
+        )
+    }
 }

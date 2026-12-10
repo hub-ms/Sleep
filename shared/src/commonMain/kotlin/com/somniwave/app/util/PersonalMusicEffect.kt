@@ -16,7 +16,19 @@ object PersonalMusicEffect {
     /** 한 밤의 기록. [musicName]이 null 이면 음악 없이 잔 밤(평균 계산에만 들어간다). */
     data class Night(val musicName: String?, val score: Int)
 
-    data class Effect(val musicName: String, val nights: Int, val averageScore: Int, val deltaVsAverage: Int)
+    /** [nights] = 이 음원을 튼 밤 수, [otherNights] = 비교에 쓴 틀지 않은 밤 수(표본 크기를 화면에 보여 준다). */
+    data class Effect(
+        val musicName: String,
+        val nights: Int,
+        val averageScore: Int,
+        val deltaVsAverage: Int,
+        val otherNights: Int = 0,
+    ) {
+        /** 비교한 밤이 이보다 적으면 "참고로만" 안내를 붙인다. */
+        val isSmallSample: Boolean get() = nights + otherNights < SMALL_SAMPLE_NIGHTS
+    }
+
+    const val SMALL_SAMPLE_NIGHTS = 7
 
     /** 평균보다 잘 잔 음원(점수 차이가 큰 순). 점수 0(분석 실패) 밤은 뺀다. */
     fun helpfulTracks(nights: List<Night>): List<Effect> {
@@ -33,7 +45,7 @@ object PersonalMusicEffect {
                 if (others.size < MIN_NIGHTS) return@mapNotNull null
                 val avg = list.map { it.score }.average()
                 val baseline = others.map { it.score }.average()
-                Effect(name, list.size, avg.roundToInt(), (avg - baseline).roundToInt())
+                Effect(name, list.size, avg.roundToInt(), (avg - baseline).roundToInt(), otherNights = others.size)
             }
             .filter { it.deltaVsAverage >= MIN_DELTA }
             .sortedWith(compareByDescending<Effect> { it.deltaVsAverage }.thenByDescending { it.nights })

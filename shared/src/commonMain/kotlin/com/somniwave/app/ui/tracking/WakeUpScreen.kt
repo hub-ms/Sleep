@@ -159,7 +159,7 @@ private fun WakeTapHintButton(
         ) {}
         Text(
             text = stringResource(Res.string.wakeup_cta),
-            color = SleepTheme.textPrimary,
+            color = SleepTheme.onPrimary,
             style = MaterialTheme.typography.title,
         )
     }

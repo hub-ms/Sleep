@@ -18,7 +18,7 @@ class MusicRecommendationRulesTest {
         "saint_saens_the_swan", "synth_piano_ambient", "bamboo_forest_drizzle", "dawn_lake_water",
         "snow_footsteps", "cat_purring_soft", "gentle_harp_melody", "cosmic_space_ambient",
         "tropical_rainforest_night", "thunder_and_rain", "window_rain", "chopin_nocturne",
-        "clothes_dryer", "air_purifier", "satie_gymnopedie_no1", "brahms_lullaby",
+        "washing_machine", "air_purifier", "satie_gymnopedie_no1", "brahms_lullaby",
         // Pond5 추가 16종(전부 프리미엄)
         "desert_sand_wind", "deep_cave_waterdrop", "dry_reed_rustle", "summer_night_cricket",
         "dawn_airplane_cabin", "deep_sea_hull_hum", "quiet_library_room", "distant_harbor_horn",

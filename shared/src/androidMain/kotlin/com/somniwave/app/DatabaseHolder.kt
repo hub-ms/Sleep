@@ -74,7 +74,7 @@ object DatabaseHolder {
 
         // 🟢 일상 (Daily) — 기차·카페·시계·고양이처럼 생활 공간의 소리
         SeedMusic("sleeper_train_cabin", MusicCategory.DAILY, isPremium = false),
-        SeedMusic("clothes_dryer", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("washing_machine", MusicCategory.DAILY, isPremium = true),
         SeedMusic("air_purifier", MusicCategory.DAILY, isPremium = true),
         SeedMusic("cat_purring_soft", MusicCategory.DAILY, isPremium = true),
         SeedMusic("snow_footsteps", MusicCategory.DAILY, isPremium = true),

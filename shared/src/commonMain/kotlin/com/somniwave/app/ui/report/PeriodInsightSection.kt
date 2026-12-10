@@ -496,15 +496,15 @@ fun PeriodInterpretationCard(
                 style = MaterialTheme.typography.body,
                 color = SleepTheme.textPrimary,
             )
-            lines.forEach { line ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(text = "·", style = MaterialTheme.typography.body, color = SleepTheme.textSecondary)
-                    Text(
-                        text = interpretText(line, period),
-                        style = MaterialTheme.typography.body,
-                        color = SleepTheme.textSecondary,
-                    )
-                }
+            // 글머리표 목록 대신 이어지는 문단으로 읽히게 한다. 풀이는 한 문단, 다음 기간 목표는 따로 한 문단.
+            val texts = lines.map { line -> line to interpretText(line, period) }
+            val body = texts.filter { it.first !is PeriodInsightWriter.Line.NextGoal }.joinToString(" ") { it.second }
+            val goal = texts.firstOrNull { it.first is PeriodInsightWriter.Line.NextGoal }?.second
+            if (body.isNotEmpty()) {
+                Text(text = body, style = MaterialTheme.typography.body, color = SleepTheme.textSecondary)
+            }
+            if (goal != null) {
+                Text(text = goal, style = MaterialTheme.typography.body, color = SleepTheme.textSecondary)
             }
         }
     }

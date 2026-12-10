@@ -115,6 +115,7 @@ import com.somniwave.app.resources.report_score_good
 import com.somniwave.app.resources.report_score_fair
 import com.somniwave.app.resources.report_score_poor
 import com.somniwave.app.resources.report_wake_cause_brief
+import com.somniwave.app.resources.report_wake_tooltip_duration
 import com.somniwave.app.resources.report_wake_cause_light
 import com.somniwave.app.resources.report_wake_cause_movement
 import com.somniwave.app.resources.report_wake_cause_natural
@@ -1301,7 +1302,9 @@ fun DailyReportCard(
                     EnvironmentChart(
                         category = EnvironmentCategory.NOISE,
                         values = values,
-                        color = EnvironmentCategory.NOISE.toStatus(values).primaryColor,
+                        // 곡선 색은 위험 수치에 따라 primary → error 로 바뀐다(측정값이 없으면 기존 회색 처리).
+                        color = if (values.noiseAvg == 0f) EnvironmentCategory.NOISE.toStatus(values).primaryColor else SleepTheme.primary,
+                        riskColor = if (values.noiseAvg == 0f) null else SleepTheme.error,
                         labelStyle = labelStyle,
                         highlightSessionFraction = noiseHighlightFraction,
                     )
@@ -1573,8 +1576,6 @@ fun SleepTimeLineChart(
 ) {
 
     val stageColors = SleepTheme.stage
-    val markerFill = SleepTheme.textPrimary
-    val markerRing = SleepTheme.background
     var tooltipInfo by remember { mutableStateOf<Pair<Offset, String>?>(null) }
     // 거터를 공유해서 플롯 영역을 맞추고 있고, 그 거터가 지금까지 비어 있었다.
     val textMeasurer = rememberTextMeasurer()
@@ -1582,6 +1583,7 @@ fun SleepTimeLineChart(
         color = SleepTheme.textTertiary
     )
     val stageNames = stageTypes.associateWith { stringResource(it.stageNameRes) }
+    val wakeDurationSuffix = stringResource(Res.string.report_wake_tooltip_duration)
     val wakeCauseBrief = stringResource(Res.string.report_wake_cause_brief)
     val wakeCauseLabels = mapOf(
         WakeCauseAnalyzer.Cause.NOISE to stringResource(Res.string.report_wake_cause_noise_spike),
@@ -1666,8 +1668,9 @@ fun SleepTimeLineChart(
                             if (offset.x in xStart..xEnd) {
                                 if (stage.type == SleepStageType.AWAKE) {
                                     val durationMin = stage.durationMillis / 60000
-                                    val cause = wakeCauseAt(accumulatedTime)?.let { wakeCauseLabels[it] } ?: wakeCauseBrief
-                                    tooltipInfo = offset to "$cause (${durationMin}$minuteUnit)"
+                                    // 예: "소음이 커진 뒤 3분 동안 깼어요". 원인을 모르면 "잠깐 깼어요".
+                                    val cause = wakeCauseAt(accumulatedTime)?.let { wakeCauseLabels[it] }
+                                    tooltipInfo = offset to (cause?.let { "$it $durationMin$wakeDurationSuffix" } ?: wakeCauseBrief)
                                 } else {
                                     tooltipInfo = null
                                 }
@@ -1762,25 +1765,6 @@ fun SleepTimeLineChart(
                             size = Size(barWidth, rowHeightPx),
                             cornerRadius = CornerRadius(barCornerRadius, barCornerRadius)
                         )
-
-                        // 원인을 찾은 깸은 탭 없이도 점으로 표시한다 — 탭 툴팁과 같은 [wakeCauseAt] 판정이다.
-                        if (stage.type == SleepStageType.AWAKE) {
-                            if (wakeCauseAt(accumulatedTime) != null) {
-                                val markerCenter =
-                                    Offset((xStart + xEnd) / 2f, yOffset + rowHeightPx / 2f)
-                                drawCircle(
-                                    color = markerFill,
-                                    radius = 2.5.dp.toPx(),
-                                    center = markerCenter,
-                                )
-                                drawCircle(
-                                    color = markerRing,
-                                    radius = 2.5.dp.toPx(),
-                                    center = markerCenter,
-                                    style = Stroke(width = 1.dp.toPx()),
-                                )
-                            }
-                        }
                     }
                     accumulatedTime += stage.durationMillis
                 }

@@ -30,7 +30,7 @@ import com.somniwave.app.resources.flowing_brook_stream
 import com.somniwave.app.resources.gentle_harp_melody
 import com.somniwave.app.resources.harp_piano_waltz
 import com.somniwave.app.resources.ic_music
-import com.somniwave.app.resources.clothes_dryer
+import com.somniwave.app.resources.washing_machine
 import com.somniwave.app.resources.rolling_ocean_waves
 import com.somniwave.app.resources.window_rain
 import com.somniwave.app.resources.saint_saens_the_swan
@@ -73,7 +73,7 @@ import com.somniwave.app.resources.title_dawn_lake_water
 import com.somniwave.app.resources.title_flowing_brook_stream
 import com.somniwave.app.resources.title_gentle_harp_melody
 import com.somniwave.app.resources.title_harp_piano_waltz
-import com.somniwave.app.resources.title_clothes_dryer
+import com.somniwave.app.resources.title_washing_machine
 import com.somniwave.app.resources.title_rolling_ocean_waves
 import com.somniwave.app.resources.title_window_rain
 import com.somniwave.app.resources.title_saint_saens_the_swan
@@ -124,7 +124,7 @@ object ResourceMapper {
             "thunder_and_rain" -> Res.drawable.thunder_and_rain
             "window_rain" -> Res.drawable.window_rain
             "chopin_nocturne" -> Res.drawable.chopin_nocturne
-            "clothes_dryer" -> Res.drawable.clothes_dryer
+            "washing_machine" -> Res.drawable.washing_machine
             "air_purifier" -> Res.drawable.air_purifier
 
             // 👑 프리미엄 멜로디 2종
@@ -174,7 +174,7 @@ object ResourceMapper {
             "tropical_rainforest_night" -> Res.string.title_tropical_rainforest_night
             "thunder_and_rain" -> Res.string.title_thunder_and_rain
             "window_rain" -> Res.string.title_window_rain
-            "clothes_dryer" -> Res.string.title_clothes_dryer
+            "washing_machine" -> Res.string.title_washing_machine
             "air_purifier" -> Res.string.title_air_purifier
 
             // 🎵 멜로디 9종(악기·선율·앰비언트)

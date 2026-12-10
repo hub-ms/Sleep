@@ -533,6 +533,8 @@ fun TrackingContent(
                         shadowColor = secondary,
                         onChangeHour = { sheetHour = it },
                         onChangeMinute = { m, _ -> sheetMinute = m },
+                        onLiveHour = { sheetHour = it },
+                        onLiveMinute = { sheetMinute = it },
                     )
                 }
                 OnboardingButton(

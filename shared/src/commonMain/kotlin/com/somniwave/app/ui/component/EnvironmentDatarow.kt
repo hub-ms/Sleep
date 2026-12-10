@@ -80,6 +80,8 @@ fun EnvironmentChart(
      * 리포트의 "밤사이 깬 순간"을 누르면 그 시각에 점과 세로 점선을 찍는다. null 이면 강조 없음.
      */
     highlightSessionFraction: Float? = null,
+    /** 주면 [ChartUtil.NOISE_RISK_DB] 위 구간을 이 색으로, 아래는 [color] 로 그라데이션해 그린다. */
+    riskColor: Color? = null,
 ) {
     // 30초 표본을 그대로 그리면 점이 너무 촘촘해 밤새 그래프가 뭉개진다. 10분 평균으로 묶는다.
     // 0(측정값 없음)을 단순히 걸러내던 예전 방식은 센서 공백만큼 x축을 조용히 압축해
@@ -214,19 +216,50 @@ fun EnvironmentChart(
                                 close()
                             }
                         }
-                        drawPath(
-                            path = fillPath,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(color.copy(0.2f), Color.Transparent),
-                                startY = CHART_TOP_PADDING.toPx(),
-                                endY = plotBottom
+                        if (riskColor == null) {
+                            drawPath(
+                                path = fillPath,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(color.copy(0.2f), Color.Transparent),
+                                    startY = CHART_TOP_PADDING.toPx(),
+                                    endY = plotBottom
+                                )
                             )
-                        )
-                        drawPath(
-                            path = path,
-                            color = color,
-                            style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
-                        )
+                            drawPath(
+                                path = path,
+                                color = color,
+                                style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                        } else {
+                            // 위험 기준(45dB)보다 높은 곳은 error, 낮은 곳은 primary. 경계 ±3dB 는 섞는다.
+                            // 기준이 축 밖이면 위치가 0 또는 1 로 눌려 한 가지 색으로만 그려진다.
+                            val height = size.height.coerceAtLeast(1f)
+                            val riskTop = (yFor(ChartUtil.NOISE_RISK_DB + ChartUtil.NOISE_RISK_BLEND_DB) / height).coerceIn(0f, 1f)
+                            val riskBottom = (yFor(ChartUtil.NOISE_RISK_DB - ChartUtil.NOISE_RISK_BLEND_DB) / height).coerceIn(riskTop, 1f)
+                            drawPath(
+                                path = fillPath,
+                                brush = Brush.verticalGradient(
+                                    0f to riskColor.copy(0.2f),
+                                    riskTop to riskColor.copy(0.2f),
+                                    riskBottom to color.copy(0.15f),
+                                    1f to Color.Transparent,
+                                    startY = 0f,
+                                    endY = height,
+                                )
+                            )
+                            drawPath(
+                                path = path,
+                                brush = Brush.verticalGradient(
+                                    0f to riskColor,
+                                    riskTop to riskColor,
+                                    riskBottom to color,
+                                    1f to color,
+                                    startY = 0f,
+                                    endY = height,
+                                ),
+                                style = Stroke(width = 1.5.dp.toPx(), cap = StrokeCap.Round)
+                            )
+                        }
 
                         // 선택한 깬 순간: 세로 점선 + 곡선 위 점(인접한 두 점 사이를 선형 보간한 높이).
                         highlightPlotFraction?.let { fraction ->

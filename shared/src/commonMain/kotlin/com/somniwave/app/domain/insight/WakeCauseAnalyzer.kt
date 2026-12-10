@@ -32,12 +32,17 @@ object WakeCauseAnalyzer {
     private const val LIGHT_RATIO = 3f
     private const val LIGHT_MIN_LUX = 10f
     private const val MOVEMENT_RATIO = 2f
+    private const val MIN_RATIO_BASE = 0.01f
 
     data class WakeEvent(
         val start: LocalDateTime,
         val durationMinutes: Int,
         val cause: Cause,
         val noiseDb: Int? = null,
+        /** 근거: 깨기 전 기준을 넘은 큰 소리 횟수(NOISE). */
+        val noiseSpikeCount: Int? = null,
+        /** 근거: 평소(밤 중앙값) 대비 밝기·움직임 배수(LIGHT·MOVEMENT). 평소 값이 0에 가까우면 null. */
+        val changeRatio: Int? = null,
     )
 
     data class Timeline(
@@ -96,9 +101,21 @@ object WakeCauseAnalyzer {
                 durationMinutes = totalMinutes.toInt().coerceAtLeast(1),
                 cause = cause,
                 noiseDb = match?.noiseDb?.toInt(),
+                noiseSpikeCount = match?.spikeCount,
+                changeRatio = when (cause) {
+                    Cause.LIGHT -> ratio(window(signals, startMs, LIGHT_LOOKBACK_MS).mapNotNull { it.lux }.maxOrNull(), luxMedian)
+                    Cause.MOVEMENT -> ratio(window(signals, startMs, MOVEMENT_LOOKBACK_MS).mapNotNull { it.activity }.maxOrNull(), activityMedian)
+                    else -> null
+                },
             )
         }
         return Timeline(events)
+    }
+
+    /** 최고값이 평소의 몇 배인지(반올림). 평소 값이 거의 0이면 배수가 의미 없어 null. */
+    private fun ratio(peak: Float?, median: Float?): Int? {
+        if (peak == null || median == null || median < MIN_RATIO_BASE) return null
+        return kotlin.math.round(peak / median).toInt().takeIf { it >= 2 }
     }
 
     private fun window(signals: List<SignalSample>, startMs: Long, lookbackMs: Long) =

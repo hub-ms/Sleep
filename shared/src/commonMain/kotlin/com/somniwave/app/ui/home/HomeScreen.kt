@@ -1,5 +1,7 @@
 package com.somniwave.app.ui.home
 
+import com.somniwave.app.util.PersonalMusicEffect
+
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
@@ -84,6 +86,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import kotlinx.coroutines.launch
 import com.somniwave.app.resources.common_cancel
 import com.somniwave.app.resources.home_recommended_music_title
+import com.somniwave.app.resources.home_recommended_effect_note
+import com.somniwave.app.resources.home_recommended_effect_small_sample
 import com.somniwave.app.resources.ic_alarm
 import com.somniwave.app.resources.ic_bookmark_filled
 import com.somniwave.app.resources.ic_bookmark_outlined
@@ -164,6 +168,8 @@ fun HomeContent(
     isUserPremium: Boolean = false,
     isGuest: Boolean = true,
     recommendedMusic: List<SeedMusic> = emptyList(),
+    /** 맨 앞 추천 음원의 개인 효과(프리미엄). 있으면 비교한 밤 수를 문장으로 보여 준다. */
+    recommendationEffect: PersonalMusicEffect.Effect? = null,
     elapsedSleepMusicSeconds: Int = 0,
     onStartTracking: (String?) -> Unit,
     onMusicSelected: (SeedMusic?) -> Unit,
@@ -217,6 +223,7 @@ fun HomeContent(
             if (recommendedMusic.isNotEmpty()) {
                 RecommendedMusicSection(
                     recommendedMusic = recommendedMusic,
+                    effect = recommendationEffect,
                     selectedMusic = musicState.selectedMusic,
                     isUserPremium = isUserPremium,
                     onMusicSelected = onMusicSelected,
@@ -266,6 +273,7 @@ fun HomeContent(
 @Composable
 private fun RecommendedMusicSection(
     recommendedMusic: List<SeedMusic>,
+    effect: PersonalMusicEffect.Effect?,
     selectedMusic: SeedMusic,
     isUserPremium: Boolean,
     onMusicSelected: (SeedMusic?) -> Unit,
@@ -282,6 +290,16 @@ private fun RecommendedMusicSection(
             color = SleepTheme.textPrimary,
             modifier = Modifier.padding(horizontal = 4.dp),
         )
+        if (effect != null) {
+            val note = stringResource(Res.string.home_recommended_effect_note, effect.nights, effect.otherNights, effect.deltaVsAverage) +
+                if (effect.isSmallSample) " " + stringResource(Res.string.home_recommended_effect_small_sample) else ""
+            Text(
+                text = note,
+                style = MaterialTheme.typography.caption,
+                color = SleepTheme.textSecondary,
+                modifier = Modifier.padding(horizontal = 4.dp),
+            )
+        }
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp),
             contentPadding = PaddingValues(horizontal = 4.dp),

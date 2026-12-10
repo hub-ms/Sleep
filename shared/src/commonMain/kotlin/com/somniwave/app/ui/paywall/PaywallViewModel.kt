@@ -17,6 +17,7 @@ import com.somniwave.app.resources.paywall_error_purchase_failed
 import com.somniwave.app.resources.paywall_error_restore_failed
 import com.somniwave.app.resources.paywall_toast_no_purchase_to_restore
 import com.somniwave.app.resources.paywall_toast_purchase_pending
+import com.somniwave.app.resources.paywall_toast_purchase_syncing
 import com.somniwave.app.resources.paywall_toast_restored
 import com.somniwave.app.resources.paywall_toast_subscribed
 import com.somniwave.app.ui.common.AppScopedScreenModel
@@ -24,6 +25,8 @@ import com.somniwave.app.util.BillingPeriod
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -37,6 +40,8 @@ import org.jetbrains.compose.resources.getString
 import com.somniwave.app.util.qa.QaEvent
 import com.somniwave.app.util.qa.QaLog
 
+private const val PREMIUM_RECHECK_DELAY_MS = 2_000L
+
 /** 페이월 ViewModel: 상품 조회, 결제와 서버 검증, 구매 복원. */
 class PaywallViewModel(
     private val billingRepository: BillingRepository,
@@ -44,6 +49,9 @@ class PaywallViewModel(
     private val authRepository: AuthRepository,
     private val analytics: AnalyticsTracker = NoOpAnalyticsTracker,
     scope: CoroutineScope? = null,
+    // 앱 전체의 프리미엄 판정(PremiumGate). 페이월이 자기 사본만 들고 있으면 다른 경로로 구독이
+    // 반영되거나 만료돼도 버튼·배지가 그대로 남는다.
+    private val premiumFlow: StateFlow<Boolean>? = null,
 ) : AppScopedScreenModel(scope) {
 
     // 예전에는 여기서 selectedProductId 를 "dive_premium_yearly" 로 못 박았다. 실제로 내려오는
@@ -62,6 +70,9 @@ class PaywallViewModel(
         _intentChannel.receiveAsFlow()
             .onEach { processIntent(it) }
             .launchIn(modelScope)
+        premiumFlow
+            ?.onEach { premium -> _state.update { it.copy(isPremium = premium) } }
+            ?.launchIn(modelScope)
     }
 
     /** 화면 동작을 받아 순서대로 처리한다. */
@@ -261,7 +272,11 @@ class PaywallViewModel(
                     "result" to "ok", "premium" to status.isPremium, "status" to status.status,
                     "expiryAt" to status.expiryTimeMillis, "willRenew" to status.willRenew, "where" to "subscribe",
                 )
-                _state.update { it.copy(isPurchasing = false, isPremium = status.isPremium) }
+                // 🐛 버그 수정: 검증 응답이 성공이어도 서버가 아직 구독을 인정하지 않았을(isPremium=false)
+                // 수 있다. 예전엔 이 값을 보지 않고 "구독 시작" 토스트를 띄워, 화면은 그대로 무료인데
+                // 구독했다고만 알리는 불일치가 났다. 한 번 더 확인하고, 그래도 아니면 반영 대기로 안내한다.
+                val confirmed = status.isPremium || recheckPremium()
+                _state.update { it.copy(isPurchasing = false, isPremium = confirmed) }
                 analytics.track(
                     AnalyticsEvent.SubscriptionStart(
                         billingPeriod = billingPeriod,
@@ -269,7 +284,11 @@ class PaywallViewModel(
                         earlyBird = selected?.isEarlyBird == true,
                     )
                 )
-                _effect.emit(PaywallContract.Effect.ShowToast(getString(Res.string.paywall_toast_subscribed)))
+                _effect.emit(
+                    PaywallContract.Effect.ShowToast(
+                        getString(if (confirmed) Res.string.paywall_toast_subscribed else Res.string.paywall_toast_purchase_syncing)
+                    )
+                )
                 _effect.emit(PaywallContract.Effect.NavigateBack)
             }
             .onFailure { error ->
@@ -285,6 +304,14 @@ class PaywallViewModel(
                 )
                 Napier.e("구매 검증 실패: ${error.message}", error)
             }
+    }
+
+    /** 서버 반영이 늦을 때를 위해 잠시 뒤 구독 상태를 한 번 더 조회한다. 결과는 로컬 캐시에도 기록된다. */
+    private suspend fun recheckPremium(): Boolean {
+        delay(PREMIUM_RECHECK_DELAY_MS)
+        val premium = billingRepository.getSubscriptionStatus().getOrNull()?.isPremium == true
+        QaLog.log(QaEvent.BILL_VERIFY, "recheck" to "done", "premium" to premium)
+        return premium
     }
 
     /** 기기의 구독 구매를 서버에 다시 검증해 복원하고 결과를 토스트로 알린다. */

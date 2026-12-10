@@ -24,6 +24,12 @@ object ChartUtil {
 
     /** 소음 Y축 눈금 칸 수(라벨은 +1 개). */
     const val NOISE_AXIS_STEPS = 4
+
+    /** 소음 그래프에서 위험(error 색)으로 바뀌는 기준. 풀이 문구의 권장치 45dB 와 같다. */
+    const val NOISE_RISK_DB = 45f
+
+    /** 기준선 위아래로 이만큼(dB)은 두 색을 부드럽게 섞는다. */
+    const val NOISE_RISK_BLEND_DB = 3f
     /**
      * 소음 Y축의 최소 폭(dB).
      *

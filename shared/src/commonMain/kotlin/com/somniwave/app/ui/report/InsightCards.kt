@@ -38,6 +38,10 @@ import com.somniwave.app.resources.insight_wake_cause_none
 import com.somniwave.app.resources.insight_wake_cause_unknown
 import com.somniwave.app.resources.insight_wake_title
 import com.somniwave.app.resources.insight_wake_row_time
+import com.somniwave.app.resources.insight_wake_cause_movement_evidence
+import com.somniwave.app.resources.insight_wake_cause_light_evidence
+import com.somniwave.app.resources.insight_wake_cause_noise_evidence
+import com.somniwave.app.resources.insight_wake_row_time_on_hour
 import com.somniwave.app.ui.theme.SleepTheme
 import com.somniwave.app.ui.theme.body
 import com.somniwave.app.ui.theme.title
@@ -84,17 +88,27 @@ fun WakeCauseTimelineContent(
     VerticalTimeline(
         items = timeline.events.map { event ->
             VerticalTimelineItem(
-                label = stringResource(
-                    Res.string.insight_wake_row_time,
-                    event.start.hour.toString().padStart(2, '0'),
-                    event.start.minute.toString().padStart(2, '0'),
-                    event.durationMinutes,
-                ),
+                label = if (event.start.minute == 0) {
+                    stringResource(Res.string.insight_wake_row_time_on_hour, event.start.hour, event.durationMinutes)
+                } else {
+                    stringResource(Res.string.insight_wake_row_time, event.start.hour, event.start.minute, event.durationMinutes)
+                },
+                // 근거 수치(횟수·최고 dB·평소 대비 배수)가 있으면 문장에 함께 보여 준다.
                 title = when (event.cause) {
-                    WakeCauseAnalyzer.Cause.NOISE ->
-                        stringResource(Res.string.insight_wake_cause_noise, event.noiseDb ?: 0)
-                    WakeCauseAnalyzer.Cause.LIGHT -> stringResource(Res.string.insight_wake_cause_light)
-                    WakeCauseAnalyzer.Cause.MOVEMENT -> stringResource(Res.string.insight_wake_cause_movement)
+                    WakeCauseAnalyzer.Cause.NOISE -> {
+                        val count = event.noiseSpikeCount
+                        if (count != null && count >= 2) {
+                            stringResource(Res.string.insight_wake_cause_noise_evidence, count, event.noiseDb ?: 0)
+                        } else {
+                            stringResource(Res.string.insight_wake_cause_noise, event.noiseDb ?: 0)
+                        }
+                    }
+                    WakeCauseAnalyzer.Cause.LIGHT -> event.changeRatio
+                        ?.let { stringResource(Res.string.insight_wake_cause_light_evidence, it) }
+                        ?: stringResource(Res.string.insight_wake_cause_light)
+                    WakeCauseAnalyzer.Cause.MOVEMENT -> event.changeRatio
+                        ?.let { stringResource(Res.string.insight_wake_cause_movement_evidence, it) }
+                        ?: stringResource(Res.string.insight_wake_cause_movement)
                     WakeCauseAnalyzer.Cause.NATURAL -> stringResource(Res.string.insight_wake_cause_natural)
                     WakeCauseAnalyzer.Cause.UNKNOWN -> stringResource(Res.string.insight_wake_cause_unknown)
                 },

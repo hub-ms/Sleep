@@ -551,7 +551,7 @@ private fun PlanCard(
                     Text(
                         text = stringResource(Res.string.paywall_recommendation),
                         style = MaterialTheme.typography.caption,
-                        color = SleepTheme.textPrimary,
+                        color = SleepTheme.onPrimary,
                         modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                     )
                 }

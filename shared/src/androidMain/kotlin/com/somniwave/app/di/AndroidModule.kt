@@ -131,6 +131,11 @@ fun androidModule(appConfig: AppConfig) = module {
             install(QaHttpPlugin)
             install(Auth) {
                 bearer {
+                    // 🐛 버그 수정: bearer 는 처음 loadTokens 한 토큰을 기억해 두고 계속 쓴다. 그래서 계정을 바꿔
+                    // 로그인해도(탈퇴 → 다른 계정 로그인 등) 예전 계정 토큰이 실려 나가, 탈퇴 요청이 엉뚱한(이미 탈퇴한)
+                    // 계정에 걸리고 지금 계정은 탈퇴되지 않았다 → 다시 로그인하면 안내 없이 바로 들어가졌다.
+                    // 토큰 저장소가 메모리 캐시를 두므로 매 요청 다시 읽어도 비용이 없다.
+                    cacheTokens = false
                     // BearerAuthProvider.addRequestHeaders는 기존 Authorization 헤더를 지우고
                     // access token으로 덮어쓴다. 그리고 이 훅은 markAsRefreshTokenRequest()와
                     // 무관하게(플러그인이 AuthCircuitBreaker를 401 재시도 루프에서만 검사한다)

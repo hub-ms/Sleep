@@ -1,10 +1,5 @@
 package com.somniwave.app.ui.onboarding
 
-import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.fillMaxWidth
-import com.somniwave.app.ui.setting.SettingCard
-import com.somniwave.app.ui.setting.GuestLoginBenefits
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -37,7 +32,6 @@ import com.somniwave.app.ui.component.WithdrawnAccountDialog
  * 한때 위쪽 절반에 설문 결과(동물 유형) 카드를 띄웠지만 그 기능은 제품에서 빠졌다.
  * 지금은 로그인 블록이 화면을 다 쓴다.
  */
-@OptIn(ExperimentalStdlibApi::class)
 @Composable
 fun SignUpContent(
     authState: AuthContract.State,
@@ -69,19 +63,8 @@ fun SignUpContent(
                 .systemBarsPadding()
                 .fillMaxSize(),
         ) {
-            // 로그인하면 무엇이 좋은지 먼저 보여 준다(마이페이지 로그인 화면과 같은 블록).
-            Box(
-                modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 24.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                SettingCard(modifier = Modifier.fillMaxWidth()) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        GuestLoginBenefits(localSleepRecordCount = 0)
-                    }
-                }
-            }
             AuthActions(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxSize(),
                 onGuestLogin = onGuestLogin,
                 onSocialLogin = onSocialLogin,
                 onNavigateToTerms = onNavigateToTerms,

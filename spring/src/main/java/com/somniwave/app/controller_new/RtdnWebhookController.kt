@@ -32,7 +32,8 @@ class RtdnWebhookController(
      * Google Play RTDN(Pub/Sub 푸시)을 받는다. OIDC 토큰을 검증한 뒤 구독 상태 변경·환불 알림을
      * SubscriptionService로 넘긴다. Pub/Sub이 재전송하지 않도록 처리할 수 없는 메시지도 2xx로 응답한다.
      */
-    @PostMapping("/google-play")
+    // Pub/Sub 푸시 구독(rtdn-push-sub)은 /api/billing/rtdn 으로 보낸다. 예전 /google-play 경로도 함께 받는다.
+    @PostMapping("", "/google-play")
     fun receive(
         @RequestHeader("Authorization", required = false) authorization: String?,
         @RequestBody envelope: PubSubPushEnvelope,

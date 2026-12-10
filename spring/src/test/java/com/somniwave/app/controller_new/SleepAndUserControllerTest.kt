@@ -21,6 +21,7 @@ import org.springframework.security.core.userdetails.User
 import org.springframework.test.context.bean.override.mockito.MockitoBean
 import org.springframework.test.web.servlet.MockMvc
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete
+import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.content
 import org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath
@@ -90,6 +91,22 @@ class SleepAndUserControllerTest {
         )
             .andExpect(status().isOk)
             .andExpect(jsonPath("$.nickname").value("새벽별"))
+    }
+
+    @Test
+    fun `사용자 정보의 boolean 키는 isPremium·isActive 그대로 나간다`() {
+        // 앱(UserResponse)은 "isPremium"·"isActive" 키만 읽는다. 기본값과 같은 값은 생략되므로
+        // 둘 다 기본값이 아닌 값으로 확인한다.
+        authenticateAs("1")
+        `when`(userService.getUserInfo(1L))
+            .thenReturn(UserResponse(userId = 1L, nickname = "새벽별", isPremium = true, isActive = false))
+
+        mockMvc.perform(get("/user/info"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.isPremium").value(true))
+            .andExpect(jsonPath("$.isActive").value(false))
+            .andExpect(jsonPath("$.premium").doesNotExist())
+            .andExpect(jsonPath("$.active").doesNotExist())
     }
 
     @Test

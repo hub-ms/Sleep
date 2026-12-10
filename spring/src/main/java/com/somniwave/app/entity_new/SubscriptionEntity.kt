@@ -19,8 +19,9 @@ class SubscriptionEntity(
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     val id: Long = 0L,
 
+    /** 탈퇴한 계정의 구독을 같은 Play 계정으로 새로 가입한 계정이 복원하면 옮겨진다(SubscriptionService). */
     @Column(name = "user_id", nullable = false)
-    val userId: Long,
+    var userId: Long,
 
     @Column(name = "product_id", nullable = false)
     var productId: String,

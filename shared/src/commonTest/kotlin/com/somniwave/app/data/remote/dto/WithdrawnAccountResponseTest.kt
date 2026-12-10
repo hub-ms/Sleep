@@ -10,8 +10,8 @@ class WithdrawnAccountResponseTest {
     private val json = Json { ignoreUnknownKeys = true }
 
     @Test
-    fun `예전 서버의 restorable 키도 읽는다`() {
-        val body = """{"message":"m","restorable":true,"restorableUntil":"2026-12-20T03:00:00"}"""
+    fun `isRestorable 키를 읽는다`() {
+        val body = """{"message":"m","isRestorable":true,"restorableUntil":"2026-12-20T03:00:00"}"""
         val parsed = json.decodeFromString<WithdrawnAccountResponse>(body)
         assertTrue(parsed.isRestorable)
         assertEquals(null, parsed.status)

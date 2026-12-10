@@ -1,6 +1,5 @@
 package com.somniwave.app.dto_new.response
 
-import com.fasterxml.jackson.annotation.JsonProperty
 import com.somniwave.app.exception.WithdrawnStatus
 import java.time.OffsetDateTime
 
@@ -12,12 +11,11 @@ import java.time.OffsetDateTime
  * - restorableUntil: BLOCKED 면 다시 가입할 수 있는 시각, RESTORABLE 이면 복구할 수 있는 마지막 시각.
  *   서버 로컬 시각을 그대로 보내면 앱이 시간대를 몰라 안내 시각이 어긋났다. 오프셋을 붙여 보낸다.
  *
- * 🐛 Kotlin 의 `isXxx` 프로퍼티는 Jackson 이 `is` 를 떼고 "restorable" 로 직렬화한다. 키 이름을 명시해
- * 고정한다(AuthControllerTest 가 지킨다).
+ * `isRestorable` 키 이름은 [com.somniwave.app.config.BooleanIsPrefixJacksonModule] 이 전역으로 지킨다
+ * (AuthControllerTest 가 단언한다).
  */
 data class WithdrawnAccountResponse(
     val message: String,
-    @get:JsonProperty("isRestorable")
     val isRestorable: Boolean,
     val restorableUntil: OffsetDateTime?,
     val status: WithdrawnStatus,

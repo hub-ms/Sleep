@@ -50,7 +50,7 @@ class SecurityConfig(
                 it.requestMatchers(HttpMethod.POST, "/auth/social/*").permitAll()
                 it.requestMatchers(HttpMethod.POST, "/auth/refresh").permitAll()
                 it.requestMatchers(HttpMethod.POST, "/auth/reviewer").permitAll()
-                it.requestMatchers(HttpMethod.POST, "/api/billing/rtdn/**").permitAll()
+                it.requestMatchers(HttpMethod.POST, "/api/billing/rtdn", "/api/billing/rtdn/google-play/**").permitAll()
                 it.requestMatchers(HttpMethod.POST, "/api/billing/early-bird/guest").permitAll()
                 it.anyRequest().authenticated()
             }

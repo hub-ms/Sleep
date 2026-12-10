@@ -25,6 +25,13 @@ class JwtAuthenticationFilter(
 
     private val logger = LoggerFactory.getLogger(JwtAuthenticationFilter::class.java)
 
+    /**
+     * RTDN 푸시는 앱 JWT 가 아니라 Google OIDC 토큰을 달고 온다(검증은 RtdnPushVerifier).
+     * 여기서 우리 키로 검증하려 들면 매 알림마다 서명 오류 로그만 쌓이므로 건너뛴다.
+     */
+    override fun shouldNotFilter(request: HttpServletRequest): Boolean =
+        request.servletPath.startsWith(RTDN_PATH_PREFIX)
+
     override fun doFilterInternal(
         request: HttpServletRequest,
         response: HttpServletResponse,
@@ -74,3 +81,6 @@ class JwtAuthenticationFilter(
 
 /** 심사관 토큰에 붙는 권한. [ReviewerReadOnlyFilter] 가 이 권한으로 쓰기 요청을 막는다. */
 const val ROLE_REVIEWER = "ROLE_REVIEWER"
+
+/** Pub/Sub RTDN 푸시 경로. JWT 필터가 건너뛴다. */
+const val RTDN_PATH_PREFIX = "/api/billing/rtdn"

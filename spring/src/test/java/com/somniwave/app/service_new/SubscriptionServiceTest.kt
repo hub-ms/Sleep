@@ -67,8 +67,41 @@ class SubscriptionServiceTest {
     }
 
     @Test
+    fun `탈퇴한 계정에 묶인 토큰은 새 계정으로 옮기고 두 계정의 프리미엄을 다시 계산한다`() {
+        val request = PurchaseVerifyRequest(productId = "somniwave_premium", purchaseToken = "tok-w")
+        val record = SubscriptionEntity(
+            userId = 999L,
+            productId = "somniwave_premium",
+            purchaseToken = "tok-w",
+            status = SubscriptionStatusType.ACTIVE,
+        )
+        `when`(subscriptionRepository.findByPurchaseToken("tok-w")).thenReturn(record)
+        `when`(userRepository.findById(999L))
+            .thenReturn(Optional.of(UserEntity(userId = 999L, nickname = "old", isPremium = true).apply { isDeleted = true }))
+        val newUser = UserEntity(userId = 1L, nickname = "new", isPremium = false)
+        `when`(userRepository.findById(1L)).thenReturn(Optional.of(newUser))
+        `when`(googlePlayBillingService.getSubscriptionPurchase("tok-w")).thenReturn(purchaseWithLineItem())
+        `when`(subscriptionRepository.save(org.mockito.ArgumentMatchers.any(SubscriptionEntity::class.java)))
+            .thenAnswer { it.arguments[0] }
+        `when`(
+            subscriptionRepository.findByUserIdAndStatusIn(
+                org.mockito.ArgumentMatchers.eq(1L),
+                org.mockito.ArgumentMatchers.anyList(),
+            )
+        ).thenAnswer { listOf(record) }
+
+        val response = service.verifyAndGrant(userId = 1L, request = request)
+
+        assertEquals(1L, record.userId)
+        assertEquals(true, response.isPremium)
+        assertEquals(true, newUser.isPremium)
+    }
+
+    @Test
     fun `다른 계정에 이미 귀속된 구매 토큰이면 TokenAlreadyBound를 던진다`() {
         val request = PurchaseVerifyRequest(productId = "somniwave_premium", purchaseToken = "tok-1")
+        `when`(userRepository.findById(999L))
+            .thenReturn(Optional.of(UserEntity(userId = 999L, nickname = "other", isPremium = true)))
         `when`(subscriptionRepository.findByPurchaseToken("tok-1")).thenReturn(
             SubscriptionEntity(
                 userId = 999L,

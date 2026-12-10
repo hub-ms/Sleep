@@ -53,8 +53,14 @@ class SubscriptionService(
     @Transactional
     fun verifyAndGrant(userId: Long, request: PurchaseVerifyRequest): SubscriptionResponse {
         val existing = subscriptionRepository.findByPurchaseToken(request.purchaseToken)
-        if (existing != null && existing.userId != userId) {
-            throw BillingException.TokenAlreadyBound()
+        // 구독은 Play(구글) 계정에 붙는다. 그 구독을 쓰던 앱 계정이 탈퇴했다면 같은 Play 계정으로 새로 가입한
+        // 계정이 이어받는다. 12-10 QA: 결제 후 탈퇴·재가입하면 Play 에는 구독이 살아 있는데 복원이 매번
+        // TokenAlreadyBound 로 거절돼, 다시 결제할 수도 없고 프리미엄도 못 받는 상태가 됐다.
+        // 살아 있는 다른 계정에 묶인 토큰은 계정 간 공유를 막기 위해 계속 거절한다.
+        val previousOwner = existing?.userId?.takeIf { it != userId }
+        if (previousOwner != null) {
+            if (!isWithdrawn(previousOwner)) throw BillingException.TokenAlreadyBound()
+            log.info("탈퇴 계정의 구독을 새 계정으로 옮김: from=$previousOwner to=$userId token=${maskToken(request.purchaseToken)}")
         }
 
         val purchase = runCatching { googlePlayBillingService.getSubscriptionPurchase(request.purchaseToken) }
@@ -71,6 +77,7 @@ class SubscriptionService(
             purchaseToken = request.purchaseToken,
             status = status,
         )).apply {
+            this.userId = userId
             productId = request.productId
             this.status = status
             expiryTime = lineItem.expiryTime?.let { toLocalDateTime(it) }
@@ -97,8 +104,13 @@ class SubscriptionService(
         }
 
         syncUserPremiumFlag(userId)
+        previousOwner?.let { syncUserPremiumFlag(it) }
         return entity.toResponse()
     }
+
+    /** 탈퇴(soft delete)했거나 이미 영구 삭제된 계정인지. */
+    private fun isWithdrawn(userId: Long): Boolean =
+        userRepository.findById(userId).map { it.isDeleted }.orElse(true)
 
     /** 여러 구매를 하나씩 검증해 이 계정에 묶은 뒤 최종 구독 상태를 돌려준다. */
     @Transactional

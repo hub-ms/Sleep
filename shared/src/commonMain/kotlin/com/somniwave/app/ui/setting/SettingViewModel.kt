@@ -23,6 +23,11 @@ class SettingViewModel(
     private val versionRepository: VersionRepository,
     private val billingRepository: BillingRepository,
     premiumGate: PremiumGate,
+    /**
+     * 이 기기 Play 계정에 살아 있는 구독의 상품 ID 들. Play 에 연결할 수 없으면 예외를 던진다.
+     * null 이면(데스크톱·테스트) 확인하지 않고 서버가 아는 상품 ID 로 연다.
+     */
+    private val activePlayProductIds: (suspend () -> List<String>)? = null,
 ) : AppScopedScreenModel() {
 
     val isPremium: StateFlow<Boolean> = premiumGate.isPremium
@@ -68,13 +73,7 @@ class SettingViewModel(
                 }
             }
             SettingContract.Intent.ClickManageSubscription -> {
-                modelScope.launch {
-                    // 상품 ID 를 붙여야 Play 가 구독 목록이 아니라 이 앱의 구독 상세를 연다.
-                    val productId = billingRepository.getSubscriptionStatus().getOrNull()?.productId
-                    _effect.emit(
-                        SettingContract.Effect.NavigateToSubscriptionManage(productId)
-                    )
-                }
+                modelScope.launch { openSubscriptionManage() }
             }
             SettingContract.Intent.OpenStorePage -> {
                 if (!_state.value.isLatestVersion) {
@@ -93,6 +92,28 @@ class SettingViewModel(
             }
         }
     }
+    /**
+     * Play 정기 결제 관리로 보낸다. 상품 ID 를 붙여야 Play 가 구독 목록이 아니라 이 앱의 구독 상세를 연다.
+     *
+     * 12-10 QA: 서버는 프리미엄인데 Play 구독 상세가 비어 있었다. Play 는 지금 기기에 로그인한 Google 계정의
+     * 구독만 보여 주므로, 다른 Google 계정으로 결제했거나 이미 해지·환불됐거나 심사관 계정이면 빈 화면이 된다.
+     * 이 기기 Play 계정에 구독이 없으면 빈 상세 대신 안내를 띄우고 구독 목록으로 보낸다.
+     * 서버 상태도 같이 다시 물어 캐시(isPremium)를 맞춘다.
+     */
+    private suspend fun openSubscriptionManage() {
+        val serverProductId = billingRepository.getSubscriptionStatus().getOrNull()?.productId
+        val query = activePlayProductIds
+            ?: return _effect.emit(SettingContract.Effect.NavigateToSubscriptionManage(serverProductId))
+        val playProductIds = runCatching { query() }
+            .onFailure { Napier.w("Play 구독 조회 실패, 서버 상품 ID 로 연다: ${it.message}") }
+            .getOrElse { return _effect.emit(SettingContract.Effect.NavigateToSubscriptionManage(serverProductId)) }
+        val playProductId = playProductIds.firstOrNull { it == serverProductId } ?: playProductIds.firstOrNull()
+        _effect.emit(
+            if (playProductId != null) SettingContract.Effect.NavigateToSubscriptionManage(playProductId)
+            else SettingContract.Effect.ShowSubscriptionNotOnThisAccount
+        )
+    }
+
     // Play 구독 관리 화면은 외부 브라우저로 열리기 때문에, 거기서 해지/변경한 결과가
     // 서버 웹훅으로 반영된 뒤에도 기기 로컬 캐시(isPremium)는 스스로 갈아타지 않는다.
     // 화면에 다시 들어올 때마다 물어서 캐시를 최신 상태로 맞춘다.

@@ -96,6 +96,7 @@ sqldelight-sqlite-driver = { module = "app.cash.sqldelight:sqlite-driver", versi
 
 firebase-bom = { module = "com.google.firebase:firebase-bom", version.ref = "firebase" }
 billing-ktx = { module = "com.android.billingclient:billing-ktx", version.ref = "billing" }
+play-review = { module = "com.google.android.play:review", version = "2.0.2" }
 aboutlibraries-compose = { module = "com.mikepenz:aboutlibraries-compose-m3", version.ref = "aboutLibraries" }
 
 compottie = { module = "io.github.alexzhirkevich:compottie", version.ref = "compottie" }

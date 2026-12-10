@@ -11,8 +11,14 @@ import kotlinx.coroutines.Dispatchers
 class UserDao(db: SleepDatabase) {
     private val queries = db.userEntityQueries
 
-    /** 사용자 정보를 넣거나 덮어쓴다. */
-    fun upsertUser(user: UserEntity) = queries.upsertUser(user)
+    /**
+     * 캐시를 이 사용자 한 명으로 바꾼다. 다른 계정 행이 남으면 getUser(LIMIT 1)가 엉뚱한 행을
+     * 읽어 프리미엄 여부가 어긋날 수 있어 지우고 넣는다.
+     */
+    fun upsertUser(user: UserEntity) = queries.transaction {
+        queries.deleteUser()
+        queries.upsertUser(user)
+    }
     /** 캐시된 사용자(없으면 null). */
     fun getUser(): UserEntity? = queries
         .getUser()
@@ -25,5 +31,5 @@ class UserDao(db: SleepDatabase) {
     /** 캐시를 비운다. */
     fun deleteUser() = queries.deleteUser()
     /** 프리미엄 여부만 바꾼다. */
-    fun updatePremiumStatus(isPremium: Boolean) = queries.updatePremiumStatus(isPremium)
+    fun updatePremiumStatus(userId: Long, isPremium: Boolean) = queries.updatePremiumStatus(isPremium, userId)
 }

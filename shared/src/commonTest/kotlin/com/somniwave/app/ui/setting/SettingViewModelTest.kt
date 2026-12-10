@@ -17,6 +17,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runCurrent
@@ -76,6 +77,7 @@ class SettingViewModelTest {
     private fun settingViewModel(
         billingRepository: BillingRepository,
         scope: kotlinx.coroutines.CoroutineScope,
+        activePlayProductIds: (suspend () -> List<String>)? = null,
     ) = SettingViewModel(
         appConfig = AppConfig(
             baseUrl = "https://api.test",
@@ -88,7 +90,42 @@ class SettingViewModelTest {
         versionRepository = FakeVersionRepository("1.0.0"),
         billingRepository = billingRepository,
         premiumGate = PremiumGate(FakeAuthRepository(), scope),
+        activePlayProductIds = activePlayProductIds,
     )
+
+    private suspend fun kotlinx.coroutines.test.TestScope.manageEffect(vm: SettingViewModel): SettingContract.Effect {
+        val effects = mutableListOf<SettingContract.Effect>()
+        val job = launch { vm.effect.collect { effects += it } }
+        runCurrent()
+        vm.sendIntent(SettingContract.Intent.ClickManageSubscription)
+        runCurrent()
+        job.cancel()
+        return effects.single()
+    }
+
+    @Test
+    fun `이 기기 Play 계정에 구독이 있으면 그 상품 상세로 간다`() = runTest {
+        val vm = settingViewModel(FakeBillingRepository(serverProductId = "somniwave_premium"), backgroundScope) {
+            listOf("somniwave_premium")
+        }
+        assertEquals(SettingContract.Effect.NavigateToSubscriptionManage("somniwave_premium"), manageEffect(vm))
+    }
+
+    @Test
+    fun `서버는 프리미엄이어도 이 기기 Play 계정에 구독이 없으면 안내한다`() = runTest {
+        val vm = settingViewModel(FakeBillingRepository(serverProductId = "somniwave_premium"), backgroundScope) {
+            emptyList()
+        }
+        assertEquals(SettingContract.Effect.ShowSubscriptionNotOnThisAccount, manageEffect(vm))
+    }
+
+    @Test
+    fun `Play 에 연결할 수 없으면 서버 상품 ID 로 연다`() = runTest {
+        val vm = settingViewModel(FakeBillingRepository(serverProductId = "somniwave_premium"), backgroundScope) {
+            error("billing unavailable")
+        }
+        assertEquals(SettingContract.Effect.NavigateToSubscriptionManage("somniwave_premium"), manageEffect(vm))
+    }
 
     private val offer = EarlyBirdOffer(endsAtMillis = Long.MAX_VALUE / 2)
 
@@ -141,11 +178,13 @@ class SettingViewModelTest {
 
     private class FakeBillingRepository(
         private val earlyBird: EarlyBirdOffer? = null,
+        private val serverProductId: String? = null,
     ) : BillingRepository {
         val calls = mutableListOf<Boolean>()
         override suspend fun verifyPurchase(purchase: BillingPurchaseResult): Result<SubscriptionStatus> = Result.success(SubscriptionStatus(isPremium = false))
         override suspend fun restorePurchases(purchases: List<BillingPurchaseResult>): Result<SubscriptionStatus> = Result.success(SubscriptionStatus(isPremium = false))
-        override suspend fun getSubscriptionStatus(): Result<SubscriptionStatus> = Result.success(SubscriptionStatus(isPremium = false))
+        override suspend fun getSubscriptionStatus(): Result<SubscriptionStatus> =
+            Result.success(SubscriptionStatus(isPremium = serverProductId != null, productId = serverProductId))
         override suspend fun getEarlyBird(isGuest: Boolean): Result<EarlyBirdOffer?> {
             calls += isGuest
             return Result.success(earlyBird)

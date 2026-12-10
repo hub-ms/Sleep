@@ -109,6 +109,7 @@ kotlin {
             // 가입·구독 퍼널 이벤트(AnalyticsTracker). 버전은 commonMain 의 firebase-bom 이 정한다.
             implementation(libs.firebase.analytics)
             implementation(libs.billing.ktx)
+            implementation(libs.play.review)
             implementation(libs.revenuecat.purchases.kmp.core)
         }
         commonTest.dependencies {

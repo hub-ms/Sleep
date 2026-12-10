@@ -46,5 +46,7 @@ object SettingContract {
         data class NavigateToSubscriptionManage(val productId: String?) : Effect()
         /** 스토어 앱 페이지를 연다. */
         data object NavigateToStorePage : Effect()
+        /** 이 기기 Play 계정에서 구독을 찾지 못했다. 안내한 뒤 Play 구독 목록으로 보낸다. */
+        data object ShowSubscriptionNotOnThisAccount : Effect()
     }
 }

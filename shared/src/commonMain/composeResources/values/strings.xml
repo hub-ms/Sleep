@@ -4,6 +4,9 @@
     <string name="common_cancel">취소</string>
     <string name="common_later">나중에 하기</string>
     <string name="common_close">닫기</string>
+    <string name="subscription_not_on_account_title">이 기기의 Google 계정에는 구독이 없어요</string>
+    <string name="subscription_not_on_account_message">구독은 결제한 Google 계정에서 관리할 수 있어요. 다른 계정으로 결제했다면 Play 스토어에서 그 계정으로 바꿔 확인해 주세요.</string>
+    <string name="subscription_not_on_account_open">Play 스토어 열기</string>
     <string name="common_delete">삭제</string>
     <string name="common_next">다음</string>
     <string name="common_back">뒤로</string>

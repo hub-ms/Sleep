@@ -22,4 +22,4 @@ deleteUser:
 DELETE FROM UserEntity;
 
 updatePremiumStatus:
-UPDATE UserEntity SET isPremium = ? WHERE userId = (SELECT userId FROM UserEntity LIMIT 1);
+UPDATE UserEntity SET isPremium = ? WHERE userId = ?;

@@ -42,6 +42,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.serialization.json.Json
 import org.koin.dsl.module
 import kotlin.time.ExperimentalTime
+import com.somniwave.app.platform.PlayBillingManager
+import com.somniwave.app.domain.model.BillingPurchaseState
 
 @OptIn(
     ExperimentalSettingsApi::class,
@@ -98,7 +100,17 @@ val sharedModule = module {
     single { ReportViewModel(get(), get(), get(), get(), get()) }
     single { ChatViewModel(get()) }
     single { PaywallViewModel(get(), get(), get(), analytics = get(), premiumFlow = get<PremiumGate>().isPremium) }
-    single { SettingViewModel(get(), get(), get(), get()) }
+    single {
+        val playBilling = get<PlayBillingManager>()
+        SettingViewModel(
+            get(), get(), get(), get(),
+            activePlayProductIds = {
+                playBilling.queryActivePurchases()
+                    .filter { it.state == BillingPurchaseState.PURCHASED }
+                    .map { it.productId }
+            },
+        )
+    }
 
     single { Json { ignoreUnknownKeys = true } }
     single { LegalCache(get<ObservableSettings>(), get()) }

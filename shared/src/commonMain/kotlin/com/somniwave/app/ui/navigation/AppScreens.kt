@@ -161,6 +161,10 @@ import kotlinx.coroutines.launch
 import org.koin.core.parameter.parametersOf
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.ExperimentalTime
+import com.somniwave.app.resources.common_close
+import com.somniwave.app.resources.subscription_not_on_account_title
+import com.somniwave.app.resources.subscription_not_on_account_message
+import com.somniwave.app.resources.subscription_not_on_account_open
 
 /** 첫 실행 온보딩(소개 + 로그인/게스트 시작) 화면. */
 @ExperimentalTime
@@ -634,13 +638,15 @@ data class HomeScreen(
             }
         }
         val storeLauncher = rememberStoreLauncher()
+        var showSubscriptionNotOnAccount by remember { mutableStateOf(false) }
         LaunchedEffect(settingViewModel) {
             settingViewModel.effect.collect { effect ->
                 when (effect) {
                     SettingContract.Effect.NavigateToPaywall -> navigator.push(PaywallScreen(trigger = PaywallTrigger.MY_PAGE))
-                    SettingContract.Effect.NavigateToReview -> storeLauncher.openListing()
+                    SettingContract.Effect.NavigateToReview -> storeLauncher.requestReview()
                     is SettingContract.Effect.NavigateToSubscriptionManage -> storeLauncher.openSubscriptions(effect.productId)
                     SettingContract.Effect.NavigateToStorePage -> storeLauncher.openListing()
+                    SettingContract.Effect.ShowSubscriptionNotOnThisAccount -> showSubscriptionNotOnAccount = true
                 }
             }
         }
@@ -784,6 +790,26 @@ data class HomeScreen(
                 hasPendingStart = false
                 requestPermission(pendingMusicName)
             }
+        }
+
+        if (showSubscriptionNotOnAccount) {
+            CustomDialog(
+                onDismissRequest = { showSubscriptionNotOnAccount = false },
+                title = stringResource(Res.string.subscription_not_on_account_title),
+                message = stringResource(Res.string.subscription_not_on_account_message),
+                confirm = DialogAction(
+                    text = stringResource(Res.string.subscription_not_on_account_open),
+                    emphasis = DialogEmphasis.Filled,
+                    onClick = {
+                        showSubscriptionNotOnAccount = false
+                        storeLauncher.openSubscriptions(null)
+                    },
+                ),
+                dismiss = DialogAction(
+                    text = stringResource(Res.string.common_close),
+                    onClick = { showSubscriptionNotOnAccount = false },
+                ),
+            )
         }
 
         if (showPermissionDisclosure) {

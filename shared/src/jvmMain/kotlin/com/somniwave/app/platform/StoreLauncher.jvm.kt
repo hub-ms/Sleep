@@ -14,6 +14,8 @@ actual fun rememberStoreLauncher(): StoreLauncher {
             override fun openListing() =
                 uriHandler.openUri("https://play.google.com/store/apps/details?id=$DESKTOP_PACKAGE")
 
+            override fun requestReview() = openListing()
+
             override fun openSubscriptions(productId: String?) {
                 val sku = productId?.takeIf { it.isNotBlank() }?.let { "sku=$it&" }.orEmpty()
                 uriHandler.openUri("https://play.google.com/store/account/subscriptions?${sku}package=$DESKTOP_PACKAGE")

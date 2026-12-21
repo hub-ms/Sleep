@@ -26,6 +26,8 @@ dependencies {
     implementation(libs.spring.boot.starter.security)
     implementation(libs.spring.boot.starter.data.redis)
     implementation(libs.kotlinx.datetime)
+    // @Serializable 응답을 내보내는 Json 설정(KotlinxJsonConfig). 런타임엔 shared 로 이미 들어오지만 컴파일용으로 명시한다.
+    implementation(libs.kotlinx.serialization.json)
 
     // Google Play 서버사이드 구독 검증 (Android Publisher API) + RTDN(Pub/Sub) OIDC 토큰 검증
     implementation(libs.google.api.services.androidpublisher)

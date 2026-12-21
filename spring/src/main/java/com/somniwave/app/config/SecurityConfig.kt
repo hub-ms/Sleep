@@ -15,12 +15,13 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 import org.springframework.http.HttpStatus
 
 /** Spring Security 설정: 세션 없는 JWT 인증, 공개/보호 경로 규칙, CORS. */
+import org.springframework.data.redis.core.RedisTemplate
+
 @Configuration
 class SecurityConfig(
     private val jwtTokenProvider: JwtTokenProvider,
     private val reviewerProperties: ReviewerProperties,
-    // 브라우저에서 접근하는 출처만 적는다(안드로이드 네이티브 클라이언트는 CORS 대상이 아니다).
-    // 운영에서는 APP_CORS_ALLOWED_ORIGINS 환경변수로 지정하고, 없으면 로컬 개발용 기본값만 쓴다.
+    private val redisTemplate: RedisTemplate<String, String>? = null,
     @Value($$"${app.cors.allowed-origins:http://localhost:*}")
     private val corsAllowedOrigins: List<String>,
 ) {
@@ -35,10 +36,6 @@ class SecurityConfig(
                 it.sessionCreationPolicy(SessionCreationPolicy.STATELESS)
             }
             .anonymous { }
-            // 인증 없음/만료된 JWT는 401을 반환해야 클라이언트(Ktor Auth 플러그인)의
-            // refreshTokens{} 자동 재발급 로직이 트리거된다. 이 설정이 없으면 Spring Security
-            // 기본값인 403이 반환되어(Ktor는 401에서만 재시도) 토큰이 만료될 때마다 재로그인 없이는
-            // 아무 보호된 API도 호출할 수 없게 된다.
             .exceptionHandling { it.authenticationEntryPoint(HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)) }
             .authorizeHttpRequests {
                 it.requestMatchers(HttpMethod.GET, "/actuator/health", "/actuator/health/**").permitAll()
@@ -54,12 +51,10 @@ class SecurityConfig(
                 it.requestMatchers(HttpMethod.POST, "/api/billing/early-bird/guest").permitAll()
                 it.anyRequest().authenticated()
             }
-            // ✅ FIX #3: Filter ordering is correct
             .addFilterBefore(
-                JwtAuthenticationFilter(jwtTokenProvider, reviewerProperties),
+                JwtAuthenticationFilter(jwtTokenProvider, reviewerProperties, redisTemplate),
                 UsernamePasswordAuthenticationFilter::class.java
             )
-            // 심사관 계정은 인증 직후 읽기 전용 규칙을 적용한다.
             .addFilterAfter(ReviewerReadOnlyFilter(), JwtAuthenticationFilter::class.java)
 
         return http.build()

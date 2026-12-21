@@ -29,9 +29,18 @@ class EarlyBirdServiceTest {
     private val start = Instant.parse("2026-12-15T00:00:00Z")
     private fun local(i: Instant) = LocalDateTime.ofInstant(i, ZoneId.systemDefault())
 
-    private fun userStartedAt(i: Instant?) {
+    private fun userStartedAt(i: Instant?, createdAt: Instant = start) {
         `when`(userRepository.findById(1L))
-            .thenReturn(Optional.of(UserEntity(userId = 1L, nickname = "t", earlyBirdStartedAt = i?.let(::local))))
+            .thenReturn(
+                Optional.of(
+                    UserEntity(
+                        userId = 1L,
+                        nickname = "t",
+                        earlyBirdStartedAt = i?.let(::local),
+                        createdAt = local(createdAt),
+                    )
+                )
+            )
     }
 
     @Test
@@ -71,18 +80,42 @@ class EarlyBirdServiceTest {
     }
 
     @Test
-    fun `한 번이라도 구독한 계정은 창 안이어도 자격이 없다`() {
+    fun `구독 기록이 있어도 창 안이면 배너 대상이지만 무료체험은 다시 주지 않는다`() {
         userStartedAt(start)
         `when`(subscriptionRepository.existsByUserId(1L)).thenReturn(true)
-        assertFalse(service.statusForUser(1L, now = start.plusSeconds(60)).eligible)
+        val r = service.statusForUser(1L, now = start.plusSeconds(60))
+        assertTrue(r.eligible)
+        assertFalse(r.trialEligible)
     }
 
     @Test
-    fun `창 시작 시각이 없는 기존 가입자는 대상이 아니다`() {
-        userStartedAt(null)
+    fun `구독한 적 없는 계정은 창이 지나도 무료체험 자격이 있다`() {
+        userStartedAt(start)
+        val r = service.statusForUser(1L, now = start.plusSeconds(366L * 86400))
+        assertFalse(r.eligible)
+        assertTrue(r.trialEligible)
+    }
+
+    @Test
+    fun `게스트는 늘 무료체험 자격이 있다`() {
+        `when`(deviceRepository.findById(hash)).thenReturn(Optional.of(EarlyBirdDeviceEntity(hash, local(start))))
+        assertTrue(service.statusForGuest(hash, now = start.plusSeconds(366L * 86400)).trialEligible)
+    }
+
+    @Test
+    fun `창 시작 시각이 없는 소셜 사용자는 가입 시각부터 1년간 대상이다`() {
+        userStartedAt(null, createdAt = start)
+        val r = service.statusForUser(1L, now = start.plusSeconds(60))
+        assertTrue(r.eligible)
+        assertEquals("2027-12-15T00:00:00Z", r.endsAt)
+    }
+
+    @Test
+    fun `창 시작 시각이 없는 사용자도 가입 후 1년이 지나면 대상이 아니다`() {
+        userStartedAt(null, createdAt = start.minusSeconds(366L * 86400))
         val r = service.statusForUser(1L, now = start)
         assertFalse(r.eligible)
-        assertEquals(null, r.endsAt)
+        assertEquals(start.minusSeconds(86400).toString(), r.endsAt)
     }
 
     @Test
@@ -102,6 +135,15 @@ class EarlyBirdServiceTest {
         userStartedAt(start)
         assertFalse(endedService.statusForUser(1L, now = start.plusSeconds(3600)).eligible)
         assertFalse(endedService.wasWindowOpenAt(1L, start.plusSeconds(3600)))
+    }
+
+    @Test
+    fun `얼리버드를 끝내도 무료체험 자격은 구독 기록으로 판정한다`() {
+        userStartedAt(start)
+        assertTrue(endedService.statusForUser(1L, now = start.plusSeconds(3600)).trialEligible)
+        `when`(subscriptionRepository.existsByUserId(1L)).thenReturn(true)
+        assertFalse(endedService.statusForUser(1L, now = start.plusSeconds(3600)).trialEligible)
+        assertTrue(endedService.statusForGuest(hash, now = start).trialEligible)
     }
 
     @Test

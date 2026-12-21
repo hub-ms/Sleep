@@ -78,7 +78,7 @@ class JwtTokenProviderTest {
         verify(chain).doFilter(org.mockito.Mockito.eq(bad), org.mockito.Mockito.any())
     }
 
-    private val reviewerOn = ReviewerProperties(loginEnabled = true, allowedEmail = "r@x.com", firebaseWebApiKey = "k")
+    private val reviewerOn = ReviewerProperties(loginEnabled = true, allowedEmail = "r@x.com", apiKey = "k")
 
     @Test
     fun `심사관 토큰은 reviewer 표시가 붙고 일반 토큰은 붙지 않는다`() {

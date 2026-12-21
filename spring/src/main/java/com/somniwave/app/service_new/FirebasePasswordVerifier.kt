@@ -35,7 +35,7 @@ class FirebasePasswordVerifier(
                 "$ENDPOINT?key={key}",
                 HttpEntity(body, headers),
                 Map::class.java,
-                mapOf("key" to reviewerProperties.firebaseWebApiKey),
+            mapOf("key" to reviewerProperties.apiKey),
             )
         } catch (e: RestClientException) {
             // 응답 본문에 비밀번호는 없지만 이메일은 있을 수 있어 메시지는 남기지 않는다.

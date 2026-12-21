@@ -1,6 +1,8 @@
 package com.somniwave.app.controller_new
 
 import com.somniwave.app.config.JwtTokenProvider
+import com.somniwave.app.config.KotlinxJsonConfig
+import com.somniwave.app.data.remote.dto.response.EarlyBirdResponse
 import com.somniwave.app.data.remote.dto.request.PurchaseVerifyRequest
 import com.somniwave.app.data.remote.dto.response.SubscriptionResponse
 import com.somniwave.app.exception.BillingException
@@ -10,6 +12,7 @@ import org.junit.jupiter.api.Test
 import org.mockito.Mockito.`when`
 import org.mockito.kotlin.eq
 import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.context.annotation.Import
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest
 import org.springframework.http.MediaType
@@ -34,6 +37,7 @@ import org.springframework.test.web.servlet.result.MockMvcResultMatchers.status
 @WebMvcTest(SubscriptionController::class)
 @AutoConfigureMockMvc(addFilters = false)
 @EnableWebSecurity
+@Import(KotlinxJsonConfig::class)
 class SubscriptionControllerTest {
 
     @Autowired
@@ -105,5 +109,30 @@ class SubscriptionControllerTest {
                 .content("""{"productId":"somniwave_premium","purchaseToken":"tok-1"}""")
         )
             .andExpect(status().isGone)
+    }
+    @Test
+    fun `기본값과 같은 필드도 응답에 빠지지 않는다 - 게스트 trialEligible`() {
+        `when`(earlyBirdService.statusForGuest(eq("a".repeat(64)), org.mockito.kotlin.any()))
+            .thenReturn(EarlyBirdResponse(eligible = true, endsAt = "2027-12-15T00:00:00Z", serverNow = "2026-12-15T00:00:00Z"))
+
+        mockMvc.perform(
+            post("/api/billing/early-bird/guest")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("""{"deviceHash":"${"a".repeat(64)}"}""")
+        )
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.trialEligible").value(true))
+    }
+
+    @Test
+    fun `기본값과 같은 필드도 응답에 빠지지 않는다 - 미구독 상태`() {
+        authenticateAs("1")
+        `when`(subscriptionService.currentStatus(1L)).thenReturn(SubscriptionResponse())
+
+        mockMvc.perform(get("/api/billing/status"))
+            .andExpect(status().isOk)
+            .andExpect(jsonPath("$.isPremium").value(false))
+            .andExpect(jsonPath("$.status").value("NONE"))
+            .andExpect(jsonPath("$.willRenew").value(false))
     }
 }

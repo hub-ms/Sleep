@@ -187,6 +187,32 @@ class SubscriptionServiceTest {
         assertFalse(response.isPremium)
     }
 
+    @Test
+    fun `유효 구독과 user 프리미엄 값이 다르면 DB 값을 동기화한다`() {
+        val user = UserEntity(userId = 1L, nickname = "tester", isPremium = false)
+        `when`(userRepository.findById(1L)).thenReturn(Optional.of(user))
+        stubSubscriptions(sub(SubscriptionStatusType.ACTIVE, LocalDateTime.now().plusDays(1)))
+        `when`(userRepository.save(user)).thenReturn(user)
+
+        service.syncUserPremiumFlag(1L)
+
+        assertTrue(user.isPremium)
+        verify(userRepository).save(user)
+    }
+
+    @Test
+    fun `유효 구독이 없고 user가 프리미엄이면 DB 값을 해제한다`() {
+        val user = UserEntity(userId = 1L, nickname = "tester", isPremium = true)
+        `when`(userRepository.findById(1L)).thenReturn(Optional.of(user))
+        stubSubscriptions()
+        `when`(userRepository.save(user)).thenReturn(user)
+
+        service.syncUserPremiumFlag(1L)
+
+        assertFalse(user.isPremium)
+        verify(userRepository).save(user)
+    }
+
     private fun stubSubscriptions(vararg subs: SubscriptionEntity) {
         `when`(
             subscriptionRepository.findByUserIdAndStatusIn(

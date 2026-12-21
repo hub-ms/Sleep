@@ -4,10 +4,13 @@ import com.somniwave.app.config.JwtProperties
 import com.somniwave.app.config.JwtTokenProvider
 import com.somniwave.app.config.ReviewerProperties
 import com.somniwave.app.entity_new.AuthInfoEntity
+import com.somniwave.app.entity_new.SubscriptionEntity
+import com.somniwave.app.entity_new.SubscriptionStatusType
 import com.somniwave.app.entity_new.UserEntity
 import com.somniwave.app.enum_.AuthProvider
 import com.somniwave.app.exception.ReviewerLoginException
 import com.somniwave.app.repository_new.AuthInfoJpaRepository
+import com.somniwave.app.repository_new.SubscriptionJpaRepository
 import com.somniwave.app.repository_new.UserJpaRepository
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
@@ -22,14 +25,15 @@ import org.mockito.Mockito.mock
 import org.mockito.Mockito.never
 import org.mockito.Mockito.verify
 import org.mockito.Mockito.`when`
+import org.mockito.ArgumentCaptor
 import org.springframework.data.redis.core.RedisTemplate
 import org.springframework.data.redis.core.ValueOperations
 import java.time.LocalDateTime
 
 class ReviewerAuthServiceTest {
 
-    private val email = "reviewer-premium@somniwave-official.com"
-    private val enabledProps = ReviewerProperties(loginEnabled = true, allowedEmail = email, firebaseWebApiKey = "key")
+    private val email = "reviewer@somniwave-official.com"
+    private val enabledProps = ReviewerProperties(loginEnabled = true, allowedEmail = email, apiKey = "key")
 
     @Suppress("UNCHECKED_CAST")
     private val redisTemplate = mock(RedisTemplate::class.java) as RedisTemplate<String, String>
@@ -38,6 +42,7 @@ class ReviewerAuthServiceTest {
     private val firebase = mock(FirebasePasswordVerifier::class.java)
     private val userRepo = mock(UserJpaRepository::class.java)
     private val authInfoRepo = mock(AuthInfoJpaRepository::class.java)
+    private val subscriptionRepo = mock(SubscriptionJpaRepository::class.java)
     private val authService = mock(AuthService::class.java)
     private val jwt = JwtTokenProvider(
         JwtProperties(secretKey = "test-secret-key-that-is-long-enough-for-hs256-signing!!", accessTokenExpiry = 60_000L, refreshTokenExpiry = 120_000L)
@@ -58,6 +63,7 @@ class ReviewerAuthServiceTest {
         redisTemplate = redisTemplate,
         userJpaRepository = userRepo,
         authInfoJpaRepository = authInfoRepo,
+        subscriptionJpaRepository = subscriptionRepo,
         jwtTokenProvider = jwt,
         memberNumberAssigner = MemberNumberAssigner(userRepo),
         authService = authService,
@@ -108,6 +114,13 @@ class ReviewerAuthServiceTest {
         assertFalse(response.isNewUser)
         assertTrue(jwt.isReviewer(response.accessToken))
         assertTrue(jwt.isReviewer(response.refreshToken))
+        val savedSubscription = ArgumentCaptor.forClass(SubscriptionEntity::class.java)
+        verify(subscriptionRepo).save(savedSubscription.capture())
+        assertEquals(response.user.userId, savedSubscription.value.userId)
+        assertEquals("somniwave_premium", savedSubscription.value.productId)
+        assertEquals("manual-grant-store-reviewer", savedSubscription.value.purchaseToken)
+        assertEquals(SubscriptionStatusType.ACTIVE, savedSubscription.value.status)
+        assertEquals(LocalDateTime.of(2027, 3, 31, 23, 59, 59), savedSubscription.value.expiryTime)
         verify(redisTemplate).delete("${ReviewerAuthService.FAIL_KEY_PREFIX}1.1.1.1")
     }
 

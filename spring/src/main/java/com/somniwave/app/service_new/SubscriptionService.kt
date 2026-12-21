@@ -52,6 +52,10 @@ class SubscriptionService(
      */
     @Transactional
     fun verifyAndGrant(userId: Long, request: PurchaseVerifyRequest): SubscriptionResponse {
+        // 심사용 Seed의 모의 토큰은 Google Play 구매 토큰이 아니다. 어떤 경로로도 Publisher API에 보내지 않는다.
+        if (request.purchaseToken == ReviewerSeedService.REVIEWER_MOCK_PURCHASE_TOKEN) {
+            throw BillingException.InvalidToken(IllegalArgumentException("Reviewer seed token is not a Play purchase"))
+        }
         val existing = subscriptionRepository.findByPurchaseToken(request.purchaseToken)
         // 구독은 Play(구글) 계정에 붙는다. 그 구독을 쓰던 앱 계정이 탈퇴했다면 같은 Play 계정으로 새로 가입한
         // 계정이 이어받는다. 12-10 QA: 결제 후 탈퇴·재가입하면 Play 에는 구독이 살아 있는데 복원이 매번
@@ -95,13 +99,18 @@ class SubscriptionService(
                 }
             }
         }
-        subscriptionRepository.save(entity)
-
-        if (purchase.acknowledgementState == "ACKNOWLEDGEMENT_STATE_PENDING") {
+        entity.acknowledgementPending = purchase.acknowledgementState == "ACKNOWLEDGEMENT_STATE_PENDING"
+        if (entity.acknowledgementPending) {
             runCatching {
                 googlePlayBillingService.acknowledgePurchase(request.productId, request.purchaseToken)
-            }.onFailure { log.warn("구매 승인(acknowledge) 실패, 다음 RTDN/복원 시 재시도됨: ${it.message}") }
+            }.onSuccess {
+                entity.acknowledgementPending = false
+            }.onFailure {
+                entity.acknowledgementPending = true
+                log.warn("구매 승인(acknowledge) 실패, 백그라운드 재시도 예정: ${it.message}")
+            }
         }
+        subscriptionRepository.save(entity)
 
         syncUserPremiumFlag(userId)
         previousOwner?.let { syncUserPremiumFlag(it) }
@@ -133,6 +142,11 @@ class SubscriptionService(
      */
     @Transactional
     fun handleRtdn(purchaseToken: String, notificationType: Int) {
+        // 테스트용 Seed 토큰은 RTDN 처리 대상이 아니다.
+        if (purchaseToken == ReviewerSeedService.REVIEWER_MOCK_PURCHASE_TOKEN) {
+            log.info("RTDN 무시: 리뷰어 Seed 모의 토큰")
+            return
+        }
         val existing = subscriptionRepository.findByPurchaseToken(purchaseToken)
         if (existing == null) {
             log.info("RTDN 수신: 매칭되는 구독 레코드가 없어 건너뜀 (type=$notificationType, purchaseToken=${maskToken(purchaseToken)})")

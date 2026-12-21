@@ -8,6 +8,9 @@ import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Instant
 
+import org.springframework.beans.factory.annotation.Autowired
+import org.springframework.jdbc.core.JdbcTemplate
+
 /**
  * 앱이 측정 종료 후 올리는 완성된 수면 리포트를 서버에 백업하는 서비스.
  * 본문 JSON은 해석하지 않고 그대로 저장한다(위젯 브리핑만 일부 필드를 읽는다).
@@ -15,6 +18,7 @@ import java.time.Instant
 @Service
 class SleepSessionSyncService(
     private val repository: SleepSessionSyncJpaRepository,
+    @Autowired(required = false) private val jdbcTemplate: JdbcTemplate? = null,
 ) {
     /**
      * (userId, sessionId) 기준 upsert. 들어온 updatedAt이 기존 레코드보다 최신일 때만
@@ -43,6 +47,14 @@ class SleepSessionSyncService(
                     payloadJson = payloadJson,
                 )
             )
+            jdbcTemplate?.let { jdbc ->
+                runCatching {
+                    jdbc.update(
+                        "INSERT INTO sleep_session (user_id, session_id, date_text, payload_json, updated_at) VALUES (?, ?, ?, ?, ?)",
+                        userId, sessionId, dateText, payloadJson, updatedAt
+                    )
+                }
+            }
             return
         }
 
@@ -53,6 +65,14 @@ class SleepSessionSyncService(
         existing.payloadJson = payloadJson
         existing.syncedAt = Instant.now()
         repository.save(existing)
+        jdbcTemplate?.let { jdbc ->
+            runCatching {
+                jdbc.update(
+                    "UPDATE sleep_session SET date_text = ?, payload_json = ?, updated_at = ? WHERE user_id = ? AND session_id = ?",
+                    dateText, payloadJson, updatedAt, userId, sessionId
+                )
+            }
+        }
     }
 
     /**

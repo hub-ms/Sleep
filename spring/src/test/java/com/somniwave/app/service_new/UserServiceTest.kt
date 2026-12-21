@@ -22,9 +22,12 @@ class UserServiceTest {
 
     private val userRepository = mock(UserJpaRepository::class.java)
     private val authService = mock(AuthService::class.java)
+    private val subscriptionService = mock(SubscriptionService::class.java)
     private val now = LocalDateTime.of(2026, 11, 22, 12, 0)
     private val clock = Clock.fixed(now.toInstant(ZoneOffset.UTC), ZoneOffset.UTC)
-    private val service = UserService(userRepository, authService, clock, MemberNumberAssigner(userRepository))
+    private val service = UserService(
+        userRepository, authService, subscriptionService, clock, MemberNumberAssigner(userRepository),
+    )
 
     private fun user(nickname: String = "잠꾸러기", lastChange: LocalDateTime? = null, deleted: Boolean = false) =
         UserEntity(userId = 1L, nickname = nickname, nicknameUpdatedAt = lastChange, isDeleted = deleted).also {
@@ -87,6 +90,7 @@ class UserServiceTest {
 
         assertThrows(IllegalStateException::class.java) { service.getUserInfo(1L) }
         assertThrows(IllegalStateException::class.java) { service.updateNickname(1L, "새이름") }
+        verify(subscriptionService, never()).syncUserPremiumFlag(1L)
     }
 
     @Test
@@ -98,5 +102,6 @@ class UserServiceTest {
 
         assertEquals(first, service.getUserInfo(1L).memberNumber)
         verify(userRepository, org.mockito.Mockito.times(1)).save(entity)
+        verify(subscriptionService, org.mockito.Mockito.times(2)).syncUserPremiumFlag(1L)
     }
 }

@@ -20,6 +20,7 @@ import java.time.LocalDateTime
 class UserService(
     private val userJpaRepository: UserJpaRepository,
     private val authService: AuthService,
+    private val subscriptionService: SubscriptionService,
     private val clock: Clock,
     private val memberNumberAssigner: MemberNumberAssigner,
 ) {
@@ -41,6 +42,7 @@ class UserService(
     @Transactional
     fun getUserInfo(userId: Long): UserResponse {
         val user = findActiveUser(userId)
+        subscriptionService.syncUserPremiumFlag(userId)
         if (memberNumberAssigner.ensure(user)) userJpaRepository.save(user)
         return user.toResponse(authService.connectedAuthMethods(user))
     }

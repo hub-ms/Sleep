@@ -18,9 +18,12 @@ import org.springframework.web.filter.OncePerRequestFilter
  * 빈으로 등록하지 않는다 — SecurityConfig 가 직접 만들어 보안 필터 체인에만 넣는다. `@Component` 로
  * 두면 Spring Boot 가 서블릿 필터로도 자동 등록해 같은 필터가 체인 밖에 한 번 더 걸린다.
  */
+import org.springframework.data.redis.core.RedisTemplate
+
 class JwtAuthenticationFilter(
     private val jwtTokenProvider: JwtTokenProvider,
     private val reviewerProperties: ReviewerProperties = ReviewerProperties(),
+    private val redisTemplate: RedisTemplate<String, String>? = null,
 ) : OncePerRequestFilter() {
 
     private val logger = LoggerFactory.getLogger(JwtAuthenticationFilter::class.java)
@@ -41,6 +44,13 @@ class JwtAuthenticationFilter(
 
         if (authHeader != null && authHeader.startsWith("Bearer ")) {
             val token = authHeader.substring(7)
+
+            if (redisTemplate != null && java.lang.Boolean.TRUE == redisTemplate.hasKey("BLACKLIST:$token")) {
+                logger.debug("블랙리스트에 등록된 JWT 토큰 거부 - token: $token")
+                SecurityContextHolder.clearContext()
+                filterChain.doFilter(request, response)
+                return
+            }
 
             if (jwtTokenProvider.validateToken(token)) {
                 try {

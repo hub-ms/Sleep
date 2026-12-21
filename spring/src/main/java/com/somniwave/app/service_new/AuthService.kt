@@ -352,6 +352,7 @@ class AuthService(
             .orElseThrow { IllegalArgumentException("No existing user") }
 
         user.isDeleted = true
+        user.isActive = false
         val now = LocalDateTime.now()
         user.deletedAt = now
         user.deleteAfter = WithdrawalPolicy.rejoinAvailableAt(now)

@@ -1,0 +1,53 @@
+name: Update Legal HTML and JSON
+
+on:
+  repository_dispatch:
+    types: [ legal-json-updated ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-commit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout somniwave.github.io
+        uses: actions/checkout@v4
+
+      - name: Checkout Sleep JSON files
+        uses: actions/checkout@v4
+        with:
+          repository: hub-ms/Sleep
+          ref: ${{ github.event.client_payload.ref || 'main' }}
+          path: app-source
+          sparse-checkout: |
+            shared/src/commonMain/composeResources/files
+          token: ${{ secrets.APP_REPO_READ_TOKEN || github.token }}
+
+      - name: Copy JSON files
+        run: |
+          mkdir -p data
+          cp app-source/shared/src/commonMain/composeResources/files/terms.json data/terms.json
+          cp app-source/shared/src/commonMain/composeResources/files/privacy.json data/privacy.json
+          rm -rf app-source
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Generate HTML from JSON
+        run: node scripts/build-legal.mjs
+
+      - name: Commit and push changes
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@https://github.com"
+          git add data/terms.json data/privacy.json terms.html privacy.html
+          if git diff --cached --quiet; then
+            echo "No changes to commit"
+            exit 0
+          fi
+          git commit -m "chore: sync legal JSON and HTML"
+          git push

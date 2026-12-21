@@ -1,0 +1,26 @@
+# 일단 루트의 모든 파일과 폴더를 제외
+*
+
+# Spring 빌드에 꼭 필요한 파일만 예외(!)로 허용
+!spring/
+!gradle/
+!gradlew
+!gradlew.bat
+!settings.gradle*
+!build.gradle*
+!gradle.properties
+!shared/
+!shared/**
+!androidApp/
+androidApp/*
+!androidApp/build.gradle.kts
+
+# 허용된 spring/ 내부에서 다시 불필요한 파일 제외
+spring/build/
+spring/.gradle/
+spring/.env*
+spring/src/main/resources/*.json
+shared/build/
+shared/.gradle/
+shared/release/
+shared/google-services*.json

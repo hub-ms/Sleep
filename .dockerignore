@@ -1,0 +1,22 @@
+# 로컬 docker build 에 쓴다(저장소 루트를 빌드 컨텍스트로 삼을 때 기준).
+# 저장소가 101GB, 그중 ml/data 가 91GB다. 이게 없으면 빌드 컨텍스트로 통째로 올라간다.
+ml/
+androidApp/src/
+androidApp/release/
+shared/release/
+.gradle/
+.kotlin/
+.idea/
+**/build/
+*.npy
+*.edf
+*.keras
+*.tflite
+spring/.env*
+shared/google-services.json
+androidApp/google-services.json
+spring/src/main/resources/*.json
+
+# docker build 가 .git 내부(히스토리에 남은 대용량 blob 9GB)까지
+# 업로드하지 않도록 명시적으로 막는다.
+.git/

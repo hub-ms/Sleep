@@ -1,56 +1,70 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
-    <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.INTERNET" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
-    <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.HIGH_SAMPLING_RATE_SENSORS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
-
+    <uses-permission android:name="com.android.vending.BILLING" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />
+    <uses-permission
+        android:name="com.google.android.gms.permission.AD_ID"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_ADSERVICES_AD_ID"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.USE_BIOMETRIC"
+        tools:node="remove" />
+    <uses-permission
+        android:name="android.permission.USE_FINGERPRINT"
+        tools:node="remove"
+        tools:ignore="DeprecatedPermission" />
+    <uses-permission
+        android:name="com.google.android.finsky.permission.BIND_GET_INSTALL_REFERRER_SERVICE"
+        tools:node="remove" />
+    <uses-feature
+        android:name="android.hardware.npu"
+        tools:node="remove" />
+    <!-- play-core assetpacks(LiteRT 가 끌어옴)의 비활성 서비스가 dataSync 포그라운드 서비스 권한을 함께 가져온다.
+         앱은 에셋 팩을 쓰지 않으므로 권한·서비스를 모두 빼서 Play Console 의 dataSync FGS 선언 대상에서 제외한다. -->
+    <uses-permission
+        android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"
+        tools:node="remove" />
 
-    <queries>
-        <package android:name="com.kakao.talk" />
-        <package android:name="com.google.android.gm" />
-        <package android:name="com.naver.nmail" />
-        <package android:name="com.microsoft.office.outlook" />
-        <package android:name="com.samsung.android.email.provider" />
-    </queries>
 
     <application
-        android:name="com.soundsleeper.app.SleepApp"
+        android:name="com.somniwave.app.SleepApp"
         android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
         android:supportsRtl="true"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:theme="@style/Theme.SoundSleeper"
-        android:usesCleartextTraffic="true"
         android:networkSecurityConfig="@xml/network_security_config">
         <meta-data
             android:name="com.kakao.sdk.AppKey"
             android:value="${KAKAO_NATIVE_APP_KEY}" />
         <activity
-            android:name="com.soundsleeper.app.MainActivity"
+            android:name="com.somniwave.app.MainActivity"
             android:launchMode="singleTop"
+            android:screenOrientation="portrait"
             android:configChanges="orientation|screenSize|keyboardHidden|keyboard|navigation|uiMode|fontScale|density"
+            android:windowSoftInputMode="adjustResize"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data
-                    android:scheme="sleepapp"
-                    android:host="auth"
-                    android:path="/auto-complete" />
             </intent-filter>
         </activity>
         <activity
@@ -67,42 +81,40 @@
                     android:scheme="kakao${KAKAO_NATIVE_APP_KEY}" />
             </intent-filter>
         </activity>
-        <provider
-            android:name="androidx.startup.InitializationProvider"
-            android:authorities="${applicationId}.androidx-startup"
-            android:exported="false"
-            tools:node="remove" />
         <service
-            android:name="com.soundsleeper.app.data.tracking.SleepTrackingService"
+            android:name="com.somniwave.app.platform.SleepTrackingService"
             android:foregroundServiceType="microphone"
             android:exported="false" />
+        <!-- 위 FOREGROUND_SERVICE_DATA_SYNC 제거와 짝: 비활성 에셋팩 서비스의 dataSync 타입 선언도 뺀다. -->
         <service
-            android:name="com.soundsleeper.app.platform.SleepFirebaseMessagingService"
-            android:exported="false">
-            <intent-filter>
-                <action android:name="com.google.firebase.MESSAGING_EVENT" />
-            </intent-filter>
-        </service>
+            android:name="com.google.android.play.core.assetpacks.ExtractionForegroundService"
+            tools:node="remove" />
 
         <receiver
-            android:name="com.soundsleeper.app.platform.BedtimeReminderReceiver"
+            android:name="com.somniwave.app.platform.BedtimeReminderReceiver"
             android:exported="false" />
         <receiver
-            android:name="com.soundsleeper.app.platform.BootCompletedReceiver"
+            android:name="com.somniwave.app.platform.BootCompletedReceiver"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+        <receiver
+            android:name="com.somniwave.app.platform.WakeAlarmFallbackReceiver"
+            android:exported="false" />
+        <receiver
+            android:name="com.somniwave.app.platform.WakeAlarmDismissReceiver"
+            android:exported="false" />
 
         <provider
-            android:name="androidx.core.content.FileProvider"
-            android:authorities="${applicationId}.fileprovider"
-            android:exported="false"
-            android:grantUriPermissions="true">
+            android:name="androidx.startup.InitializationProvider"
+            android:authorities="${applicationId}.androidx-startup"
+            tools:node="merge">
             <meta-data
-                android:name="android.support.FILE_PROVIDER_PATHS"
-                android:resource="@xml/file_paths" />
+                android:name="androidx.work.WorkManagerInitializer"
+                android:value="androidx.startup"
+                tools:node="remove" />
         </provider>
     </application>
 </manifest>

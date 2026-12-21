@@ -1,0 +1,7 @@
+-- 스키마 버전 1 -> 2
+--
+-- 무료체험 중 프리미엄 체감용(12-08): 측정 중 1분 단위 움직임·밝기(깬 원인 분석)와
+-- 스마트 알람이 실제로 울린 결과(리포트 "몇 분 일찍 깨웠어요")를 남긴다. 로컬 전용이고,
+-- 기존 세션에는 값이 없으므로 NULL 허용 컬럼으로 추가한다.
+ALTER TABLE SleepSessionEntity ADD COLUMN signalTimeline TEXT;
+ALTER TABLE SleepSessionEntity ADD COLUMN smartWake TEXT;

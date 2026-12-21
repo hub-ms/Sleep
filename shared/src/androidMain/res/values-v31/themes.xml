@@ -9,11 +9,15 @@
       그리고 windowBackground 를 명시한다. 예전에는 이 항목이 아예 없었고
       windowSplashScreenBackground 도 transparent 여서, 앱을 켜면 프로세스 시작부터
       Compose 첫 프레임까지 흰 창이 그대로 보였다 — 이것이 "스플래시 이전 흰 화면"의 원인이다.
+
+      시스템 스플래시 아이콘은 비운다(투명 splash_icon_none). 12-10 QA: 로고 아이콘 화면이 먼저 뜬 뒤
+      Compose 파동 스플래시가 이어져 스플래시가 두 번 나오는 것처럼 보였다. 이제 배경색만 잠깐 보이고
+      곧바로 파동 애니메이션으로 넘어간다. 속성을 지우면 런처 아이콘이 대신 뜨므로 투명 drawable 을 둔다.
     -->
     <style name="Theme.SoundSleeper" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">@color/app_background</item>
         <item name="android:windowSplashScreenBackground">@color/app_background</item>
-        <item name="android:windowSplashScreenAnimatedIcon">@drawable/ic_splash_transparent</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/splash_icon_none</item>
         <item name="android:windowSplashScreenAnimationDuration">0</item>
     </style>
 </resources>

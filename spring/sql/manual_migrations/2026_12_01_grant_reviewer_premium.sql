@@ -1,0 +1,8 @@
+-- DEPRECATED (2026-12-17): 이 스크립트를 더 이상 실행하지 마세요.
+-- 리뷰어 프리미엄 및 데모 데이터를 별도 수동 SQL로 부여하던 방식은
+-- spring/src/main/resources/reviewer_seed_config.json + ReviewerSeedService로 대체됐습니다.
+-- 전용 심사 계정에 로그인할 때마다 JSON 템플릿이 users/social_info/user_connected_providers/
+-- subscriptions/sleep_session_syncs를 트랜잭션으로 복구합니다.
+--
+-- 기존 운영 DB에서 이 스크립트를 과거에 실행한 이력이 있어도 새 Seed 서비스가
+-- 심사 계정 소유의 구독 행만 교체합니다. 다른 사용자의 데이터는 수정하지 않습니다.

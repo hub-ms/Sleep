@@ -1,63 +1,66 @@
+# ── Gradle, IDE & Build ──────────────────────────────
 .gradle/
 .idea/
 .kotlin/
-resource/
 **/build/
-shared/__pycache
-shared/schemas
-shared/google-services.json
-androidApp/google-services.json
-# Google Cloud 서비스 계정 키 — 커밋되면 히스토리에서 지울 수 없다
-androidApp/sleepapp-*.json
-tensorflow/
 local.properties
-SHA256SUMS.txt
-spring/.env
+*.apk
+*.aab
+
+# ── Secrets, Config & Reviewer Files ─────────────────
+*google-services.json
+androidApp/sleepapp-*.json
+*.jks
+*.keystore
+*.p12
+*.pem
+*.env*
+application.yml
+spring/src/main/resources/*
+leonardo_license/
+
+# ── Docs, Scripts, Logs & Data Files ─────────────────
+*.txt
+*.csv
+*.md
+spring/sql/manual_migrations/*reviewer*.sql
+*.py
+*.ps1
+*.sh
+*.log
+*.mp4
+*.html
+*.pdf
+*.docx
+*.ipynb
+*.zip
+*.tar.gz
+
+# ── ML Models & Artifacts ────────────────────────────
+**/__pycache__/
+ml/
 *.npy
 *.edf
 *.keras
 *.tflite
-*.mp4
-*.html
-*.md
-!.claude/skills/**/*.md
-*.pdf
-*.ipynb
-spring/src/main/resources/application.yml
-ml/data/weather_simulation/*.json
-ml/output/train_log.csv
+!shared/src/commonMain/composeResources/files/sleep_model.tflite
 
-# ── ML 데이터셋 (대용량, 로컬 전용) ─────────────────────
-ml/data/bidsleep/
-ml/data/sleep_accel/
-ml/data/sleep_edf/
-ml/data/combined/
-ml/data/psg_audio/
-ml/data/mesa/
-ml/data/apsaa/
-ml/data/aihub_selfsleep/
-ml/data/fusion_sync/
-ml/data/accel_domain/
-ml/data/audio_domain/
-ml/data/wisdm/
-ml/data/desktop.ini
-ml/output/
-ml/dataset-metadata.json
-ml/__pycache__/
-ml/script/__pycache__/
-sleep-dataset.zip
-
-# ── OS 잡파일 (Windows) ──────────────────────────────
+# ── Local-only & OS Files ────────────────────────────
 desktop.ini
 Thumbs.db
-
-# ── run-skill 실행 산출물 (스크린샷/로그) ─────────────
-.artifacts/run-skill/
-
-# ── 오디오/이미지 대용량 리소스 (필요시) ─────────────
-# 프로젝트 정책에 따라 조정 — 앱에 실제로 포함되는 리소스라면 이 줄들은 넣지 마세요
-/portfolio/SleepyTime_포트폴리오.docx
-/sleep_ml.zip
-/sleep_ml_code.zip
+resource/
+tensorflow/
+preview/
+raw_audio/
+kaggle_*/
+/pdf/
+/qa/
+.artifacts/
+.junie/
+.claude/plans/
 /config/
 /shared/release/
+/androidApp/release/
+spring/031881f699b9
+spring/Running
+spring/a38aaea1fddc

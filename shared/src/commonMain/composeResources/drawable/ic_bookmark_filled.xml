@@ -4,6 +4,6 @@
     android:width="24dp"
     android:height="24dp">
     <path
-        android:pathData="M12 18l-4.2 1.8q-1 0.425 -1.9 -0.162T5 17.975V5q0 -0.825 0.588 -1.412T7 3h10q0.825 0 1.413 0.588T19 5v12.975q0 1.075 -0.9 1.663t-1.9 0.162z"
+        android:pathData="M14 2a5 5 0 0 1 5 5v14a1 1 0 0 1 -1.555 0.832l-5.445 -3.63l-5.444 3.63a1 1 0 0 1 -1.55 -0.72l-0.006 -0.112v-14a5 5 0 0 1 5 -5h4z"
         android:fillColor="#000000" />
 </vector>

@@ -13,7 +13,6 @@ plugins {
     alias(libs.plugins.composeCompiler) apply false
 
     alias(libs.plugins.kotlinSerialization) apply false
-    alias(libs.plugins.ksp) apply false
 
     alias(libs.plugins.androidKotlinMultiplatformLibrary) apply false
     alias(libs.plugins.androidApplication) apply false
@@ -25,8 +24,8 @@ plugins {
     alias(libs.plugins.springDependencyManagement) apply false
     alias(libs.plugins.sqlDelight) apply false
 
-    alias(libs.plugins.googleGmsServices) apply false
     alias(libs.plugins.firebaseCrashlytics) apply false
+    alias(libs.plugins.googleServices) apply false
 }
 
 tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach {

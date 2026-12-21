@@ -1,0 +1,99 @@
+spring:
+  config:
+    import: optional:file:.env[.properties]
+  datasource:
+    driver-class-name: org.postgresql.Driver
+    # 운영(Cloud Run)은 DB_SSLMODE=require. Cloud SQL 은 "SSL 연결만 허용"으로 강제돼 있다.
+    url: jdbc:postgresql://${DB_HOST}:${DB_PORT:5432}/${DB_NAME}?sslmode=${DB_SSLMODE:prefer}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    hikari:
+      # 인스턴스당 풀 × Cloud Run maxScale(4) 가 Cloud SQL max_connections(공유코어 ≈25)보다 작아야 한다.
+      maximum-pool-size: ${DB_POOL_SIZE:4}
+      minimum-idle: ${DB_POOL_MIN_IDLE:1}
+  jpa:
+    database-platform: org.hibernate.dialect.PostgreSQLDialect
+    # 기본값 true 면 뷰 렌더링 중에도 DB 커넥션을 붙들고 있어, 부하가 몰릴 때 커넥션 풀이
+    # 먼저 마른다. 이 앱은 전부 JSON 응답이라 뷰 렌더링 단계가 필요 없다.
+    open-in-view: false
+    hibernate:
+      ddl-auto: ${JPA_DDL_AUTO:validate}
+    show-sql: ${JPA_SHOW_SQL:false}
+    properties:
+      hibernate:
+        format_sql: true
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+  data:
+    redis:
+      # 일부 플랫폼은 접속정보를 REDIS_URL 하나로 준다(redis://default:<pw>@host:port). host/port 만
+      # 받던 예전 설정으로는 비밀번호를 넣을 자리가 없었다. REDIS_URL 이 없는 환경(로컬, Memorystore 등)
+      # 에서는 host/port 로 같은 모양의 URL 을 만들어 쓴다.
+      url: ${REDIS_URL:redis://${REDIS_HOST:localhost}:${REDIS_PORT:6379}}
+  output:
+    ansi:
+      # 컨테이너 로그에 ANSI 이스케이프가 섞이면 journald/Cloud Logging 로그가 읽기 어려워진다.
+      enabled: ${OUTPUT_ANSI_ENABLED:never}
+  lifecycle:
+    timeout-per-shutdown-phase: 20s
+logging:
+  file:
+    encoding: UTF-8
+  level:
+    com.somniwave.app: ${LOG_LEVEL_APP:INFO}
+
+# 플랫폼 헬스체크용. health 만 노출한다 - env/beans/configprops 까지 열면 설정값이 샌다.
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: never
+
+jwt:
+  secret-key: ${JWT_SECRET}
+  access-token-expiry: ${JWT_ACCESS_EXPIRY}
+  refresh-token-expiry: ${JWT_REFRESH_EXPIRY}
+
+server:
+  # Cloud Run 류는 포트를 PORT 로 주입하고 **헬스체크도 그 포트로** 찌른다.
+  # SERVER_PORT 만 읽던 동안에는 컨테이너가 8080 에 떠 있는데 플랫폼은 다른 포트를
+  # 찔러 "Application failed to respond" 가 났다. PORT 가 있으면 그게 이기고,
+  # 없으면 로컬 .env 의 SERVER_PORT, 그것도 없으면 8080.
+  port: ${PORT:${SERVER_PORT:8080}}
+  address: ${SERVER_ADDRESS:0.0.0.0}
+  forward-headers-strategy: framework
+  # 재배포 때 SIGTERM 으로 인플라이트 요청이 잘리지 않게 한다.
+  shutdown: graceful
+app:
+  version:
+    # 스토어에 올라간 최신 버전. 앱은 숫자 단위로 비교해 이 값이 더 높을 때만 "업데이트 가능"을 띄운다.
+    latest: ${APP_VERSION_LATEST:1.0.0}
+  cors:
+    allowed-origins: ${APP_CORS_ALLOWED_ORIGINS}
+  google-play:
+    package-name: ${GOOGLE_PLAY_PACKAGE_NAME}
+    service-account-key-path: ${GOOGLE_PLAY_SERVICE_ACCOUNT_KEY_PATH:}
+    # 운영용. 키 JSON 을 base64 한 줄로 넣는다. 둘 다 있으면 이쪽이 이긴다.
+    service-account-key-json: ${GOOGLE_PLAY_SERVICE_ACCOUNT_KEY_B64:}
+    rtdn-audience: ${GOOGLE_PLAY_RTDN_AUDIENCE:}
+    rtdn-allowed-service-account-email: ${GOOGLE_PLAY_RTDN_SA_EMAIL:}
+  pricing:
+    # 가입(또는 게스트 시작)부터 파운더스 특별가 배너를 보여 주는 기간. 가격은 Play base plan 이 정한다.
+    early-bird-window: ${PRICING_EARLY_BIRD_WINDOW:P365D}
+    # 얼리버드 혜택 제공을 끝낼 때 false. 새 창을 열지 않고, 파기 작업이 기기 식별값 해시를 모두 지운다.
+    early-bird-enabled: ${PRICING_EARLY_BIRD_ENABLED:true}
+  google-oauth:
+    # Android CredentialManager(GetGoogleIdOption.setServerClientId)와 같은 값을 넣어야
+    # 한다 — local.properties의 google.oauth.client.id와 동일.
+    client-id: ${GOOGLE_OAUTH_CLIENT_ID}
+  reviewer:
+    # 스토어 심사관 전용 로그인. 심사 제출 직전에만 true, 승인 후 false.
+    login-enabled: ${REVIEWER_LOGIN_ENABLED:false}
+    # 로그인할 수 있는 유일한 이메일. 비밀번호는 Firebase Authentication 이 검증한다.
+    allowed-email: ${REVIEWER_EMAIL:}
+    # Identity Toolkit API 로만 제한한 서버 전용 키(Secret Manager 로 주입).
+    api-key: ${REVIEWER_API_KEY:}

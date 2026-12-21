@@ -1,5 +1,17 @@
 package com.somniwave.app.ui.setting
 
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.setValue
+import com.russhwolf.settings.ObservableSettings
+import org.koin.compose.koinInject
+import com.somniwave.app.util.PreferencesKeys
+import com.somniwave.app.ui.alarm.CommonTimeSection
+import com.somniwave.app.ui.component.SleepBottomSheet
+import com.somniwave.app.ui.component.SleepGoalDurationSlider
+import com.somniwave.app.ui.onboarding.OnboardingButton
+import com.somniwave.app.resources.mypage_sleep_goal_duration
+
 import com.somniwave.app.platform.systemShowsClipboardConfirmation
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,9 +79,13 @@ import com.somniwave.app.resources.ic_info
 import com.somniwave.app.resources.ic_diamond
 import com.somniwave.app.resources.ic_music
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
 import com.somniwave.app.resources.early_bird_title
 import com.somniwave.app.resources.ic_profile
 import com.somniwave.app.resources.ic_moon
+import com.somniwave.app.resources.ic_alarm
 import com.somniwave.app.resources.mypage_account_profile
 import com.somniwave.app.resources.mypage_app_info
 import com.somniwave.app.resources.mypage_version_info
@@ -96,6 +112,7 @@ import org.jetbrains.compose.resources.stringResource
 import com.somniwave.app.ui.theme.body
 
 /** 마이페이지: 프로필·로그인 버튼, 구독, 리뷰, 앱 정보, 문의, 약관 링크. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 @ExperimentalStdlibApi
 fun SettingContent(
@@ -135,12 +152,29 @@ fun SettingContent(
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
     val memberNumberCopiedMessage = stringResource(Res.string.account_member_number_copied)
+    val preferences = koinInject<ObservableSettings>()
+    val onboardingGoal = preferences
+        .getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey("sleep_goal"))
+        ?.split(",")?.firstOrNull { it.isNotBlank() }
+    val initialGoalMinutes = preferences
+        .getStringOrNull(PreferencesKeys.Onboarding.TARGET_SLEEP_MINUTES)
+        ?.toIntOrNull()?.takeIf { it in 240..720 }
+        ?: when (onboardingGoal) {
+            "under_6h" -> 300
+            "6_7h" -> 360
+            "over_8h" -> 540
+            else -> 480
+        }
+    val snappedInitialGoalMinutes = (((initialGoalMinutes + 15) / 30) * 30).coerceIn(240, 720)
+    var targetSleepMinutes by remember { mutableIntStateOf(snappedInitialGoalMinutes) }
+    var showGoalDurationSheet by remember { mutableStateOf(false) }
 
     Box(modifier = Modifier.fillMaxSize()) {
     Column(
         modifier = Modifier
             .padding(8.dp)
-            .fillMaxSize(),
+            .fillMaxWidth()
+            .verticalScroll(rememberScrollState()),
         // 메뉴 카드는 위에서부터 붙여 쌓고, 남는 세로 공간은 아래 약관 링크 앞의 Spacer 가
         // 한 번에 가져간다. 예전에는 SpaceBetween 으로 카드 사이에 공간을 나눠 줬는데,
         // 카드 수가 줄자 메뉴 사이가 화면 높이만큼 벌어져 한 덩어리로 읽히지 않았다.
@@ -167,18 +201,6 @@ fun SettingContent(
         }
         // 게스트에게는 로그인 진입 항목 하나만 둔다. 혜택 안내와 로그인 버튼은 별도 화면(LoginBenefitsScreen)으로 옮겼다(12-10).
         if (isGuest) {
-            SettingCard(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp).padding(top = 8.dp)) {
-                SettingItem(
-                    icon = painterResource(Res.drawable.ic_profile),
-                    title = stringResource(Res.string.mypage_login_entry_title),
-                    subtitle = if (authState.localSleepRecordCount > 0) {
-                        stringResource(Res.string.guest_local_records_title, authState.localSleepRecordCount)
-                    } else {
-                        stringResource(Res.string.mypage_login_entry_subtitle)
-                    },
-                    onClick = onNavigateToLogin,
-                )
-            }
             authState.withdrawnAccountMessage?.let { message ->
                 WithdrawnAccountDialog(
                     type = authState.withdrawnAccountType,
@@ -195,17 +217,23 @@ fun SettingContent(
                 .fillMaxWidth()
                 .padding(8.dp),
         ) {
-            if (!isGuest) {
-                SettingItem(
-                    icon = painterResource(Res.drawable.ic_profile),
-                    title = stringResource(Res.string.mypage_account_profile),
-                    onClick = onNavigateToAccountSetting
-                )
-            }
+            // 게스트와 소셜 로그인 사용자 모두 같은 계정 관리 화면으로 진입한다.
+            // 게스트 전용 백업·동기화 혜택은 계정 관리 화면 안에 통합한다.
+            SettingItem(
+                icon = painterResource(Res.drawable.ic_profile),
+                title = stringResource(Res.string.mypage_account_profile),
+                onClick = onNavigateToAccountSetting
+            )
             SettingItem(
                 icon = painterResource(Res.drawable.ic_moon),
                 title = stringResource(Res.string.mypage_sleep_alarm_setting),
                 onClick = onNavigateToSleepSetting
+            )
+            SettingItem(
+                icon = painterResource(Res.drawable.ic_alarm),
+                title = stringResource(Res.string.mypage_sleep_goal_duration),
+                subtitle = "목표 ${targetSleepMinutes / 60}시간${if (targetSleepMinutes % 60 == 0) "" else " ${targetSleepMinutes % 60}분"}",
+                onClick = { showGoalDurationSheet = true },
             )
             // 게스트에게도 보여 준다. 페이월은 로그인 없이 볼 수 있고, 결제 버튼을 누를 때만 로그인을 요구한다.
             SettingItem(
@@ -260,7 +288,7 @@ fun SettingContent(
         ) {
             FlowRow(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                 verticalArrangement = Arrangement.Center
             ) {
                 LegalTextLink(stringResource(Res.string.common_terms_of_service), onNavigateToTerms)
@@ -268,6 +296,36 @@ fun SettingContent(
             }
         }
     }
+    if (showGoalDurationSheet) {
+        SleepBottomSheet(onDismissRequest = { showGoalDurationSheet = false }) {
+            Column(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = stringResource(Res.string.mypage_sleep_goal_duration),
+                    style = MaterialTheme.typography.title,
+                    color = SleepTheme.textPrimary,
+                )
+                SleepGoalDurationSlider(
+                    valueMinutes = targetSleepMinutes,
+                    onValueChange = { targetSleepMinutes = it },
+                    modifier = Modifier.padding(vertical = 8.dp),
+                )
+                OnboardingButton(
+                    text = "목표 시간 저장하기",
+                    onClick = {
+                        val minutes = targetSleepMinutes.coerceIn(240, 720)
+                        preferences.putString(PreferencesKeys.Onboarding.TARGET_SLEEP_MINUTES, minutes.toString())
+                        targetSleepMinutes = minutes
+                        showGoalDurationSheet = false
+                    },
+                )
+            }
+        }
+    }
+
     SleepSnackbarHost(
         hostState = snackbarHostState,
         modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),

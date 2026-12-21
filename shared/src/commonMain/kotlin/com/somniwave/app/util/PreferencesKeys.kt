@@ -40,7 +40,7 @@ object PreferencesKeys {
         const val KEY_START_TIME = "start_time"
         const val KEY_DURATION = "duration"
         // 저장 키를 "music_title" 에서 바꿨다. 예전에는 여기에 곡 제목이 들어가서
-        // 복원된 세션이 sleep_<제목>.ogg 라는 없는 경로를 만들었다. 키를 함께 바꿔
+        // 복원된 세션이 sleep_<제목>.wav 라는 없는 경로를 만들었다. 키를 함께 바꿔
         // 업그레이드 직후 남아 있는 옛 값(제목)은 그냥 무시되게 한다.
         const val KEY_MUSIC_NAME = "music_name"
         /** 이 측정에서 기상 알람이 켜져 있는지. 꺼져 있으면 재부팅 후에도 백업 알람을 다시 걸지 않는다. */
@@ -57,6 +57,21 @@ object PreferencesKeys {
         const val PRIMARY_FIRED = "wake_alarm_primary_fired"
         /** 콜드스타트 복구가 지금 진행 중이라는 표시 — checkForInterruptedSession()과 충돌 방지. */
         const val FALLBACK_HANDLING_SESSION_ID = "wake_alarm_fallback_handling_session_id"
+        /** 백업 알람(체크포인트 체인)이 지키는 기상 시각(epoch ms). 없으면 예약이 취소된 상태. */
+        const val BACKUP_WAKE_AT = "wake_alarm_backup_wake_at"
+        /** 백업 알람이 가리키는 세션 ID. */
+        const val BACKUP_SESSION_ID = "wake_alarm_backup_session_id"
+        /** 측정은 끝났고 알람만 기다리는 "알람 대기 모드"의 기상 시각(epoch ms). 없으면 대기 아님. */
+        const val STANDBY_WAKE_AT = "wake_alarm_standby_wake_at"
+        /** 측정·대기 루프가 분마다 남기는 생존 신호(epoch ms). 끊기면 서비스 프로세스가 죽은 것이다. */
+        const val HEARTBEAT_AT = "wake_alarm_heartbeat_at"
+        /** 백업 경로(알림 채널 사운드)가 지금 울리고 있다 — 앱을 열면 알람 끄기 화면으로 보낸다. */
+        const val FALLBACK_RINGING = "wake_alarm_fallback_ringing"
+        /** "측정이 중단됐어요" 안내를 이번 밤에 이미 띄웠는지. */
+        const val INTERRUPTED_NOTICE_SHOWN = "wake_alarm_interrupted_notice_shown"
+        /** 백업 경로가 쓸 알람음 id(예: "bird")와 진동 여부. 설정 저장소를 거치지 않고 리시버가 바로 읽는다. */
+        const val SOUND_ID = "wake_alarm_sound_id"
+        const val SOUND_VIBRATE = "wake_alarm_sound_vibrate"
     }
 
     /** 앱 전역 상태 표시(첫 실행, 가입 직후 페이월, 측정 가이드 노출 여부). */
@@ -65,12 +80,18 @@ object PreferencesKeys {
         const val PENDING_SIGNUP_PAYWALL = "app_pending_signup_paywall"
         /** 첫 수면 측정 때 수면 측정 가이드 안내 화면을 이미 보여줬는지. 한 번 보면 다시 끼어들지 않는다. */
         const val MEASUREMENT_GUIDE_SEEN = "app_measurement_guide_seen"
+        /** 마이크 권한 거부 횟수. 2회 거부 뒤에는 OS 요청 대신 앱 권한 설정으로 안내한다. */
+        const val MICROPHONE_PERMISSION_DENIAL_COUNT = "app_microphone_permission_denial_count"
     }
 
     /** 온보딩 설문 답. [ReportViewModel]이 읽어 데모 리포트의 수면 프로필 가중치(DemoProfileBias)로 쓴다. */
     object Onboarding {
         /** 온보딩 설문 문항별 답의 저장 키. */
         fun surveyAnswerKey(question: String) = "onboarding_survey_$question"
+        /** 온보딩에서 선택한 기상 시각을 알람 설정에 최초 한 번 반영했는지. */
+        const val TARGET_WAKE_TIME_APPLIED = "onboarding_target_wake_time_applied"
+        /** 마이페이지에서 사용자가 조정한 정확한 목표 수면 시간(분). */
+        const val TARGET_SLEEP_MINUTES = "onboarding_target_sleep_minutes"
     }
 
     /** 취침 알림 설정. */

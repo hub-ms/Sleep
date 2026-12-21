@@ -69,7 +69,7 @@ fun SelectableCard(
                 .fillMaxWidth()
                 .heightIn(min = minHeight)
                 .padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(

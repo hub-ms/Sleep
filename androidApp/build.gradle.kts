@@ -64,7 +64,12 @@ val qaLogRelease = ((findProperty("qa.log") as String?) ?: resolveKey("qa.log", 
 // Play Console 은 같은 versionCode 를 두 번 받지 않는다. 업로드할 때마다 소스를 고치지 않도록
 // local.properties(app.version.code / app.version.name) 또는 환경변수(APP_VERSION_CODE / APP_VERSION_NAME)
 // 로 올린다. 값이 없으면 마지막으로 올린 번들 기준값(23 / 1.0.0)을 쓴다.
-val appVersionCode = resolveKey("app.version.code", "APP_VERSION_CODE", "23").trim().toIntOrNull()
+// -Papp.version.code=33 명령행 속성을 최우선으로 받아 CI/QA 빌드에서도
+// 비밀값이 들어 있는 local.properties 를 수정·공유하지 않고 버전을 지정할 수 있다.
+val appVersionCode = (
+    (findProperty("app.version.code") as String?)
+        ?: resolveKey("app.version.code", "APP_VERSION_CODE", "23")
+    ).trim().toIntOrNull()
     ?: error("app.version.code 는 정수여야 합니다.")
 val appVersionName = resolveKey("app.version.name", "APP_VERSION_NAME", "1.0.0").trim()
 

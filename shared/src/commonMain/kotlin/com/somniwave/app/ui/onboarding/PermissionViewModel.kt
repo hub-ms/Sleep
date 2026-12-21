@@ -21,7 +21,7 @@ class PermissionViewModel : AppScopedScreenModel() {
             when (type) {
                 PermissionType.AUDIO -> it.copy(audio = granted)
                 PermissionType.NOTIFICATION -> it.copy(notification = granted)
-                PermissionType.EXACT_ALARM -> it.copy(exactAlarmGranted = granted)
+                PermissionType.EXACT_ALARM -> it
             }
         }
     }

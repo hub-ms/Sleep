@@ -3,7 +3,7 @@ package com.somniwave.app.platform
 import com.somniwave.app.domain.model.SeedMusic
 import kotlinx.coroutines.flow.StateFlow
 
-/** 재생할 소리의 종류. 애셋 파일 이름 앞에 붙는 접두사(예: "sleep_" + 이름 + ".ogg")를 정한다. */
+/** 재생할 소리의 종류. 수면음과 알람음 모두 번들 OGG 리소스로 재생한다. */
 enum class SoundType(val prefix: String) {
     ALARM("alarm_"),
     SLEEP("sleep_")
@@ -33,4 +33,14 @@ interface MusicPlayer {
     fun setVolume(volume: Float)
     /** 카탈로그에서 곡을 찾아 재생 준비를 한다. 없는 이름이면 null. */
     suspend fun loadMusic(musicName: String?): SeedMusic?
+
+    /**
+     * 프리미엄 수면 중 기존 음악 위에 실시간 생성한 저음량 스테레오 비트 톤을 겹친다.
+     * 주파수 차이는 EEG를 바꾸거나 수면 단계를 유도한다는 의학적 보장이 아닌 오디오 연출값이다.
+     * 구현체가 지원하지 않으면 no-op이다.
+     */
+    fun setBrainwaveLayer(beatFrequencyHz: Float, outputLevel: Float = 0.016f) {}
+
+    /** 뇌파 레이어를 끈다. 곡이 일시 정지되면 구현체는 출력만 멈추고 설정은 기억할 수 있다. */
+    fun clearBrainwaveLayer() {}
 }

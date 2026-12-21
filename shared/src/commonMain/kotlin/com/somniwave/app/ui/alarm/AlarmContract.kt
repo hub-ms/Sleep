@@ -1,4 +1,4 @@
-﻿package com.somniwave.app.ui.alarm
+package com.somniwave.app.ui.alarm
 
 import com.somniwave.app.domain.model.Alarm
 import com.somniwave.app.util.ResourceMapper
@@ -18,13 +18,17 @@ object AlarmContract {
         val wakeUpTime: LocalTime? = null,
 
         val alarmSounds: List<Alarm.Sound> = listOf(
-            Alarm.Sound("bird", ResourceMapper.getAlarmTitleRes("bird").toString(), "files/alarm_bird.ogg", 0.8f),
-            Alarm.Sound("cricket", ResourceMapper.getAlarmTitleRes("cricket").toString(), "files/alarm_cricket.ogg", 0.8f),
-            Alarm.Sound("piano", ResourceMapper.getAlarmTitleRes("piano").toString(), "files/alarm_piano.ogg", 0.8f),
-            Alarm.Sound("wave", ResourceMapper.getAlarmTitleRes("wave").toString(), "files/alarm_wave.ogg", 0.8f),
-            Alarm.Sound("upbeat", ResourceMapper.getAlarmTitleRes("upbeat").toString(), "files/alarm_upbeat.ogg", 0.8f),
+            Alarm.Sound("alarm_bronze_tower", ResourceMapper.getAlarmTitleRes("alarm_bronze_tower").toString(), "files/alarm_bronze_tower.ogg", 0.8f),
+            Alarm.Sound("alarm_celesta_steps", ResourceMapper.getAlarmTitleRes("alarm_celesta_steps").toString(), "files/alarm_celesta_steps.ogg", 0.8f),
+            Alarm.Sound("alarm_crystal_signal", ResourceMapper.getAlarmTitleRes("alarm_crystal_signal").toString(), "files/alarm_crystal_signal.ogg", 0.8f),
+            Alarm.Sound("alarm_harmonic_cascade", ResourceMapper.getAlarmTitleRes("alarm_harmonic_cascade").toString(), "files/alarm_harmonic_cascade.ogg", 0.8f),
+            Alarm.Sound("alarm_rising_marimba", ResourceMapper.getAlarmTitleRes("alarm_rising_marimba").toString(), "files/alarm_rising_marimba.ogg", 0.8f),
+            Alarm.Sound("alarm_soft_digital", ResourceMapper.getAlarmTitleRes("alarm_soft_digital").toString(), "files/alarm_soft_digital.ogg", 0.8f),
+            Alarm.Sound("alarm_warm_horn", ResourceMapper.getAlarmTitleRes("alarm_warm_horn").toString(), "files/alarm_warm_horn.ogg", 0.8f),
         ),
-        val selectedAlarmSound: Alarm.Sound = alarmSounds.first { it.titleRes == ResourceMapper.getAlarmTitleRes("bird").toString()},
+        val selectedAlarmSound: Alarm.Sound = alarmSounds.firstOrNull {
+            it.id == "alarm_bronze_tower" || it.titleRes == ResourceMapper.getAlarmTitleRes("alarm_bronze_tower").toString()
+        } ?: alarmSounds.firstOrNull() ?: Alarm.Sound.DEFAULT,
         val systemVolume: Float = 0.3f,
         val appVolume: Float = 0.3f,
         /** 소리 없이 진동으로 깨운다. 켜져 있으면 음량은 0이고 슬라이더는 잠긴다. */

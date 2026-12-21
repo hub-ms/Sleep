@@ -65,7 +65,8 @@ fun WithdrawnAccountDialog(
     CustomDialog(
         onDismissRequest = onDismiss,
         title = title,
-        message = message,
+        // 서버/인증 SDK가 반환한 영어 오류 원문은 사용자에게 그대로 노출하지 않는다.
+        message = friendlyUserMessage(message),
         confirm = confirm,
         dismiss = dismiss,
         content = if (type == WithdrawnAccountType.WITHIN_7_DAYS) {

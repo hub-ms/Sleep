@@ -13,21 +13,17 @@ class MusicRecommendationRulesTest {
      * 카탈로그가 바뀌면 이 목록도 함께 바꿔야 테스트가 통과한다.
      */
     private val catalog = setOf(
-        "bach_aria_melody", "sleeper_train_cabin", "flowing_brook_stream", "winter_night_wind",
-        "crackling_campfire", "tent_rain_camping", "harp_piano_waltz", "rolling_ocean_waves",
-        "saint_saens_the_swan", "synth_piano_ambient", "bamboo_forest_drizzle", "dawn_lake_water",
-        "snow_footsteps", "cat_purring_soft", "gentle_harp_melody", "cosmic_space_ambient",
-        "tropical_rainforest_night", "thunder_and_rain", "window_rain", "chopin_nocturne",
-        "washing_machine", "air_purifier", "satie_gymnopedie_no1", "brahms_lullaby",
-        // Pond5 추가 16종(전부 프리미엄)
-        "desert_sand_wind", "deep_cave_waterdrop", "dry_reed_rustle", "summer_night_cricket",
-        "dawn_airplane_cabin", "deep_sea_hull_hum", "quiet_library_room", "distant_harbor_horn",
-        "soft_electric_fan", "pen_writing_paper", "blanket_rustling", "handpan_meditation",
-        "vinyl_crackle", "felt_piano_sleep", "clair_de_lune", "crystal_glass_resonance",
+        "amazon_jungle_night", "crackling_fire", "forest_drop_rain", "interior_rain_window",
+        "kervijen_creek", "lake_shore_ambience", "night_crickets", "ocean_waves_punta_allen",
+        "tent_rain", "underwater_bubbles", "winter_window_wind", "air_purifier_hum",
+        "airplane_takeoff", "baltimore_harbor_ambience", "blanket_sheets_rustling",
+        "cat_purring_grooming", "electric_fan_contact_mic", "library_ambience",
+        "sleeper_train_cabin", "steps_snow", "writing_with_pen", "bach_goldberg_aria",
+        "beethoven_moonlight_sonata", "satie_gymnopedie_no1", "swan_saint_saens",
     )
     private val freeTracks = setOf(
-        "bach_aria_melody", "sleeper_train_cabin", "flowing_brook_stream", "winter_night_wind",
-        "crackling_campfire", "tent_rain_camping", "harp_piano_waltz", "rolling_ocean_waves",
+        "crackling_fire", "interior_rain_window", "ocean_waves_punta_allen",
+        "sleeper_train_cabin", "air_purifier_hum",
     )
 
     @Test
@@ -62,13 +58,13 @@ class MusicRecommendationRulesTest {
             listOf(SleepAdviceAnalyzer.FindingCode.NOISY_ENVIRONMENT, SleepAdviceAnalyzer.FindingCode.GOOD_NIGHT)
         )
         assertEquals(names.distinct(), names)
-        assertEquals("tent_rain_camping", names.first())
+        assertEquals("interior_rain_window", names.first())
     }
 
     @Test
     fun `기록이 없으면 설문 기반 추천을 쓴다`() {
         val names = MusicRecommendationRules.personalized(emptyList(), setOf("sleep_latency"))
-        assertEquals("harp_piano_waltz", names.first())
+        assertEquals("sleeper_train_cabin", names.first())
     }
 
     @Test
@@ -76,8 +72,8 @@ class MusicRecommendationRulesTest {
         val names = MusicRecommendationRules.personalized(
             listOf(SleepAdviceAnalyzer.FindingCode.LOW_DEEP_SLEEP), setOf("sleep_latency")
         )
-        assertEquals("rolling_ocean_waves", names.first())
-        assertTrue("harp_piano_waltz" in names)
+        assertEquals("ocean_waves_punta_allen", names.first())
+        assertTrue("beethoven_moonlight_sonata" in names)
     }
 
     @Test

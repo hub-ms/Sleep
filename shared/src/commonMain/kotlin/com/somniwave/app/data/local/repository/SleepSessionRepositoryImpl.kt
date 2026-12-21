@@ -2,6 +2,7 @@
 
 package com.somniwave.app.data.local.repository
 
+import com.somniwave.app.util.NoiseLevel
 import com.somniwave.app.data.local.PendingSessionSyncStore
 import com.somniwave.app.data.local.dao.SleepSessionDao
 import com.somniwave.app.data.remote.api.SleepSessionApi
@@ -101,7 +102,11 @@ class SleepSessionRepositoryImpl(
             val sleepEfficiency = sleepStatisticsCalculator.calculateSleepEfficiency(duration)
             val wakeCount = sleepStatisticsCalculator.countWakeEpisodes(stageTimeline)
 
-            val sessionNoiseStats = Stats.from(environmentFeatures.map { it.snapshot.noise })
+            // 평균 소음은 소음계 LAeq 와 같은 에너지 평균으로 낸다(dB 산술평균은 소음계와 어긋난다).
+            val bucketNoises = environmentFeatures.map { it.snapshot.noise }
+            val sessionNoiseStats = Stats.from(bucketNoises).let { stats ->
+                NoiseLevel.leq(bucketNoises)?.let { stats.copy(avg = it) } ?: stats
+            }
             val sessionNoiseDanger = environmentFeatures.any { it.flag.isNoiseDanger }
             val now = Clock.System.now().toEpochMilliseconds()
             val session = sleepSessionFactory.create(

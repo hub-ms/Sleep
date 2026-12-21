@@ -1,5 +1,6 @@
 package com.somniwave.app.util
 
+import com.somniwave.app.util.SleepSessionUtil.sleepScore
 import com.somniwave.app.domain.model.EnvironmentFeature
 import com.somniwave.app.domain.model.SleepSession
 import com.somniwave.app.domain.model.SleepStage
@@ -89,6 +90,7 @@ class SleepSessionUtilTest {
 
         assertEquals(report.bedTime, report.dailyBedTimes[sessionDate])
         assertEquals(report.sleepScore, report.dailyScores[sessionDate])
-        assertEquals(91, report.sleepScore) // sleepEfficiency 그대로 전달
+        // 12-11: 리포트 점수는 저장된 효율이 아니라 종합 점수다.
+        assertEquals(session(date = sessionDate, stageTimeline = timeline).sleepScore, report.sleepScore)
     }
 }

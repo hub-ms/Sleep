@@ -36,11 +36,15 @@ import com.somniwave.app.resources.insight_wake_cause_noise
 import com.somniwave.app.resources.insight_wake_summary
 import com.somniwave.app.resources.insight_wake_cause_none
 import com.somniwave.app.resources.insight_wake_cause_unknown
-import com.somniwave.app.resources.insight_wake_title
 import com.somniwave.app.resources.insight_wake_row_time
 import com.somniwave.app.resources.insight_wake_cause_movement_evidence
 import com.somniwave.app.resources.insight_wake_cause_light_evidence
 import com.somniwave.app.resources.insight_wake_cause_noise_evidence
+import com.somniwave.app.resources.insight_wake_cause_breath_evidence
+import com.somniwave.app.resources.report_smart_wake_actual_time
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 import com.somniwave.app.resources.insight_wake_row_time_on_hour
 import com.somniwave.app.ui.theme.SleepTheme
 import com.somniwave.app.ui.theme.body
@@ -60,24 +64,15 @@ fun WakeCauseTimelineContent(
     /** 행을 누르면 그 깬 순간을 소음 그래프에 표시한다. null 이면 누를 수 없다(잠금 미리보기 등). */
     onEventClick: ((WakeCauseAnalyzer.WakeEvent) -> Unit)? = null,
 ) {
-    Text(
-        text = stringResource(Res.string.insight_wake_title),
-        style = MaterialTheme.typography.title,
-        color = SleepTheme.textPrimary,
-    )
+    // 제목("밤사이 깬 순간과 원인")은 감싸는 카드가 그린다.
     if (timeline.events.isEmpty()) {
         Text(
             text = stringResource(Res.string.insight_wake_cause_none),
-            style = MaterialTheme.typography.caption,
-            color = SleepTheme.textSecondary,
+            style = MaterialTheme.typography.body,
+            color = SleepTheme.textPrimary,
         )
         return
     }
-    Text(
-        text = stringResource(Res.string.insight_wake_summary, timeline.events.size, timeline.explainedCount),
-        style = MaterialTheme.typography.body,
-        color = SleepTheme.textPrimary,
-    )
     if (onEventClick != null) {
         Text(
             text = stringResource(Res.string.insight_wake_tap_hint),
@@ -88,33 +83,39 @@ fun WakeCauseTimelineContent(
     VerticalTimeline(
         items = timeline.events.map { event ->
             VerticalTimelineItem(
-                label = if (event.start.minute == 0) {
-                    stringResource(Res.string.insight_wake_row_time_on_hour, event.start.hour, event.durationMinutes)
-                } else {
-                    stringResource(Res.string.insight_wake_row_time, event.start.hour, event.start.minute, event.durationMinutes)
-                },
-                // 근거 수치(횟수·최고 dB·평소 대비 배수)가 있으면 문장에 함께 보여 준다.
-                title = when (event.cause) {
-                    WakeCauseAnalyzer.Cause.NOISE -> {
-                        val count = event.noiseSpikeCount
-                        if (count != null && count >= 2) {
-                            stringResource(Res.string.insight_wake_cause_noise_evidence, count, event.noiseDb ?: 0)
-                        } else {
-                            stringResource(Res.string.insight_wake_cause_noise, event.noiseDb ?: 0)
-                        }
+                // 시각만 표시하고 "몇 분 동안 깼어요" 형태의 문장은 제거한다.
+                label = "${event.start.hour.toString().padStart(2, '0')}:${event.start.minute.toString().padStart(2, '0')}",
+                // 깨어남 직전의 소리·밝기·움직임·호흡을 실제 확보된 신호만 묶어 브리핑한다.
+                title = buildList {
+                    if (event.noiseSpikeCount != null && event.noiseSpikeCount > 0) {
+                        add(stringResource(
+                            Res.string.insight_wake_cause_noise_evidence,
+                            event.noiseSpikeCount, event.noiseDb ?: 0,
+                        ))
+                    } else if (event.cause == WakeCauseAnalyzer.Cause.NOISE) {
+                        add(stringResource(Res.string.insight_wake_cause_noise, event.noiseDb ?: 0))
                     }
-                    WakeCauseAnalyzer.Cause.LIGHT -> event.changeRatio
-                        ?.let { stringResource(Res.string.insight_wake_cause_light_evidence, it) }
-                        ?: stringResource(Res.string.insight_wake_cause_light)
-                    WakeCauseAnalyzer.Cause.MOVEMENT -> event.changeRatio
-                        ?.let { stringResource(Res.string.insight_wake_cause_movement_evidence, it) }
-                        ?: stringResource(Res.string.insight_wake_cause_movement)
-                    WakeCauseAnalyzer.Cause.NATURAL -> stringResource(Res.string.insight_wake_cause_natural)
-                    WakeCauseAnalyzer.Cause.UNKNOWN -> stringResource(Res.string.insight_wake_cause_unknown)
-                },
+                    event.lightRatio?.let {
+                        add(stringResource(Res.string.insight_wake_cause_light_evidence, it))
+                    }
+                    event.movementRatio?.let {
+                        add(stringResource(Res.string.insight_wake_cause_movement_evidence, it))
+                    }
+                    event.breathRate?.let {
+                        add(stringResource(Res.string.insight_wake_cause_breath_evidence, it))
+                    }
+                    if (isEmpty()) {
+                        add(when (event.cause) {
+                            WakeCauseAnalyzer.Cause.LIGHT -> stringResource(Res.string.insight_wake_cause_light)
+                            WakeCauseAnalyzer.Cause.MOVEMENT -> stringResource(Res.string.insight_wake_cause_movement)
+                            WakeCauseAnalyzer.Cause.NATURAL -> stringResource(Res.string.insight_wake_cause_natural)
+                            WakeCauseAnalyzer.Cause.NOISE -> stringResource(Res.string.insight_wake_cause_noise, event.noiseDb ?: 0)
+                            WakeCauseAnalyzer.Cause.UNKNOWN -> stringResource(Res.string.insight_wake_cause_unknown)
+                        })
+                    }
+                }.joinToString(" · "),
                 accent = when (event.cause) {
-                    // 환경 원인(소음·빛)은 바꿀 수 있는 것이라 경고색, 몸의 원인은 보조색.
-                    WakeCauseAnalyzer.Cause.NOISE, WakeCauseAnalyzer.Cause.LIGHT -> SleepTheme.warning
+                    WakeCauseAnalyzer.Cause.NOISE, WakeCauseAnalyzer.Cause.LIGHT,
                     WakeCauseAnalyzer.Cause.MOVEMENT, WakeCauseAnalyzer.Cause.NATURAL -> SleepTheme.secondary
                     WakeCauseAnalyzer.Cause.UNKNOWN -> SleepTheme.textSecondary
                 },
@@ -144,6 +145,16 @@ fun SmartWakeResultCard(result: SmartWakeResult, modifier: Modifier = Modifier) 
                 text = stringResource(Res.string.report_smart_wake_title),
                 style = MaterialTheme.typography.title,
                 color = SleepTheme.textPrimary,
+            )
+            val actualWakeTime = Instant.fromEpochMilliseconds(result.firedAtMillis)
+                .toLocalDateTime(TimeZone.currentSystemDefault())
+            Text(
+                text = stringResource(
+                    Res.string.report_smart_wake_actual_time,
+                    actualWakeTime.hour, actualWakeTime.minute,
+                ),
+                style = MaterialTheme.typography.title,
+                color = SleepTheme.primary,
             )
             when {
                 result.fallback -> Text(

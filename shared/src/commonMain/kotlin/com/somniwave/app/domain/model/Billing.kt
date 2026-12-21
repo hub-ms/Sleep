@@ -97,6 +97,16 @@ data class EarlyBirdOffer(
     fun isOpen(deviceNowMillis: Long): Boolean = remainingMillis(deviceNowMillis) > 0
 }
 
+/**
+ * 얼리버드 조회 결과. 종료 안내 여부와 현재 사용 가능한 오퍼를 분리한다.
+ * [trialEligible]: 연간 무료체험 자격(계정당 첫 결제 1번). 파운더스 대상 여부와 무관하다.
+ */
+data class EarlyBirdStatus(
+    val offer: EarlyBirdOffer? = null,
+    val expired: Boolean = false,
+    val trialEligible: Boolean = true,
+)
+
 /** Play Console·RevenueCat에 등록된 구독 상품과 요금제 ID. */
 object BillingProducts {
     /**

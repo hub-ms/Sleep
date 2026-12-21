@@ -46,6 +46,24 @@ class SelectPlanCardsTest {
     }
 
     @Test
+    fun `월간 체험 오퍼는 버리고 월간 기본 요금제를 고른다`() {
+        val monthlyTrial = option("somniwave-premium-monthly:free-trial", "P1M", trial = "P7D")
+        assertEquals(
+            listOf(yearlyTrial.planId, monthly.planId),
+            selectPlanCards(listOf(monthlyTrial, monthly, yearlyTrial, yearlyBase)).map { it.planId },
+        )
+    }
+
+    @Test
+    fun `무료체험 자격이 없는 계정은 연간 기본 요금제를 고른다`() {
+        assertEquals(
+            listOf(yearlyBase.planId, monthly.planId),
+            selectPlanCards(listOf(monthly, yearlyBase, yearlyOldOffer, yearlyTrial), trialEligible = false)
+                .map { it.planId },
+        )
+    }
+
+    @Test
     fun `화면에 올리지 않는 base plan 은 거른다`() {
         val other = option("somniwave-premium-lifetime", "P1Y")
         assertEquals(listOf(monthly.planId), selectPlanCards(listOf(other, monthly)).map { it.planId })

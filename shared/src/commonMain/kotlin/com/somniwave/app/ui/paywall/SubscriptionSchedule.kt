@@ -9,7 +9,7 @@ import kotlinx.datetime.plus
  * 페이월 "구독은 이렇게 진행돼요" 타임라인에 찍을 실제 날짜.
  *
  * @property trialEnd 무료체험이 끝나고 첫 결제가 되는 날. 체험이 없으면 null.
- * @property nextRenewal 체험 없이 오늘 결제한 뒤 다음 자동갱신 날. 체험이 있으면 null.
+ * @property nextRenewal 첫 결제 이후 다음 자동갱신 날. 무료체험이 있으면 체험 종료일에 결제한 뒤의 갱신일.
  */
 data class SubscriptionSchedule(
     val today: LocalDate,
@@ -26,11 +26,9 @@ data class SubscriptionSchedule(
             val trial = BillingPeriod.parse(freeTrialIso)?.toDatePeriod()
             val trialEnd = trial?.let { today.plus(it) }?.takeIf { it > today }
             val trialDays = trialEnd?.let { (it.toEpochDays() - today.toEpochDays()).toInt() }
-            val nextRenewal = if (trialEnd == null) {
-                BillingPeriod.parse(billingPeriodIso)?.toDatePeriod()?.let { today.plus(it) }
-            } else {
-                null
-            }
+            val billingPeriod = BillingPeriod.parse(billingPeriodIso)?.toDatePeriod()
+            val firstChargeDate = trialEnd ?: today
+            val nextRenewal = billingPeriod?.let { firstChargeDate.plus(it) }
             return SubscriptionSchedule(today, trialDays, trialEnd, nextRenewal)
         }
 

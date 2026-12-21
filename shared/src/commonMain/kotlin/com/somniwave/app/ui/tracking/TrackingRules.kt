@@ -1,7 +1,7 @@
 package com.somniwave.app.ui.tracking
 
-/** 리포트를 만들 수 있는 최소 측정 시간(분). AndroidTrackingManager.MIN_TRACKING_MINUTES 와 같은 값. */
-const val MIN_REPORT_TRACKING_MINUTES = 30
+/** 임시 QA 설정: 리포트 생성을 허용할 최소 측정 시간(분). */
+const val MIN_REPORT_TRACKING_MINUTES = 1
 
 /** [elapsedMillis] 동안 측정한 세션이 리포트를 만들기엔 너무 짧은지. */
 fun isTooShortForReport(elapsedMillis: Long): Boolean =

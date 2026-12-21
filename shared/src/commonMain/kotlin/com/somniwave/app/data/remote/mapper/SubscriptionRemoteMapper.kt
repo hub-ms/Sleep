@@ -6,6 +6,7 @@ import com.somniwave.app.data.remote.dto.response.EarlyBirdResponse
 import com.somniwave.app.data.remote.dto.response.SubscriptionResponse
 import com.somniwave.app.domain.model.BillingPurchaseResult
 import com.somniwave.app.domain.model.EarlyBirdOffer
+import com.somniwave.app.domain.model.EarlyBirdStatus
 import kotlin.time.Instant
 import com.somniwave.app.domain.model.SubscriptionStatus
 
@@ -29,6 +30,28 @@ fun EarlyBirdResponse.toDomain(deviceNowMillis: Long): EarlyBirdOffer? {
     return EarlyBirdOffer(
         endsAtMillis = endsAt,
         clockOffsetMillis = serverNow?.minus(deviceNowMillis) ?: 0L,
+    )
+}
+
+/** 페이월용 얼리버드 상태. 종료 시각이 서버 시각을 지났을 때만 만료 안내 대상으로 판정한다. */
+fun EarlyBirdResponse.toStatus(deviceNowMillis: Long): EarlyBirdStatus {
+    val endsAtMillis = endsAt
+        ?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
+        ?: return EarlyBirdStatus(trialEligible = trialEligible)
+    val serverNowMillis = serverNow
+        ?.let { runCatching { Instant.parse(it).toEpochMilliseconds() }.getOrNull() }
+    val offer = if (eligible) {
+        EarlyBirdOffer(
+            endsAtMillis = endsAtMillis,
+            clockOffsetMillis = serverNowMillis?.minus(deviceNowMillis) ?: 0L,
+        )
+    } else {
+        null
+    }
+    return EarlyBirdStatus(
+        offer = offer,
+        expired = !eligible && serverNowMillis != null && endsAtMillis <= serverNowMillis,
+        trialEligible = trialEligible,
     )
 }
 

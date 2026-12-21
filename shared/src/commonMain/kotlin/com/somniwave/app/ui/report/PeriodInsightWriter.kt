@@ -55,6 +55,9 @@ object PeriodInsightWriter {
         /** 취침 시각이 평균에서 얼마나 오갔는지(표준편차, 분). */
         data class Regularity(val spreadMinutes: Int) : Line
 
+        /** 기록일수가 부족할 때(주간 < 3일, 월간 < 7일) 보여 주는 예외 문구. */
+        data class InsufficientRecords(val recordedDays: Int, val isMonth: Boolean) : Line
+
         /**
          * 다음 주(달)에 해 볼 실천 목표 하나. 가장 약한 지표를 골라 숫자가 있는 행동으로 바꾼다.
          * [value]: MORE_SLEEP=당길 분, FASTER_ONSET=목표 잠들기까지(분), FEWER_WAKES=목표 깬 횟수,
@@ -75,6 +78,12 @@ object PeriodInsightWriter {
         "frequent_waking" to listOf(Topic.WAKE),
         "noise_sensitive" to listOf(Topic.NOISE, Topic.WAKE),
         "tired_on_waking" to listOf(Topic.DEEP),
+        // 잠들기 직전 습관도 목표 조언의 주제 우선순위에 반영한다.
+        "phone_before_sleep" to listOf(Topic.LATENCY, Topic.REGULARITY),
+        "read_before_sleep" to listOf(Topic.REGULARITY),
+        "music_before_sleep" to listOf(Topic.LATENCY),
+        "work_before_sleep" to listOf(Topic.LATENCY, Topic.REGULARITY),
+        "relax_before_sleep" to listOf(Topic.DEEP, Topic.REGULARITY),
     )
 
     /** 바라는 변화 보기 key → 주제. */
@@ -115,6 +124,14 @@ object PeriodInsightWriter {
         val dates = (0 until days).map { start.plus(it, DateTimeUnit.DAY) }
         val scored = dates.mapNotNull { d -> data.dailyScores[d]?.takeIf { it > 0 }?.let { d to it } }
         if (scored.isEmpty()) return emptyList()
+
+        val recordedCount = scored.size
+        if (days <= 7 && recordedCount < 3) {
+            return listOf(Line.InsufficientRecords(recordedCount, isMonth = false))
+        }
+        if (days > 7 && recordedCount < 7) {
+            return listOf(Line.InsufficientRecords(recordedCount, isMonth = true))
+        }
 
         val byTopic = mutableMapOf<Topic, Line>()
         val tail = mutableListOf<Line>()

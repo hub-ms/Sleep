@@ -16,7 +16,8 @@ import kotlin.math.sqrt
 /** 리포트 그래프의 좌표 계산 도우미. 수면 시각 축은 밤 21시를 0분으로 놓고 다음 날 정오까지를 기본 범위로 쓴다. */
 object ChartUtil {
     private const val BASE_HOUR = 21
-    private const val SAMPLE_INTERVAL_SECONDS = 30
+    // AndroidTrackingManager.flushPendingNoiseMinute() writes one Leq point per 60 seconds.
+    private const val SAMPLE_INTERVAL_SECONDS = 60
 
     private const val NOISE_BUCKET_MINUTES = 10
 
@@ -155,7 +156,7 @@ object ChartUtil {
         val clampedScore = score.coerceIn(0, 100)
         return chartHeight * (1f - clampedScore / 100f)
     }
-    /** 30초 소음 표본을 [bucketSize]개씩 묶어 평균한다. 0 이하(측정 안 됨)는 빼고, 유효값이 없는 묶음은 null. */
+    /** 소음 표본을 [bucketSize]개씩 묶어 산술평균한다. 0 이하(측정 안 됨)는 빼고, 유효값이 없는 묶음은 null. */
     fun List<Float>.chunkedAverageOrNull(
         bucketSize: Int = NOISE_BUCKET_SAMPLE_COUNT,
     ): List<Float?> {
@@ -163,6 +164,16 @@ object ChartUtil {
         return chunked(bucketSize).map { bucket ->
             val valid = bucket.filter { it > 0f }
             if (valid.isEmpty()) null else valid.sum() / valid.size
+        }
+    }
+
+    /** dB 표본을 에너지 평균(Leq)으로 묶는다. 소음 그래프도 요약 평균과 같은 물리량을 사용한다. */
+    fun List<Float>.chunkedLeqOrNull(
+        bucketSize: Int = NOISE_BUCKET_SAMPLE_COUNT,
+    ): List<Float?> {
+        require(bucketSize > 0) { "bucketSize must be positive but was $bucketSize" }
+        return chunked(bucketSize).map { bucket ->
+            NoiseLevel.leq(bucket.filter { it > 0f })
         }
     }
     /**

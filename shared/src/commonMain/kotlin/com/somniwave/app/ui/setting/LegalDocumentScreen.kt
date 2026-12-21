@@ -2,6 +2,13 @@
 
 package com.somniwave.app.ui.setting
 
+import androidx.compose.foundation.text.ClickableText
+import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.graphics.Color
 import com.somniwave.app.domain.model.LegalTableRow
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.ui.text.TextStyle
@@ -109,7 +116,7 @@ fun LegalContent(
         LegalUiState.Loading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 LoadingIndicator()
                 Text(
@@ -161,7 +168,7 @@ private fun LegalDocumentContent(
             }
             Column(
                 modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = if (onBackClick != null) 0.dp else 20.dp),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 if (onBackClick == null) {
                     Text(
@@ -196,7 +203,7 @@ private fun LegalDocumentContent(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             document.intro.forEach { paragraph ->
-                                Text(
+                                LegalRichText(
                                     text = paragraph,
                                     style = MaterialTheme.typography.body,
                                     color = SleepTheme.textSecondary,
@@ -222,7 +229,7 @@ private fun LegalDocumentContent(
                     HorizontalDivider(color = SleepTheme.textTertiary)
                 }
                 item {
-                    Text(
+                    LegalRichText(
                         text = document.footerNote,
                         modifier = Modifier.padding(top = 20.dp, bottom = 16.dp),
                         style = MaterialTheme.typography.caption,
@@ -337,12 +344,12 @@ private fun LegalSectionBody(section: LegalSection) {
 
     Column(
         modifier = Modifier.padding(bottom = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         // 원문 순서를 담은 블록이 있으면(GitHub Pages 에서 받은 문서) 그 순서대로 그린다.
         if (section.blocks.isNotEmpty()) {
             section.blocks.forEach { block ->
-                block.paragraph?.let { Text(text = it, style = paragraphStyle, color = SleepTheme.textSecondary) }
+                block.paragraph?.let { LegalRichText(text = it, style = paragraphStyle, color = SleepTheme.textSecondary) }
                 if (block.bullets.isNotEmpty()) LegalBullets(block.bullets, paragraphStyle)
                 if (block.tableRows.isNotEmpty()) LegalTable(block.tableRows, paragraphStyle, noteStyle)
             }
@@ -350,7 +357,7 @@ private fun LegalSectionBody(section: LegalSection) {
             return@Column
         }
         section.paragraphs.forEach { paragraph ->
-            Text(
+            LegalRichText(
                 text = paragraph,
                 style = paragraphStyle,
                 color = SleepTheme.textSecondary
@@ -375,7 +382,7 @@ private fun LegalBullets(bullets: List<String>, paragraphStyle: TextStyle) {
                     style = paragraphStyle,
                     color = SleepTheme.textSecondary
                 )
-                Text(
+                LegalRichText(
                     modifier = Modifier.weight(1f),
                     text = bullet,
                     style = paragraphStyle,
@@ -395,7 +402,7 @@ private fun LegalTable(rows: List<LegalTableRow>, paragraphStyle: TextStyle, not
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             rows.forEach { row ->
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -404,14 +411,14 @@ private fun LegalTable(rows: List<LegalTableRow>, paragraphStyle: TextStyle, not
                         style = MaterialTheme.typography.caption,
                         color = SleepTheme.textPrimary
                     )
-                    Text(
+                    LegalRichText(
                         text = row.value,
                         style = paragraphStyle,
                         color = SleepTheme.textSecondary
                     )
                     // 3열 표의 마지막 열(수집 방법 / 이전 시기 및 보유 기간).
                     row.note?.let { note ->
-                        Text(
+                        LegalRichText(
                             text = note,
                             style = noteStyle,
                             color = SleepTheme.textSecondary
@@ -430,7 +437,7 @@ private fun LegalCallout(callout: String) {
         shape = RoundedCornerShape(16.dp),
         color = SleepTheme.surface
     ) {
-        Text(
+        LegalRichText(
             text = callout,
             modifier = Modifier.padding(14.dp),
             style = MaterialTheme.typography.caption,
@@ -461,6 +468,129 @@ private fun LegalErrorView(onRetry: () -> Unit, onBackClick: (() -> Unit)?) {
             TextButton(onClick = onBackClick) {
                 Text(stringResource(Res.string.common_back), style = MaterialTheme.typography.body, color = SleepTheme.textSecondary)
             }
+        }
+    }
+}
+
+/**
+ * 약관 본문의 텍스트를 그릴 때, 구글 폼 링크 및 이메일 주소, 웹 URL을 자동으로 감지하여
+ * Typography 폰트 크기를 유지한 채 밑줄과 하이퍼링크(LocalUriHandler) 연결을 추가한다.
+ */
+@Composable
+private fun LegalRichText(
+    text: String,
+    style: TextStyle,
+    color: Color = SleepTheme.textSecondary,
+    modifier: Modifier = Modifier,
+) {
+    val uriHandler = LocalUriHandler.current
+    val primaryColor = SleepTheme.primary
+    val annotatedString = remember(text, primaryColor) {
+        buildLegalAnnotatedString(text, primaryColor)
+    }
+
+    val hasLinks = remember(annotatedString) {
+        annotatedString.getStringAnnotations(0, annotatedString.length).isNotEmpty()
+    }
+
+    if (hasLinks) {
+        ClickableText(
+            text = annotatedString,
+            style = style.copy(color = color),
+            modifier = modifier,
+            onClick = { offset ->
+                annotatedString.getStringAnnotations(start = offset, end = offset).firstOrNull()?.let { annotation ->
+                    when (annotation.tag) {
+                        "URL" -> runCatching { uriHandler.openUri(annotation.item) }
+                        "MAILTO" -> runCatching { uriHandler.openUri("mailto:${annotation.item}") }
+                    }
+                }
+            }
+        )
+    } else {
+        Text(
+            text = text,
+            style = style,
+            color = color,
+            modifier = modifier
+        )
+    }
+}
+
+private fun buildLegalAnnotatedString(text: String, linkColor: Color): AnnotatedString {
+    return buildAnnotatedString {
+        val markdownRegex = Regex("""\[([^]]+)\]\(([^)]+)\)""")
+        val emailRegex = Regex("""[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}""")
+        val urlRegex = Regex("""https?://[^\s)\]]+|(?:privacy\.kisa\.or\.kr|www\.kopico\.go\.kr)""")
+        val googleFormPhrase = "솜니웨이브 계정 또는 데이터 삭제 요청 구글 폼 바로가기"
+        val defaultGoogleFormUrl = "https://forms.gle/somniwave-account-delete"
+
+        data class LinkMatch(val start: Int, val end: Int, val displayText: String, val target: String, val isMail: Boolean)
+        val matches = mutableListOf<LinkMatch>()
+
+        // 1. Markdown links: [displayText](url)
+        markdownRegex.findAll(text).forEach { m ->
+            val displayText = m.groupValues[1]
+            val url = m.groupValues[2]
+            matches.add(LinkMatch(m.range.first, m.range.last + 1, displayText, url, url.startsWith("mailto:")))
+        }
+
+        // 2. Emails
+        emailRegex.findAll(text).forEach { m ->
+            val start = m.range.first
+            val end = m.range.last + 1
+            if (matches.none { start >= it.start && end <= it.end }) {
+                matches.add(LinkMatch(start, end, m.value, m.value, isMail = true))
+            }
+        }
+
+        // 3. URLs & Domain names
+        urlRegex.findAll(text).forEach { m ->
+            val start = m.range.first
+            val end = m.range.last + 1
+            if (matches.none { start >= it.start && end <= it.end }) {
+                val target = if (!m.value.startsWith("http")) "https://${m.value}" else m.value
+                matches.add(LinkMatch(start, end, m.value, target, isMail = false))
+            }
+        }
+
+        // 4. Google Forms phrase
+        val phraseStart = text.indexOf(googleFormPhrase)
+        if (phraseStart >= 0) {
+            val phraseEnd = phraseStart + googleFormPhrase.length
+            if (matches.none { phraseStart >= it.start && phraseEnd <= it.end }) {
+                matches.add(LinkMatch(phraseStart, phraseEnd, googleFormPhrase, defaultGoogleFormUrl, isMail = false))
+            }
+        }
+
+        val sortedMatches = matches.sortedBy { it.start }
+        var pos = 0
+        for (match in sortedMatches) {
+            if (match.start < pos) continue
+            if (match.start > pos) {
+                append(text.substring(pos, match.start))
+            }
+            val startAnnot = length
+            append(match.displayText)
+            val endAnnot = length
+            addStyle(
+                style = SpanStyle(
+                    color = linkColor,
+                    textDecoration = TextDecoration.Underline,
+                ),
+                start = startAnnot,
+                end = endAnnot,
+            )
+            addStringAnnotation(
+                tag = if (match.isMail) "MAILTO" else "URL",
+                annotation = match.target,
+                start = startAnnot,
+                end = endAnnot,
+            )
+            pos = match.end
+        }
+        if (pos < text.length) {
+            append(text.substring(pos))
         }
     }
 }

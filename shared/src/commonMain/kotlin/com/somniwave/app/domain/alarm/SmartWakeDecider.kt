@@ -15,7 +15,8 @@ private val LIGHT_STAGES = setOf(PredictionStageType.AWAKE, PredictionStageType.
  * 이른 기상을 하지 않는 경우:
  * - 기능이 꺼져 있거나 범위가 0 이하
  * - mock 모드(모델 없이 무작위 단계를 내는 내부 테스트 빌드) — 무작위 단계로 깨우면 안 된다
- * - 측정을 창이 열린 뒤에 시작함([startMillis] > 창 시작) — 잠들기도 전에 울리는 걸 막는다
+ * - 실제 측정 시작 시각 이전에는 판정하지 않는다. 측정을 알람 범위 안에서 시작한 경우에는
+ *   측정 시작 시각부터 범위를 적용해 스마트 알람이 통째로 비활성화되지 않게 한다.
  */
 fun decideSmartWake(
     nowMillis: Long,
@@ -27,8 +28,10 @@ fun decideSmartWake(
     isMock: Boolean,
 ): Boolean {
     if (!enabled || isMock || rangeMinutes <= 0 || stage == null) return false
-    val windowStart = endMillis - rangeMinutes * 60_000L
-    if (startMillis > windowStart) return false
-    if (nowMillis < windowStart || nowMillis >= endMillis) return false
+    val configuredWindowStart = endMillis - rangeMinutes * 60_000L
+    // 실제 측정 시작보다 앞선 구간은 수면 단계가 없으므로 판정하지 않는다.
+    // 다만 측정을 설정 범위가 시작된 뒤에 시작했다고 해서 스마트 알람 전체를 막지는 않는다.
+    val effectiveWindowStart = maxOf(startMillis, configuredWindowStart)
+    if (nowMillis < effectiveWindowStart || nowMillis >= endMillis) return false
     return stage in LIGHT_STAGES
 }

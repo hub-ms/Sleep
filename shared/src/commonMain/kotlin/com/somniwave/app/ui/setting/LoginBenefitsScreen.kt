@@ -1,5 +1,8 @@
 package com.somniwave.app.ui.setting
 
+import com.somniwave.app.platform.PlatformBackHandler
+
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBars
@@ -22,26 +26,42 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.somniwave.app.enum_.AuthProvider
 import com.somniwave.app.resources.Res
 import com.somniwave.app.resources.guest_benefit_backup
-import com.somniwave.app.resources.guest_benefit_restore
 import com.somniwave.app.resources.guest_benefit_sync
 import com.somniwave.app.resources.guest_benefit_title
 import com.somniwave.app.resources.guest_local_records_description
+import com.somniwave.app.resources.guest_local_records_empty_title
 import com.somniwave.app.resources.guest_local_records_title
-import com.somniwave.app.resources.ic_calendar
 import com.somniwave.app.resources.ic_diamond
 import com.somniwave.app.resources.ic_paper
+import com.somniwave.app.resources.login_backup_cta
 import com.somniwave.app.resources.login_benefits_screen_title
+import com.somniwave.app.resources.login_brand_tagline
+import com.somniwave.app.resources.login_exit_warning_message
+import com.somniwave.app.resources.login_exit_warning_title
+import com.somniwave.app.resources.login_exit_without_backup
+import com.somniwave.app.resources.login_recent_badge
+import com.somniwave.app.resources.logo_moon
+import com.somniwave.app.resources.logo_wave
 import com.somniwave.app.ui.auth.AuthContract
 import com.somniwave.app.ui.component.AuthMethod
+import com.somniwave.app.ui.component.CustomDialog
+import com.somniwave.app.ui.component.DialogAction
+import com.somniwave.app.ui.component.DialogEmphasis
 import com.somniwave.app.ui.component.LoadingIndicator
 import com.somniwave.app.ui.component.LoginButton
+import com.somniwave.app.ui.component.PillBadge
 import com.somniwave.app.ui.component.ScreenTopBar
 import com.somniwave.app.ui.component.SleepSnackbarHost
 import com.somniwave.app.ui.component.WithdrawnAccountDialog
@@ -52,15 +72,10 @@ import com.somniwave.app.ui.theme.IconSize
 import com.somniwave.app.ui.theme.SleepTheme
 import com.somniwave.app.ui.theme.body
 import com.somniwave.app.ui.theme.caption
+import com.somniwave.app.ui.theme.title
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
-/**
- * 로그인 혜택 + 카카오·구글 로그인 버튼 화면(12-10 마이페이지에서 분리).
- *
- * 예전에는 마이페이지 맨 위에 혜택 카드와 로그인 버튼이 함께 있어 메뉴가 아래로 밀렸다.
- * 마이페이지에는 진입 항목 하나만 두고, 이 화면에서 왜 로그인해야 하는지와 로그인 수단을 함께 보여 준다.
- */
 @OptIn(ExperimentalStdlibApi::class)
 @Composable
 fun LoginBenefitsContent(
@@ -76,6 +91,9 @@ fun LoginBenefitsContent(
     onWithdrawnAccountSupport: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    var showExitWarning by remember { mutableStateOf(false) }
+    PlatformBackHandler(enabled = true) { showExitWarning = true }
+
     LaunchedEffect(authState.message) {
         authState.message?.let {
             if (authState.isMessageInfo) snackbarHostState.showInfo(it) else snackbarHostState.showError(it)
@@ -90,36 +108,67 @@ fun LoginBenefitsContent(
             .windowInsetsPadding(WindowInsets.systemBars),
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            ScreenTopBar(title = stringResource(Res.string.login_benefits_screen_title), onBackClick = onBackClick)
+            ScreenTopBar(
+                title = stringResource(Res.string.login_benefits_screen_title),
+                onBackClick = { showExitWarning = true },
+            )
             Column(
                 modifier = Modifier
                     .weight(1f)
                     .verticalScroll(rememberScrollState())
                     .padding(horizontal = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SettingCard(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                     Column(modifier = Modifier.padding(16.dp)) {
                         GuestLoginBenefits(localSleepRecordCount = authState.localSleepRecordCount)
                     }
                 }
+                Box(
+                    modifier = Modifier
+                        .size(160.dp)
+                        .align(Alignment.CenterHorizontally),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Image(
+                        painter = painterResource(Res.drawable.logo_moon),
+                        contentDescription = null,
+                        modifier = Modifier.size(160.dp),
+                        contentScale = ContentScale.Fit,
+                    )
+                    Image(
+                        painter = painterResource(Res.drawable.logo_wave),
+                        contentDescription = null,
+                        modifier = Modifier.size(160.dp),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+                Text(
+                    text = stringResource(Res.string.login_brand_tagline),
+                    style = MaterialTheme.typography.title,
+                    color = SleepTheme.textPrimary,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
             }
+            // LoginBenefitsScreen.kt 하단 버튼 영역 수정본
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp)
                     .padding(bottom = 24.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 LoginButton(
                     method = AuthMethod.Member(provider = AuthProvider.KAKAO),
                     enabled = !authState.isLoading,
+                    showRecentBadge = authState.lastUsedProvider == AuthProvider.KAKAO,
                     onClick = { onSocialLogin(AuthProvider.KAKAO) },
                 )
                 LoginButton(
                     method = AuthMethod.Member(provider = AuthProvider.GOOGLE),
                     enabled = !authState.isLoading,
+                    showRecentBadge = authState.lastUsedProvider == AuthProvider.GOOGLE,
                     onClick = { onSocialLogin(AuthProvider.GOOGLE) },
                 )
                 if (authState.isLoading) {
@@ -129,11 +178,31 @@ fun LoginBenefitsContent(
                 }
                 TermsNotice(onNavigateToTerms = onNavigateToTerms, onNavigateToPrivacy = onNavigateToPrivacy)
             }
+
         }
         SleepSnackbarHost(
             hostState = snackbarHostState,
             modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 8.dp),
         )
+        if (showExitWarning) {
+            CustomDialog(
+                onDismissRequest = { showExitWarning = false },
+                title = stringResource(Res.string.login_exit_warning_title),
+                message = stringResource(Res.string.login_exit_warning_message),
+                confirm = DialogAction(
+                    text = stringResource(Res.string.login_backup_cta),
+                    emphasis = DialogEmphasis.Filled,
+                    onClick = { showExitWarning = false },
+                ),
+                dismiss = DialogAction(
+                    text = stringResource(Res.string.login_exit_without_backup),
+                    onClick = {
+                        showExitWarning = false
+                        onBackClick()
+                    },
+                ),
+            )
+        }
         authState.withdrawnAccountMessage?.let { message ->
             WithdrawnAccountDialog(
                 type = authState.withdrawnAccountType,
@@ -147,21 +216,23 @@ fun LoginBenefitsContent(
     }
 }
 
-/** 로그인 혜택 목록. 로컬 기록이 있으면 사라질 수 있다는 안내를 먼저 보여 준다. */
 @Composable
 internal fun GuestLoginBenefits(localSleepRecordCount: Int) {
     val benefits = listOf(
         Res.drawable.ic_paper to Res.string.guest_benefit_backup,
-        Res.drawable.ic_calendar to Res.string.guest_benefit_restore,
         Res.drawable.ic_diamond to Res.string.guest_benefit_sync,
     )
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = if (localSleepRecordCount > 0) {
+                stringResource(Res.string.guest_local_records_title, localSleepRecordCount)
+            } else {
+                stringResource(Res.string.guest_local_records_empty_title)
+            },
+            style = MaterialTheme.typography.title,
+            color = SleepTheme.textPrimary,
+        )
         if (localSleepRecordCount > 0) {
-            Text(
-                text = stringResource(Res.string.guest_local_records_title, localSleepRecordCount),
-                style = MaterialTheme.typography.body,
-                color = SleepTheme.textPrimary,
-            )
             Text(
                 text = stringResource(Res.string.guest_local_records_description),
                 style = MaterialTheme.typography.caption,
@@ -170,13 +241,13 @@ internal fun GuestLoginBenefits(localSleepRecordCount: Int) {
         }
         Text(
             text = stringResource(Res.string.guest_benefit_title),
-            style = MaterialTheme.typography.body,
+            style = MaterialTheme.typography.title.copy(fontWeight = FontWeight.Bold),
             color = SleepTheme.textPrimary,
         )
         benefits.forEach { (icon, text) ->
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Icon(
                     painter = painterResource(icon),

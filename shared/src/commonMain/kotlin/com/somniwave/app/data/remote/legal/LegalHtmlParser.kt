@@ -102,7 +102,7 @@ object LegalHtmlParser {
             LegalTableRow(label = cells[0], value = cells[1], note = cells.getOrNull(2)?.takeIf { it.isNotBlank() })
         }.toList()
 
-    /** 태그를 걷어내고 `<br>` 은 줄바꿈으로, 엔티티는 글자로 바꾼다. 줄마다 공백을 정리한다. */
+    /** 태그 및 인라인 스타일을 걷어내고 `<br>` 은 줄바꿈으로, 엔티티는 글자로 바꾼다. Typography 폰트 규격만 사용하도록 순수 텍스트 추출. */
     internal fun cleanText(fragment: String): String =
         fragment
             // 원문 소스의 줄바꿈은 보기용일 뿐이라 공백으로 펴고, <br> 만 실제 줄바꿈으로 본다.

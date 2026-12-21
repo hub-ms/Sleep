@@ -12,12 +12,14 @@ import kotlin.math.roundToInt
  * - [t]: 그 1분 구간이 끝난 시각(epoch ms)
  * - [activity]: 가속도 활동량 평균(g). 측정 불가면 null
  * - [lux]: 주변 밝기 평균. 센서가 없으면 null
+ * - [breathRate]: 호흡수(분당 회) 평균. 품질 게이트를 넘은 에포크만 모은다. 없으면 null(예전 기록 포함)
  */
 @Serializable
 data class SignalSample(
     val t: Long,
     val activity: Float? = null,
     val lux: Float? = null,
+    val breathRate: Float? = null,
 )
 
 /**
@@ -56,8 +58,9 @@ class NightSignalRecorder(private val bucketMillis: Long = 60_000L) {
     private var bucketEnd = -1L
     private val activities = ArrayList<Float>()
     private val luxes = ArrayList<Float>()
+    private val breathRates = ArrayList<Float>()
 
-    fun add(timestampMillis: Long, activity: Float?, lux: Float?) {
+    fun add(timestampMillis: Long, activity: Float?, lux: Float?, breathRate: Float? = null) {
         if (bucketEnd < 0) bucketEnd = timestampMillis + bucketMillis
         while (timestampMillis >= bucketEnd) {
             flush()
@@ -65,17 +68,20 @@ class NightSignalRecorder(private val bucketMillis: Long = 60_000L) {
         }
         activity?.let { activities += it }
         lux?.let { luxes += it }
+        breathRate?.let { breathRates += it }
     }
 
     private fun flush() {
-        if (activities.isEmpty() && luxes.isEmpty()) return
+        if (activities.isEmpty() && luxes.isEmpty() && breathRates.isEmpty()) return
         samples += SignalSample(
             t = bucketEnd,
             activity = activities.takeIf { it.isNotEmpty() }?.average()?.toFloat(),
             lux = luxes.takeIf { it.isNotEmpty() }?.average()?.toFloat(),
+            breathRate = breathRates.takeIf { it.isNotEmpty() }?.average()?.toFloat(),
         )
         activities.clear()
         luxes.clear()
+        breathRates.clear()
     }
 
     /** 지금까지 모은 1분 샘플(진행 중인 구간 포함). */
@@ -85,6 +91,6 @@ class NightSignalRecorder(private val bucketMillis: Long = 60_000L) {
     }
 
     fun clear() {
-        samples.clear(); activities.clear(); luxes.clear(); bucketEnd = -1L
+        samples.clear(); activities.clear(); luxes.clear(); breathRates.clear(); bucketEnd = -1L
     }
 }

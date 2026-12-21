@@ -3,6 +3,7 @@ package com.somniwave.app.ui.report
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
+import kotlin.math.roundToInt
 
 /**
  * 캘린더를 펼쳤을 때 "이번 주/이번 달"을 지난 주/지난 달과 비교하는 데 쓰는 계산(화면과 분리한 순수 로직).
@@ -14,12 +15,28 @@ object PeriodComparison {
         SLEEP_MINUTES(true),
         SCORE(true),
         LATENCY_MINUTES(false),
-        DEEP_MINUTES(true),
+        DEEP_RATIO(true),
         WAKE_COUNT(false),
     }
 
     /** 지표 하나의 이번 기간 평균([current])과 지난 기간 평균([previous], 기록 없으면 null). */
-    data class Row(val metric: Metric, val current: Double, val previous: Double?) {
+    data class Row(
+        val metric: Metric,
+        val current: Double,
+        val previous: Double?,
+        val targetSleepMinutes: Int? = null,
+    ) {
+        val targetRatioPercent: Int?
+            get() = if (metric == Metric.SLEEP_MINUTES && (targetSleepMinutes ?: 0) > 0) {
+                (current / targetSleepMinutes!! * 100.0).roundToInt()
+            } else null
+        val referenceRange: String? get() = when (metric) {
+            Metric.SLEEP_MINUTES -> "권장 7~9시간"
+            Metric.LATENCY_MINUTES -> "앱 기준 10분 이하"
+            Metric.DEEP_RATIO -> "앱 기준 13~23%"
+            Metric.WAKE_COUNT -> "앱 기준 0~1회"
+            Metric.SCORE -> null
+        }
         val delta: Double? get() = previous?.let { current - it }
 
         /** 좋아졌으면 true, 나빠졌으면 false, 변화가 없거나 비교 불가면 null. */
@@ -41,22 +58,38 @@ object PeriodComparison {
         val trackedDays = data.dailyScores.filterValues { it > 0 }.keys
         val wakeAvg = trackedDays.takeIf { it.isNotEmpty() }
             ?.map { (data.dailyWakeCounts[it] ?: 0).toDouble() }?.average()
+        val deepRatioAvg = trackedDays.takeIf { it.isNotEmpty() }
+            ?.mapNotNull { date ->
+                val deep = data.dailyDeepMinutes[date] ?: return@mapNotNull null
+                val asleep = data.dailySleepMinutes[date] ?: return@mapNotNull null
+                if (asleep <= 0.0) null else deep / asleep * 100.0
+            }?.takeIf { it.isNotEmpty() }?.average()
         return mapOf(
             Metric.SLEEP_MINUTES to data.dailySleepMinutes.averageOrNull(),
             Metric.SCORE to data.dailyScores.averageOrNull(),
             Metric.LATENCY_MINUTES to data.dailySleepLatencyMinutes.averageOrNull(),
-            Metric.DEEP_MINUTES to data.dailyDeepMinutes.averageOrNull(),
+            Metric.DEEP_RATIO to deepRatioAvg,
             Metric.WAKE_COUNT to wakeAvg,
         )
     }
 
     /** 이번 기간에 기록이 있는 지표만 행으로 만든다. */
-    fun build(current: ReportContract.ReportData?, previous: ReportContract.ReportData?): List<Row> {
+    fun build(
+        current: ReportContract.ReportData?,
+        previous: ReportContract.ReportData?,
+        useReferenceRanges: Boolean = false,
+        targetSleepMinutes: Int = 450,
+    ): List<Row> {
         val cur = averages(current)
-        val prev = averages(previous)
+        val prev = if (useReferenceRanges) emptyMap() else averages(previous)
         return Metric.entries.mapNotNull { metric ->
             val c = cur[metric] ?: return@mapNotNull null
-            Row(metric, c, prev[metric])
+            Row(
+                metric = metric,
+                current = c,
+                previous = prev[metric],
+                targetSleepMinutes = targetSleepMinutes.takeIf { metric == Metric.SLEEP_MINUTES },
+            )
         }
     }
 
@@ -67,3 +100,4 @@ object PeriodComparison {
             data?.dailyScores?.get(date)?.takeIf { it > 0 }
         }
 }
+

@@ -40,6 +40,14 @@ object TrackingContract {
 
         /** 실제 모델이 없어 mock 수면단계로 측정 중/완료됐는지. 내부테스트 안전배지 표시용. */
         val isMockData: Boolean = false,
+
+        /**
+         * 측정은 끝났지만(리포트 저장 완료) 기상 알람만 기다리는 "알람 대기 모드". 기상 시각 전에
+         * 측정 종료를 눌렀거나 알람을 켠 채로 끝냈을 때 들어간다. 알람을 끄면 풀린다.
+         */
+        val isAlarmStandby: Boolean = false,
+        /** 배터리가 부족해 수면 분석(마이크·센서)을 멈추고 알람만 지키는 중. */
+        val isLowBatteryMode: Boolean = false,
     )
 
     /** 측정 화면이 TrackingViewModel에 보낼 수 있는 요청들. */

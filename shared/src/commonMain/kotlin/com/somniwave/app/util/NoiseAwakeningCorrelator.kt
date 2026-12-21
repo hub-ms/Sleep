@@ -92,7 +92,8 @@ object NoiseAwakeningCorrelator {
         val noiseTimestamps = data.environmentHistory.mapIndexed { index, snapshot ->
             val fraction = if (data.environmentHistory.size == 1) 0.0
                 else index.toDouble() / (data.environmentHistory.size - 1)
-            (sessionStart + totalSpan * fraction) to snapshot.noise
+            // 30초 평균이 짧은 소리(문 닫힘 등)를 묽히지 않게 구간 최댓값으로 스파이크를 본다.
+            (sessionStart + totalSpan * fraction) to (snapshot.peak ?: snapshot.noise)
         }
 
         // 맨 앞 AWAKE는 입면 지연(아직 잠들기 전)이라 "각성"이 아니다 — 두 번째 구간부터만 본다.

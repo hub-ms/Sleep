@@ -48,3 +48,7 @@ UPDATE SleepMusicEntity SET category = ? WHERE musicName = ?;
 
 deleteMusicNotIn:
 DELETE FROM SleepMusicEntity WHERE musicName NOT IN ?;
+
+
+markMusicFavorite:
+UPDATE SleepMusicEntity SET isFavorite = 1 WHERE musicName = ?;

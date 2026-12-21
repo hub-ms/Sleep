@@ -30,10 +30,8 @@ import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
 import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -88,6 +86,7 @@ import com.somniwave.app.resources.common_cancel
 import com.somniwave.app.resources.home_recommended_music_title
 import com.somniwave.app.resources.home_recommended_effect_note
 import com.somniwave.app.resources.home_recommended_effect_small_sample
+import com.somniwave.app.resources.home_sleep_setting_short
 import com.somniwave.app.resources.ic_alarm
 import com.somniwave.app.resources.ic_bookmark_filled
 import com.somniwave.app.resources.ic_bookmark_outlined
@@ -96,6 +95,7 @@ import com.somniwave.app.resources.ic_music
 import com.somniwave.app.resources.ic_profile
 import com.somniwave.app.resources.ic_graph
 import com.somniwave.app.resources.ic_moon
+import com.somniwave.app.resources.ic_pencil
 import com.somniwave.app.resources.ic_timer
 import com.somniwave.app.resources.music_category_empty
 import com.somniwave.app.resources.music_favorite_add
@@ -112,8 +112,6 @@ import com.somniwave.app.resources.tab_mypage
 import com.somniwave.app.resources.tab_report
 import com.somniwave.app.ui.alarm.AlarmContract
 import com.somniwave.app.ui.alarm.AlarmStatusCard
-import com.somniwave.app.ui.alarm.SleepSettingBadge
-import com.somniwave.app.ui.alarm.PillBadge
 import com.somniwave.app.ui.component.CARD_HEIGHT
 import com.somniwave.app.ui.component.CurrentMusicCard
 import com.somniwave.app.ui.component.FavoriteBookmarkButton
@@ -121,6 +119,7 @@ import com.somniwave.app.ui.component.FavoriteBookmarkIcon
 import com.somniwave.app.ui.component.CustomDialog
 import com.somniwave.app.ui.component.DialogAction
 import com.somniwave.app.ui.component.MusicTimerSheetContent
+import com.somniwave.app.ui.component.PillBadge
 import com.somniwave.app.ui.component.SelectableTabGroup
 import com.somniwave.app.ui.component.SleepBottomSheet
 import com.somniwave.app.ui.music.MusicContract
@@ -195,8 +194,7 @@ fun HomeContent(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
+                .fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
@@ -211,8 +209,9 @@ fun HomeContent(
                     alarmState = alarmState,
                     outerPadding = PaddingValues(start = 8.dp, top = 8.dp, end = 8.dp),
                 )
-                // 수면 설정으로 가는 버튼은 알람 카드 바로 아래 가운데.
-                SleepSettingBadge(
+                PillBadge(
+                    text = stringResource(Res.string.home_sleep_setting_short),
+                    icon = painterResource(Res.drawable.ic_pencil),
                     onClick = onNavigateToSleepSetting,
                     modifier = Modifier.padding(horizontal = 8.dp),
                 )
@@ -301,7 +300,7 @@ private fun RecommendedMusicSection(
             )
         }
         LazyRow(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
             contentPadding = PaddingValues(horizontal = 4.dp),
         ) {
             // 🎨 UI/UX 개편: "좌우로 더 있다는 힌트" — 고정 150dp 카드는 화면 폭에 따라
@@ -395,9 +394,9 @@ fun MusicBrowserSection(
                     .fillMaxWidth()
                     .weight(1f),
                 columns = StaggeredGridCells.Fixed(2),
-                verticalItemSpacing = 16.dp,
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                contentPadding = PaddingValues(bottom = 16.dp)
+                verticalItemSpacing = 8.dp,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                contentPadding = PaddingValues(bottom = 8.dp)
             ) {
                 items(filteredMusicList) { music ->
                     MusicCompactCard(
@@ -569,7 +568,7 @@ private fun MusicListItem(
             }
             .padding(8.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,
@@ -614,15 +613,6 @@ private fun MusicListItem(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // 재생 설정(타이머)은 고른 곡에만 적용된다 — 고르지 않은 곡은 시계를 흐리게 보여 준다.
-                IconButton(onClick = onOpenTimerSettings) {
-                    Icon(
-                        painter = painterResource(Res.drawable.ic_timer),
-                        contentDescription = stringResource(Res.string.music_timer_settings),
-                        tint = if (isSelected) primary else primary.copy(0.4f),
-                        modifier = Modifier.size(IconSize.Default)
-                    )
-                }
                 IconButton(onClick = { onToggleFavorite(music) }) {
                     FavoriteBookmarkIcon(isFavorite = music.isFavorite)
                 }
@@ -631,7 +621,7 @@ private fun MusicListItem(
     }
 }
 
-/** 음악 탭·측정 화면 음악 페이지의 카테고리. 뇌파는 프리미엄 측정 중 자동으로 겹치므로 탭으로 두지 않는다. */
+/** 음악 탭·측정 화면 음악 페이지에 노출하는 카테고리. 뇌파 카테고리는 목록에서 제외한다. */
 private val MUSIC_TAB_CATEGORIES = listOf(
     MusicCategory.FAVORITE,
     MusicCategory.NATURE,
@@ -902,13 +892,15 @@ fun CustomBottomTabBar(
             val iconColor =
                 if (homeState.selectedTab == tab.key) primary else SleepTheme.textTertiary
             Column(
-                modifier = Modifier.weight(1f),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxSize()
+                    .clickable { onBottomTabSelected(tab.key) },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
                 Box(
-                    modifier = Modifier.clickable { onBottomTabSelected(tab.key) }
-                        .size(IconSize.Default),
+                    modifier = Modifier.size(IconSize.Default),
                     contentAlignment = Alignment.Center
                 ) {
                     if (homeState.selectedTab == tab.key) {

@@ -1,42 +1,5 @@
 package com.somniwave.app.ui.report
 
-import com.somniwave.app.ui.theme.body
-import com.somniwave.app.ui.theme.title
-import androidx.compose.material3.Surface
-import com.somniwave.app.resources.report_interpret_hours_minutes
-import com.somniwave.app.resources.report_interpret_hours
-import com.somniwave.app.resources.report_interpret_minutes
-import com.somniwave.app.resources.report_interpret_vs_prev_same
-import com.somniwave.app.resources.report_interpret_vs_prev_down
-import com.somniwave.app.resources.report_interpret_vs_prev_up
-import com.somniwave.app.resources.report_interpret_prev_month
-import com.somniwave.app.resources.report_interpret_prev_week
-import com.somniwave.app.resources.report_interpret_best_worst
-import com.somniwave.app.resources.report_interpret_trend_flat
-import com.somniwave.app.resources.report_interpret_trend_down
-import com.somniwave.app.resources.report_interpret_trend_up
-import com.somniwave.app.resources.report_interpret_latency
-import com.somniwave.app.resources.report_interpret_sleep_short
-import com.somniwave.app.resources.report_interpret_sleep_enough
-import com.somniwave.app.resources.report_interpret_month_title
-import com.somniwave.app.resources.report_interpret_week_title
-import com.somniwave.app.resources.report_interpret_focus_intro
-import com.somniwave.app.resources.report_interpret_topic_sleep
-import com.somniwave.app.resources.report_interpret_topic_latency
-import com.somniwave.app.resources.report_interpret_topic_wake
-import com.somniwave.app.resources.report_interpret_topic_noise
-import com.somniwave.app.resources.report_interpret_topic_deep
-import com.somniwave.app.resources.report_interpret_topic_regularity
-import com.somniwave.app.resources.report_interpret_wake
-import com.somniwave.app.resources.report_interpret_noise
-import com.somniwave.app.resources.report_interpret_noise_quiet
-import com.somniwave.app.resources.report_interpret_deep
-import com.somniwave.app.resources.report_interpret_deep_up
-import com.somniwave.app.resources.report_interpret_deep_down
-import com.somniwave.app.resources.report_interpret_regular
-import com.somniwave.app.resources.report_interpret_irregular
-import androidx.compose.ui.text.drawText
-import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -44,38 +7,71 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.somniwave.app.resources.Res
-import com.somniwave.app.resources.report_interpret_next_week
-import com.somniwave.app.resources.report_interpret_next_month
-import com.somniwave.app.resources.report_interpret_goal_more_sleep
+import com.somniwave.app.resources.report_interpret_best_worst
+import com.somniwave.app.resources.report_interpret_deep
+import com.somniwave.app.resources.report_interpret_deep_down
+import com.somniwave.app.resources.report_interpret_deep_up
+import com.somniwave.app.resources.report_interpret_focus_intro
 import com.somniwave.app.resources.report_interpret_goal_faster_onset
 import com.somniwave.app.resources.report_interpret_goal_fewer_wakes
+import com.somniwave.app.resources.report_interpret_goal_keep
+import com.somniwave.app.resources.report_interpret_goal_more_sleep
 import com.somniwave.app.resources.report_interpret_goal_quieter
 import com.somniwave.app.resources.report_interpret_goal_regular
-import com.somniwave.app.resources.report_interpret_goal_keep
+import com.somniwave.app.resources.report_interpret_hours_minutes
+import com.somniwave.app.resources.report_interpret_irregular
+import com.somniwave.app.resources.report_interpret_latency
+import com.somniwave.app.resources.report_interpret_minutes
+import com.somniwave.app.resources.report_interpret_month_title
 import com.somniwave.app.resources.report_interpret_next_goal
-import com.somniwave.app.resources.report_premium_lock_period_title
-import com.somniwave.app.ui.component.PremiumLockOverlay
+import com.somniwave.app.resources.report_interpret_next_month
+import com.somniwave.app.resources.report_interpret_next_week
+import com.somniwave.app.resources.report_interpret_noise
+import com.somniwave.app.resources.report_interpret_noise_quiet
+import com.somniwave.app.resources.report_interpret_prev_month
+import com.somniwave.app.resources.report_interpret_prev_week
+import com.somniwave.app.resources.report_interpret_regular
+import com.somniwave.app.resources.report_interpret_sleep_enough
+import com.somniwave.app.resources.report_interpret_sleep_short
+import com.somniwave.app.resources.report_interpret_topic_deep
+import com.somniwave.app.resources.report_interpret_topic_latency
+import com.somniwave.app.resources.report_interpret_topic_noise
+import com.somniwave.app.resources.report_interpret_topic_regularity
+import com.somniwave.app.resources.report_interpret_topic_sleep
+import com.somniwave.app.resources.report_interpret_topic_wake
+import com.somniwave.app.resources.report_interpret_trend_down
+import com.somniwave.app.resources.report_interpret_trend_flat
+import com.somniwave.app.resources.report_interpret_trend_up
+import com.somniwave.app.resources.report_interpret_vs_prev_down
+import com.somniwave.app.resources.report_interpret_vs_prev_same
+import com.somniwave.app.resources.report_interpret_vs_prev_up
+import com.somniwave.app.resources.report_interpret_wake
+import com.somniwave.app.resources.report_interpret_week_title
+import com.somniwave.app.resources.report_metric_sleep_score
 import com.somniwave.app.resources.report_period_compare_month_title
 import com.somniwave.app.resources.report_period_compare_no_prev
 import com.somniwave.app.resources.report_period_compare_week_title
@@ -90,30 +86,22 @@ import com.somniwave.app.resources.report_period_prev_month
 import com.somniwave.app.resources.report_period_prev_week
 import com.somniwave.app.resources.report_period_trend_empty
 import com.somniwave.app.resources.report_period_trend_selected_score
-import com.somniwave.app.resources.report_metric_sleep_score
+import com.somniwave.app.resources.report_premium_lock_period_title
+import com.somniwave.app.ui.component.ChartStyle
+import com.somniwave.app.ui.component.PremiumLockOverlay
 import com.somniwave.app.ui.theme.SleepTheme
 import com.somniwave.app.ui.theme.body
 import com.somniwave.app.ui.theme.caption
+import com.somniwave.app.ui.theme.title
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.plus
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.abs
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Size
-import com.somniwave.app.ui.component.ChartStyle
-import com.somniwave.app.ui.component.UnitText
 import kotlin.math.roundToInt
 
-/** 기간 인사이트의 기간. 리포트 상단 탭(이번 주 / 이번 달)이 정한다. */
 enum class InsightPeriod { WEEK, MONTH }
 
-/**
- * 이번 주·이번 달 카드의 "수면 점수 추세" 영역. 예전 점수 막대그래프 자리에 들어간다.
- *
- * 꺾은선 추세 그래프는 모두에게 보여 준다. 지난 주/지난 달 비교 막대는 [PeriodComparisonSection] 으로
- * 분리해 카드 맨 아래(잠들기까지 그래프 밑)에 둔다.
- */
 @Composable
 fun PeriodInsightSection(
     period: InsightPeriod,
@@ -124,7 +112,7 @@ fun PeriodInsightSection(
     monthData: ReportContract.ReportData?,
     prevMonthData: ReportContract.ReportData?,
 ) {
-    val (start, days, current, previous) = when (period) {
+    val (start, days, current, _) = when (period) {
         InsightPeriod.WEEK -> PeriodInput(weekStartDate, 7, weekData, prevWeekData)
         InsightPeriod.MONTH -> {
             val monthStart = LocalDate(selectedDate.year, selectedDate.month, 1)
@@ -135,10 +123,7 @@ fun PeriodInsightSection(
     val series = remember(current, start, days) { PeriodComparison.dailyScoreSeries(current, start, days) }
     val selectedScore = current?.dailyScores?.get(selectedDate)?.takeIf { it > 0 }
     val average = series.filterNotNull().takeIf { it.isNotEmpty() }?.average()
-    val trendTitle = stringResource(
-        if (period == InsightPeriod.WEEK) Res.string.report_metric_sleep_score
-        else Res.string.report_metric_sleep_score
-    )
+    val trendTitle = stringResource(Res.string.report_metric_sleep_score)
 
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -151,30 +136,36 @@ fun PeriodInsightSection(
         ) {
             Text(
                 text = trendTitle,
-                style = MaterialTheme.typography.body,
+                style = MaterialTheme.typography.title,
                 color = SleepTheme.textPrimary,
             )
             selectedScore?.let {
-                UnitText(text = stringResource(Res.string.report_period_trend_selected_score, it))
+                ReportMetricValueText(text = stringResource(Res.string.report_period_trend_selected_score, it))
             }
         }
-        ScoreTrendChart(series = series, start = start, average = average, selectedIndex = (selectedDate.toEpochDays() - start.toEpochDays()).toInt())
+        ScoreTrendChart(
+            series = series,
+            start = start,
+            average = average,
+            selectedIndex = (selectedDate.toEpochDays() - start.toEpochDays()).toInt()
+        )
     }
 }
 
-/**
- * 프리미엄의 "지난 주/지난 달과 비교" 막대. 주간·월간 카드의 맨 아래(잠들기까지 그래프 밑)에 둔다.
- */
 @Composable
 fun PeriodComparisonSection(
     period: InsightPeriod,
     current: ReportContract.ReportData?,
     previous: ReportContract.ReportData?,
+    useReferenceRanges: Boolean = false,
+    targetSleepMinutes: Int = 450,
 ) {
-    val rows = remember(current, previous) { PeriodComparison.build(current, previous) }
+    val rows = remember(current, previous, useReferenceRanges, targetSleepMinutes) {
+        PeriodComparison.build(current, previous, useReferenceRanges, targetSleepMinutes)
+    }
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         SectionTitle(
             stringResource(
@@ -182,17 +173,10 @@ fun PeriodComparisonSection(
                 else Res.string.report_period_compare_month_title
             )
         )
-        ComparisonBars(rows = rows, period = period)
+        ComparisonBars(rows = rows, period = period, useReferenceRanges = useReferenceRanges)
     }
 }
 
-/**
- * 무료 사용자(비회원 포함)에게 이번 주·이번 달 탭에서 보여 주는 프리미엄 잠금 카드.
- *
- * 프리미엄이면 이 자리에 "지난 기간과 비교" 막대와 [PeriodInterpretationCard] 가 나온다. 무료에게는
- * 무엇을 받는지 보이도록 예시 비교 막대를 흐리게 깔고, 누르면 [onUnlockClick](페이월)로 보낸다.
- * 예시 값은 실제 기록이 아니라 고정값이다 — 흐림 너머로 숫자가 비쳐도 사용자 기록으로 오해하지 않게.
- */
 @Composable
 fun PeriodPremiumLockCard(period: InsightPeriod, onUnlockClick: () -> Unit) {
     PremiumLockOverlay(
@@ -208,7 +192,7 @@ fun PeriodPremiumLockCard(period: InsightPeriod, onUnlockClick: () -> Unit) {
         ) {
             Column(
                 modifier = Modifier.padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 SectionTitle(
                     stringResource(
@@ -226,7 +210,7 @@ private val LOCKED_SAMPLE_ROWS = listOf(
     PeriodComparison.Row(PeriodComparison.Metric.SLEEP_MINUTES, current = 412.0, previous = 385.0),
     PeriodComparison.Row(PeriodComparison.Metric.SCORE, current = 78.0, previous = 71.0),
     PeriodComparison.Row(PeriodComparison.Metric.LATENCY_MINUTES, current = 14.0, previous = 22.0),
-    PeriodComparison.Row(PeriodComparison.Metric.DEEP_MINUTES, current = 82.0, previous = 70.0),
+    PeriodComparison.Row(PeriodComparison.Metric.DEEP_RATIO, current = 19.0, previous = 16.0),
     PeriodComparison.Row(PeriodComparison.Metric.WAKE_COUNT, current = 2.0, previous = 3.0),
 )
 
@@ -247,10 +231,6 @@ private data class PeriodInput(
     val previous: ReportContract.ReportData?,
 )
 
-/**
- * 일별 점수 막대 + 평균 점선. 아래 "잠들기까지" 그래프와 같은 막대 모양(primary, 12dp, 둥근 끝)이고,
- * 평균선은 위 "수면시간" 그래프의 평균 취침선과 같은 모양이다. 기록 없는 날은 비워 둔다.
- */
 @Composable
 private fun ScoreTrendChart(series: List<Int?>, start: LocalDate, average: Double?, selectedIndex: Int) {
     if (average == null) {
@@ -265,8 +245,6 @@ private fun ScoreTrendChart(series: List<Int?>, start: LocalDate, average: Doubl
     val gridColor = ChartStyle.gridColor
     val avgColor = SleepTheme.primary
 
-    // 위 막대 그래프(수면시간·잠들기까지)와 같은 20/80 배치: 왼쪽 20% 에 y축 라벨(0·50·100),
-    // 오른쪽 80% 에 하루당 같은 칸을 주고 칸 가운데에 점을 찍어 막대와 세로선이 맞게 한다.
     val textMeasurer = rememberTextMeasurer()
     val labelStyle = MaterialTheme.typography.caption.copy(color = SleepTheme.textTertiary)
     val xLabelIndices = remember(series.size) {
@@ -296,15 +274,25 @@ private fun ScoreTrendChart(series: List<Int?>, start: LocalDate, average: Doubl
         series.forEachIndexed { i, score ->
             if (score == null) return@forEachIndexed
             val top = y(score)
+            val barTopLeft = Offset(x(i) - barWidthPx / 2f, top)
+            val barSize = Size(barWidthPx, (chartHeight - top).coerceAtLeast(1f))
             drawRoundRect(
                 color = barColor,
-                topLeft = Offset(x(i) - barWidthPx / 2f, top),
-                size = Size(barWidthPx, (chartHeight - top).coerceAtLeast(1f)),
+                topLeft = barTopLeft,
+                size = barSize,
                 cornerRadius = CornerRadius(16.dp.toPx()),
                 alpha = if (i == selectedIndex) 1f else 0.85f,
             )
+            if (i == selectedIndex) {
+                drawRoundRect(
+                    color = Color.White,
+                    topLeft = barTopLeft,
+                    size = barSize,
+                    cornerRadius = CornerRadius(16.dp.toPx()),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
+                )
+            }
         }
-        // 평균선은 막대 위에 그려야 가려지지 않는다.
         drawLine(
             color = avgColor,
             start = Offset(axisEndX, y(average)),
@@ -312,20 +300,24 @@ private fun ScoreTrendChart(series: List<Int?>, start: LocalDate, average: Doubl
             strokeWidth = ChartStyle.averageStroke.toPx(),
             pathEffect = ChartStyle.averageDash,
         )
-        // x축 날짜: 일주일이면 매일, 한 달이면 1·8·15·22·29번째 날(막대 그래프와 같은 자리).
         xLabelIndices.forEach { i ->
             val d = start.plus(i, DateTimeUnit.DAY)
-            // 위 막대 그래프와 같은 표기(날짜 숫자만). "10/26" 처럼 쓰면 일주일 라벨이 서로 붙었다.
             val text = d.day.toString()
+            val isSelected = (i == selectedIndex)
             val measured = textMeasurer.measure(text, labelStyle)
-            drawText(measured, topLeft = Offset(x(i) - measured.size.width / 2f, chartHeight + 4.dp.toPx()))
+            val labelX = x(i)
+            val labelY = chartHeight + 4.dp.toPx()
+            drawText(measured, topLeft = Offset(labelX - measured.size.width / 2f, labelY))
         }
     }
 }
 
-/** 지표별 지난 기간/이번 기간 가로 막대 두 개와 증감 숫자. */
 @Composable
-private fun ComparisonBars(rows: List<PeriodComparison.Row>, period: InsightPeriod) {
+private fun ComparisonBars(
+    rows: List<PeriodComparison.Row>,
+    period: InsightPeriod,
+    useReferenceRanges: Boolean = false,
+) {
     if (rows.isEmpty()) {
         Text(
             text = stringResource(Res.string.report_period_trend_empty),
@@ -340,19 +332,20 @@ private fun ComparisonBars(rows: List<PeriodComparison.Row>, period: InsightPeri
     val prevLabel = stringResource(
         if (period == InsightPeriod.WEEK) Res.string.report_period_prev_week else Res.string.report_period_prev_month
     )
-    // 범례
-    Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-        LegendDot(SleepTheme.primary, currentLabel)
-        LegendDot(SleepTheme.textPrimary.copy(alpha = 0.3f), prevLabel)
+    if (!useReferenceRanges) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            LegendDot(SleepTheme.primary, currentLabel)
+            LegendDot(SleepTheme.textPrimary.copy(alpha = 0.3f), prevLabel)
+        }
     }
-    if (rows.all { it.previous == null }) {
+    if (useReferenceRanges) {
         Text(
-            text = stringResource(Res.string.report_period_compare_no_prev),
+            text = "아직 기간이 끝나지 않아 각 지표를 권장 범위와 비교해요.",
             style = MaterialTheme.typography.caption,
             color = SleepTheme.textSecondary,
         )
     }
-    rows.forEach { row -> ComparisonBarRow(row) }
+    rows.forEach { row -> ComparisonBarRow(row, useReferenceRanges) }
 }
 
 @Composable
@@ -364,17 +357,32 @@ private fun LegendDot(color: Color, label: String) {
 }
 
 @Composable
-private fun ComparisonBarRow(row: PeriodComparison.Row) {
+private fun ComparisonBarRow(row: PeriodComparison.Row, useReferenceRanges: Boolean = false) {
     val label = stringResource(
         when (row.metric) {
             PeriodComparison.Metric.SLEEP_MINUTES -> Res.string.report_period_metric_sleep
             PeriodComparison.Metric.SCORE -> Res.string.report_period_metric_score
             PeriodComparison.Metric.LATENCY_MINUTES -> Res.string.report_period_metric_latency
-            PeriodComparison.Metric.DEEP_MINUTES -> Res.string.report_period_metric_deep
+            PeriodComparison.Metric.DEEP_RATIO -> Res.string.report_period_metric_deep
             PeriodComparison.Metric.WAKE_COUNT -> Res.string.report_period_metric_wake
         }
     )
-    val maxValue = maxOf(row.current, row.previous ?: 0.0).takeIf { it > 0 } ?: 1.0
+    val referenceMaximum = if (useReferenceRanges) when (row.metric) {
+        PeriodComparison.Metric.SLEEP_MINUTES -> 540.0
+        PeriodComparison.Metric.LATENCY_MINUTES -> 50.0
+        PeriodComparison.Metric.DEEP_RATIO -> 23.0
+        PeriodComparison.Metric.WAKE_COUNT -> 6.0
+        PeriodComparison.Metric.SCORE -> 100.0
+    } else 0.0
+    val range = referenceBounds(row.metric)
+    val maxValue = maxOf(row.current, row.previous ?: 0.0, referenceMaximum, range?.second ?: 0.0).takeIf { it > 0 } ?: 1.0
+    val isInsideRecommendedRange = range?.let { row.current in it.first..it.second } ?: true
+    val currentBarColor = if (useReferenceRanges && range != null) {
+        if (isInsideRecommendedRange) SleepTheme.primary else SleepTheme.error
+    } else SleepTheme.primary
+    val displayedValue = if (row.metric == PeriodComparison.Metric.SLEEP_MINUTES && row.targetRatioPercent != null) {
+        "${row.targetRatioPercent}% 목표 대비"
+    } else formatMetric(row.metric, row.current)
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -383,79 +391,145 @@ private fun ComparisonBarRow(row: PeriodComparison.Row) {
                 color = SleepTheme.textSecondary,
                 modifier = Modifier.weight(1f),
             )
-            Text(
-                text = formatMetric(row.metric, row.current),
-                style = MaterialTheme.typography.body,
-                color = SleepTheme.textPrimary,
+            ReportMetricValueText(
+                text = displayedValue,
             )
             row.delta?.let { d ->
-                Text(
+                ReportMetricValueText(
                     text = formatDelta(row.metric, d),
-                    style = MaterialTheme.typography.caption,
-                    color = SleepTheme.textSecondary,
                     textAlign = TextAlign.End,
                     modifier = Modifier.padding(start = 8.dp).width(64.dp),
                 )
+            } ?: row.referenceRange?.let { reference ->
+                Text(
+                    text = reference,
+                    style = MaterialTheme.typography.caption,
+                    color = SleepTheme.textSecondary,
+                    modifier = Modifier.padding(start = 8.dp),
+                )
             }
         }
-        Bar(fraction = (row.current / maxValue).toFloat(), color = SleepTheme.primary)
-        row.previous?.let { Bar(fraction = (it / maxValue).toFloat(), color = SleepTheme.textPrimary.copy(alpha = 0.3f)) }
+        if (useReferenceRanges) {
+            ReferenceRangeBar(
+                fraction = (row.current / maxValue).toFloat(),
+                color = currentBarColor,
+                lower = range?.first,
+                upper = range?.second,
+                maxValue = maxValue,
+            )
+        } else {
+            Bar(fraction = (row.current / maxValue).toFloat(), color = currentBarColor)
+            row.previous?.let { Bar(fraction = (it / maxValue).toFloat(), color = SleepTheme.textPrimary.copy(alpha = 0.3f)) }
+        }
     }
 }
+
+private val PERIOD_GRAPH_BAR_HEIGHT = 32.dp // VerticalTimeline 의 NODE_SIZE(32dp)와 동일
 
 @Composable
 private fun Bar(fraction: Float, color: Color) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(8.dp)
+            .height(PERIOD_GRAPH_BAR_HEIGHT)
             .clip(RoundedCornerShape(50))
             .background(SleepTheme.textPrimary.copy(alpha = 0.06f))
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth(fraction.coerceIn(0.02f, 1f))
-                .height(8.dp)
+                .height(PERIOD_GRAPH_BAR_HEIGHT)
                 .clip(RoundedCornerShape(50))
                 .background(color)
         )
     }
 }
 
+private fun referenceBounds(metric: PeriodComparison.Metric): Pair<Double, Double>? = when (metric) {
+    PeriodComparison.Metric.SLEEP_MINUTES -> 420.0 to 540.0
+    PeriodComparison.Metric.LATENCY_MINUTES -> 0.0 to 10.0
+    PeriodComparison.Metric.DEEP_RATIO -> 13.0 to 23.0
+    PeriodComparison.Metric.WAKE_COUNT -> 0.0 to 1.0
+    PeriodComparison.Metric.SCORE -> null
+}
+
+@Composable
+private fun ReferenceRangeBar(
+    fraction: Float,
+    color: Color,
+    lower: Double?,
+    upper: Double?,
+    maxValue: Double,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(PERIOD_GRAPH_BAR_HEIGHT)
+            .clip(RoundedCornerShape(50))
+            .background(SleepTheme.textPrimary.copy(alpha = 0.06f))
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(fraction.coerceIn(0.02f, 1f))
+                .height(PERIOD_GRAPH_BAR_HEIGHT)
+                .clip(RoundedCornerShape(50))
+                .background(color)
+        )
+        val textPrimary = SleepTheme.textPrimary
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val dash = PathEffect.dashPathEffect(floatArrayOf(2.dp.toPx(), 2.dp.toPx()))
+            listOfNotNull(lower, upper).forEach { bound ->
+                val x = (bound / maxValue).toFloat().coerceIn(0f, 1f) * size.width
+                drawLine(
+                    color = textPrimary,
+                    start = Offset(x, 0f),
+                    end = Offset(x, size.height),
+                    strokeWidth = 1.dp.toPx(),
+                    pathEffect = dash,
+                )
+            }
+        }
+    }
+}
+
 private fun formatMetric(metric: PeriodComparison.Metric, value: Double): String = when (metric) {
-    PeriodComparison.Metric.SLEEP_MINUTES, PeriodComparison.Metric.DEEP_MINUTES -> formatMinutes(value)
-    PeriodComparison.Metric.SCORE -> "${value.roundToInt()}점"
-    PeriodComparison.Metric.LATENCY_MINUTES -> "${value.roundToInt()}분"
-    PeriodComparison.Metric.WAKE_COUNT -> "${(value * 10).roundToInt() / 10.0}회"
+    PeriodComparison.Metric.SLEEP_MINUTES,
+    PeriodComparison.Metric.LATENCY_MINUTES -> formatMinutes(value)
+    PeriodComparison.Metric.DEEP_RATIO -> "${formatDecimal(value)}%"
+    PeriodComparison.Metric.SCORE -> "${formatDecimal(value)}점"
+    PeriodComparison.Metric.WAKE_COUNT -> "${value.roundToInt()}회"
 }
 
 private fun formatDelta(metric: PeriodComparison.Metric, delta: Double): String {
     val sign = if (delta > 0) "+" else if (delta < 0) "−" else "±"
     val a = abs(delta)
     val body = when (metric) {
-        PeriodComparison.Metric.SLEEP_MINUTES, PeriodComparison.Metric.DEEP_MINUTES -> formatMinutes(a)
-        PeriodComparison.Metric.SCORE -> "${a.roundToInt()}점"
-        PeriodComparison.Metric.LATENCY_MINUTES -> "${a.roundToInt()}분"
-        PeriodComparison.Metric.WAKE_COUNT -> "${(a * 10).roundToInt() / 10.0}회"
+        PeriodComparison.Metric.SLEEP_MINUTES,
+        PeriodComparison.Metric.LATENCY_MINUTES -> formatMinutes(a)
+        PeriodComparison.Metric.DEEP_RATIO -> "${formatDecimal(a)}%"
+        PeriodComparison.Metric.SCORE -> "${formatDecimal(a)}점"
+        PeriodComparison.Metric.WAKE_COUNT -> "${a.roundToInt()}회"
     }
     return sign + body
 }
 
 private fun formatMinutes(minutes: Double): String {
-    val total = minutes.roundToInt()
-    val h = total / 60
-    val m = total % 60
-    return when {
-        h == 0 -> "${m}분"
-        m == 0 -> "${h}시간"
-        else -> "${h}시간 ${m}분"
+    // 평균 분은 정수로 반올림하고, 60분 이상은 항상 시·분으로 표시한다.
+    val totalMinutes = minutes.coerceAtLeast(0.0).roundToInt()
+    val hours = totalMinutes / 60
+    val remainingMinutes = totalMinutes % 60
+    return if (hours == 0) "${remainingMinutes}분" else "${hours}시간 ${remainingMinutes}분"
+}
+
+private fun formatDecimal(value: Double): String {
+    val rounded = kotlin.math.round(value * 10.0) / 10.0
+    return if (kotlin.math.abs(rounded - rounded.toLong().toDouble()) < 0.0001) {
+        rounded.toLong().toString()
+    } else {
+        rounded.toString()
     }
 }
 
-/**
- * 프리미엄 "수면 풀이" 카드 — 이번 주/이번 달 그래프 세 개 아래 별도 카드로, 그래프가 말하는 바를 문장으로 풀어 준다.
- * 문장 규칙은 [PeriodInsightWriter]. 무료 사용자에게는 호출부에서 보여 주지 않는다.
- */
 @Composable
 fun PeriodInterpretationCard(
     period: InsightPeriod,
@@ -464,7 +538,6 @@ fun PeriodInterpretationCard(
     current: ReportContract.ReportData?,
     previous: ReportContract.ReportData?,
     goalMinutes: Int,
-    /** 온보딩 설문의 고민 보기 key 들과 바라는 변화 key. 이 답에 맞춰 풀이 순서가 바뀐다. */
     concernKeys: List<String> = emptyList(),
     desiredChangeKey: String? = null,
 ) {
@@ -486,48 +559,83 @@ fun PeriodInterpretationCard(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = stringResource(
                     if (period == InsightPeriod.WEEK) Res.string.report_interpret_week_title
                     else Res.string.report_interpret_month_title
                 ),
-                style = MaterialTheme.typography.body,
+                style = MaterialTheme.typography.title,
                 color = SleepTheme.textPrimary,
             )
-            // 글머리표 목록 대신 이어지는 문단으로 읽히게 한다. 풀이는 한 문단, 다음 기간 목표는 따로 한 문단.
-            val texts = lines.map { line -> line to interpretText(line, period) }
-            val body = texts.filter { it.first !is PeriodInsightWriter.Line.NextGoal }.joinToString(" ") { it.second }
-            val goal = texts.firstOrNull { it.first is PeriodInsightWriter.Line.NextGoal }?.second
-            if (body.isNotEmpty()) {
-                Text(text = body, style = MaterialTheme.typography.body, color = SleepTheme.textSecondary)
+            val variationSeed = (selectedDate.day + selectedDate.month.ordinal) % 3
+            val texts = lines.map { line -> line to interpretText(line, period, variationSeed) }
+            val goal = texts.firstOrNull { it.first is PeriodInsightWriter.Line.NextGoal }
+            texts.filter { it.first !is PeriodInsightWriter.Line.NextGoal }.forEach { (line, message) ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Text("•", style = MaterialTheme.typography.body, color = SleepTheme.primary)
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.body,
+                        color = SleepTheme.textSecondary,
+                    )
+                }
             }
-            if (goal != null) {
-                Text(text = goal, style = MaterialTheme.typography.body, color = SleepTheme.textSecondary)
+            goal?.let { (_, message) ->
+                Text(
+                    text = message,
+                    style = MaterialTheme.typography.body,
+                    color = SleepTheme.textSecondary,
+                )
             }
         }
     }
 }
 
 @Composable
-private fun interpretText(line: PeriodInsightWriter.Line, period: InsightPeriod): String = when (line) {
+private fun interpretText(
+    line: PeriodInsightWriter.Line,
+    period: InsightPeriod,
+    variation: Int = 0,
+): String = when (line) {
+    is PeriodInsightWriter.Line.InsufficientRecords -> {
+        val periodName = if (line.isMonth) "이번 달" else "이번 주"
+        when (variation) {
+            0 -> "$periodName 기록이 ${if (line.isMonth) 7 else 3}일 이상 쌓이면 수면 흐름을 더 자세히 살펴볼 수 있어요. 지금은 ${line.recordedDays}일 기록되어 있어요."
+            1 -> "조금 더 기록이 모이면 $periodName 수면 풀이를 보여드릴게요. 현재까지 ${line.recordedDays}일의 기록이 있어요."
+            else -> "$periodName 수면 풀이를 준비하고 있어요. ${line.recordedDays}일 더 기록이 쌓이면 더 풍부하게 살펴볼 수 있어요."
+        }
+    }
     is PeriodInsightWriter.Line.SleepVsGoal -> {
         val avg = hoursMinutes(line.avgMinutes)
         val goal = hoursMinutes(line.goalMinutes)
-        when {
-            line.diffMinutes >= 0 ->
-                stringResource(Res.string.report_interpret_sleep_enough, avg, goal)
+        val goalPercent = if (line.goalMinutes > 0) (line.avgMinutes * 100.0 / line.goalMinutes).roundToInt() else 0
+        val comparison = when {
+            line.diffMinutes >= 0 -> stringResource(Res.string.report_interpret_sleep_enough, avg, goal)
             else -> stringResource(Res.string.report_interpret_sleep_short, avg, goal, hoursMinutes(-line.diffMinutes))
         }
+        val ratio = when (variation) {
+            0 -> "목표의 ${goalPercent}%예요."
+            1 -> "설정한 목표 수면 시간의 ${goalPercent}%에 해당해요."
+            else -> "목표 수면 시간과 비교하면 ${goalPercent}%예요."
+        }
+        "$comparison $ratio"
     }
-    is PeriodInsightWriter.Line.Latency -> stringResource(
-        Res.string.report_interpret_latency,
-        line.avgMinutes,
-        line.worstDate.month.ordinal + 1,
-        line.worstDate.day,
-        line.worstMinutes,
-    )
+    is PeriodInsightWriter.Line.Latency -> {
+        val detail = stringResource(
+            Res.string.report_interpret_latency,
+            hoursMinutes(line.avgMinutes),
+            line.worstDate.month.ordinal + 1,
+            line.worstDate.day,
+            hoursMinutes(line.worstMinutes),
+        )
+        if (variation == 1) "잠드는 데 걸린 시간을 살펴보면, $detail" else detail
+    }
     is PeriodInsightWriter.Line.ScoreTrend -> {
         val head = when (line.trend) {
             1 -> stringResource(Res.string.report_interpret_trend_up, line.changePoints)
@@ -550,9 +658,8 @@ private fun interpretText(line: PeriodInsightWriter.Line, period: InsightPeriod)
             else -> stringResource(Res.string.report_interpret_vs_prev_same, prev)
         }
     }
-    is PeriodInsightWriter.Line.FocusIntro -> stringResource(
-        Res.string.report_interpret_focus_intro,
-        stringResource(
+    is PeriodInsightWriter.Line.FocusIntro -> {
+        val topic = stringResource(
             when (line.topic) {
                 PeriodInsightWriter.Topic.SLEEP -> Res.string.report_interpret_topic_sleep
                 PeriodInsightWriter.Topic.LATENCY -> Res.string.report_interpret_topic_latency
@@ -561,18 +668,35 @@ private fun interpretText(line: PeriodInsightWriter.Line, period: InsightPeriod)
                 PeriodInsightWriter.Topic.DEEP -> Res.string.report_interpret_topic_deep
                 PeriodInsightWriter.Topic.REGULARITY -> Res.string.report_interpret_topic_regularity
             }
-        ),
-    )
+        )
+        when (variation) {
+            0 -> "설문에서 알려주신 고민을 바탕으로 ${topic}부터 살펴봤어요."
+            1 -> "${topic} 흐름을 먼저 정리해 봤어요. 평소의 고민과 바람을 참고했어요."
+            else -> "말씀해 주신 수면 목표에 맞춰 ${topic}을(를) 중심으로 살펴봤어요."
+        }
+    }
     is PeriodInsightWriter.Line.WakeCount -> stringResource(
         Res.string.report_interpret_wake,
-        "${line.avgTimesTenths / 10}.${line.avgTimesTenths % 10}",
+        (line.avgTimesTenths / 10.0).roundToInt().toString(),
         line.worstDate.month.ordinal + 1,
         line.worstDate.day,
         line.worstCount,
     )
-    is PeriodInsightWriter.Line.Noise ->
-        if (line.loudNights > 0) stringResource(Res.string.report_interpret_noise, line.avgDb, line.loudNights)
-        else stringResource(Res.string.report_interpret_noise_quiet, line.avgDb)
+    is PeriodInsightWriter.Line.Noise -> {
+        if (line.loudNights > 0) {
+            when (variation) {
+                0 -> "밤사이 평균 소음은 ${line.avgDb}dB였고, 45dB를 넘은 날은 ${line.loudNights}일이에요."
+                1 -> "평균 소음은 ${line.avgDb}dB였어요. 기록 중 ${line.loudNights}일은 45dB보다 높았어요."
+                else -> "주변 소음은 평균 ${line.avgDb}dB였고, 조금 더 높게 기록된 밤은 ${line.loudNights}일이에요."
+            }
+        } else {
+            when (variation) {
+                0 -> "밤사이 평균 소음은 ${line.avgDb}dB로 기록됐어요."
+                1 -> "측정된 주변 소음은 평균 ${line.avgDb}dB였어요."
+                else -> "이번 기간의 평균 소음은 ${line.avgDb}dB였어요."
+            }
+        }
+    }
     is PeriodInsightWriter.Line.Deep -> {
         val avg = hoursMinutes(line.avgMinutes)
         val delta = line.deltaVsPreviousMinutes
@@ -580,38 +704,42 @@ private fun interpretText(line: PeriodInsightWriter.Line, period: InsightPeriod)
             if (period == InsightPeriod.WEEK) Res.string.report_interpret_prev_week else Res.string.report_interpret_prev_month
         )
         when {
-            delta == null || delta == 0 -> stringResource(Res.string.report_interpret_deep, avg)
-            delta > 0 -> stringResource(Res.string.report_interpret_deep_up, avg, prev, hoursMinutes(delta))
-            else -> stringResource(Res.string.report_interpret_deep_down, avg, prev, hoursMinutes(-delta))
+            delta == null || delta == 0 -> "깊은 수면으로 분류된 시간은 평균 ${avg}였어요."
+            delta > 0 -> "깊은 수면으로 분류된 시간은 평균 ${avg}로, ${prev}보다 ${hoursMinutes(delta)} 늘었어요."
+            else -> "깊은 수면으로 분류된 시간은 평균 ${avg}로, ${prev}보다 ${hoursMinutes(-delta)} 줄었어요."
         }
     }
-    is PeriodInsightWriter.Line.Regularity ->
-        if (line.spreadMinutes <= 30) stringResource(Res.string.report_interpret_regular, line.spreadMinutes)
-        else stringResource(Res.string.report_interpret_irregular, line.spreadMinutes)
+    is PeriodInsightWriter.Line.Regularity -> when {
+        line.spreadMinutes <= 30 && variation == 1 -> "취침 시각은 평균 ${line.spreadMinutes}분 안에서 비슷하게 이어졌어요."
+        line.spreadMinutes <= 30 -> "취침 시각 차이가 평균 ${line.spreadMinutes}분 정도로 크지 않았어요."
+        variation == 1 -> "취침 시각이 평균 ${line.spreadMinutes}분 정도 달랐어요. 일정한 시간에 잠자리에 들도록 작은 루틴을 만들어 보세요."
+        else -> "취침 시각은 평균 ${line.spreadMinutes}분 정도 오갔어요. 매일 비슷한 준비 순서를 정해 보면 좋아요."
+    }
     is PeriodInsightWriter.Line.NextGoal -> {
-        val next = stringResource(
-            if (period == InsightPeriod.WEEK) Res.string.report_interpret_next_week else Res.string.report_interpret_next_month
-        )
         val action = when (line.goal) {
-            PeriodInsightWriter.Goal.MORE_SLEEP -> stringResource(Res.string.report_interpret_goal_more_sleep, line.value)
-            PeriodInsightWriter.Goal.FASTER_ONSET -> stringResource(Res.string.report_interpret_goal_faster_onset, line.value)
-            PeriodInsightWriter.Goal.FEWER_WAKES -> stringResource(Res.string.report_interpret_goal_fewer_wakes, line.value)
-            PeriodInsightWriter.Goal.QUIETER -> stringResource(Res.string.report_interpret_goal_quieter, line.value)
-            PeriodInsightWriter.Goal.REGULAR_BEDTIME -> stringResource(Res.string.report_interpret_goal_regular, line.value)
-            PeriodInsightWriter.Goal.KEEP -> stringResource(Res.string.report_interpret_goal_keep)
+            PeriodInsightWriter.Goal.MORE_SLEEP -> "평소보다 취침 준비를 ${line.value}분 일찍 시작해 목표 수면 시간에 가까워져 봐요."
+            PeriodInsightWriter.Goal.FASTER_ONSET -> "잠들기 전 30분은 조명을 낮추고 화면 대신 가벼운 읽을거리를 골라, 하루를 천천히 마무리해 봐요."
+            PeriodInsightWriter.Goal.FEWER_WAKES -> "잠자리에 들기 전에 침실 온도와 빛을 편안하게 정리하고, 밤중에 깼던 날의 환경을 살펴봐요."
+            PeriodInsightWriter.Goal.QUIETER -> "창문과 주변 기기의 소리를 확인하고, 편안하게 느껴지는 잔잔한 수면 음악을 골라봐요."
+            PeriodInsightWriter.Goal.REGULAR_BEDTIME -> "취침 알림을 켜고 매일 비슷한 시간에 잠자리에 들 준비를 시작해 봐요."
+            PeriodInsightWriter.Goal.KEEP -> "지금처럼 나에게 편안한 취침·기상 리듬을 이어가 봐요."
         }
-        stringResource(Res.string.report_interpret_next_goal, next, action)
+        val prefix = when (variation) {
+            0 -> if (period == InsightPeriod.WEEK) "다음 주에는" else "다음 달에는"
+            1 -> if (period == InsightPeriod.WEEK) "다가오는 한 주에는" else "다가오는 한 달에는"
+            else -> if (period == InsightPeriod.WEEK) "이번 주에 이어" else "이번 달에 이어"
+        }
+        "$prefix $action"
     }
 }
 
-/** 450 → "7시간 30분", 40 → "40분". */
 @Composable
 private fun hoursMinutes(totalMinutes: Int): String {
     val h = totalMinutes / 60
     val m = totalMinutes % 60
-    return when {
-        h == 0 -> stringResource(Res.string.report_interpret_minutes, m)
-        m == 0 -> stringResource(Res.string.report_interpret_hours, h)
-        else -> stringResource(Res.string.report_interpret_hours_minutes, h, m)
+    return if (h == 0) {
+        stringResource(Res.string.report_interpret_minutes, m)
+    } else {
+        stringResource(Res.string.report_interpret_hours_minutes, h, m)
     }
 }

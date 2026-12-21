@@ -48,29 +48,38 @@ class SleepTrackingService : Service(), KoinComponent {
     companion object {
         const val ACTION_START = "ACTION_START"
         const val ACTION_FINISH = "ACTION_FINISH"
-        /** [WakeAlarmFallbackReceiver]가 백업 알람 fire 시 보내는 액션 — 정상 경로가 죽어 있었을 때만 탄다. */
-        const val ACTION_FALLBACK_WAKE = "ACTION_FALLBACK_WAKE"
         const val EXTRA_SESSION_ID = "EXTRA_SESSION_ID"
         const val EXTRA_DURATION_MILLIS = "EXTRA_DURATION_MILLIS"
         const val EXTRA_MUSIC_NAME = "EXTRA_MUSIC_NAME"
-        const val EXTRA_START_TIME_MILLIS = "EXTRA_START_TIME_MILLIS"
-        const val EXTRA_DURATION_MINUTES = "EXTRA_DURATION_MINUTES"
 
         const val NOTIFICATION_ID = 1001
         const val CHANNEL_ID = "sleep_tracking_channel_v2"
-        /** 기상 알람 전용 고우선순위 알림 채널. */
-        const val ALARM_NOTIFICATION_ID = 1002
-        const val ALARM_CHANNEL_ID = "wake_alarm_channel"
+        private const val DEFAULT_NOTIFICATION_TEXT = "수면을 측정하고 있어요"
+
+        /**
+         * 이 프로세스에서 서비스가 살아 있는지. 백업 알람 리시버가 매니저에 바로 울리라고 할지
+         * (살아 있음), 알림 채널 사운드로 울릴지(죽었음)를 고른다. 프로세스가 죽으면 false 로 돌아간다.
+         */
+        @Volatile
+        var isRunning: Boolean = false
+            private set
     }
+
+    /** 마지막으로 띄운 측정·대기 알림 문구와, 알람 대기 중이라 "알람 끄기" 버튼을 달지. */
+    private var notificationText: String = DEFAULT_NOTIFICATION_TEXT
+    private var notificationStandby: Boolean = false
 
     /** 서비스가 처음 생성될 때 알림 채널을 만들고, 트래킹 매니저에게 알림 갱신/종료 콜백을 등록한다. */
     override fun onCreate() {
         super.onCreate()
         QaLog.log(QaEvent.FGS, "step" to "create", "pid" to Process.myPid())
+        isRunning = true
         createNotificationChannel()
-        createAlarmNotificationChannel()
+        WakeAlarmNotifications.ensureBaseChannels(this)
         trackingManager.attachCallbacks(
-            onNotificationUpdate = {
+            onNotificationUpdate = { text ->
+                notificationText = text
+                notificationStandby = trackingManager.trackingState.value.isAlarmStandby
                 notificationManager.notify(NOTIFICATION_ID, createNotification())
             },
             onRequestStopForeground = {
@@ -80,6 +89,8 @@ class SleepTrackingService : Service(), KoinComponent {
                 stopSelf()
             }
         )
+        // 저배터리 모드: 분석을 멈추고 WakeLock 을 놓아 기상은 루프(깨어 있으면)와 백업 알람에 맡긴다.
+        trackingManager.attachPowerCallbacks(onReleaseWakeLock = { releaseWakeLock() })
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -102,6 +113,8 @@ class SleepTrackingService : Service(), KoinComponent {
                     return START_NOT_STICKY
                 }
                 if (!startForegroundSafely(NOTIFICATION_ID, createNotification(), "sticky_restart")) {
+                    // 측정은 이어 갈 수 없지만 백업 알람은 그대로 남아 있다 — 사용자에게 알린다.
+                    FallbackGuard.backupWakeAt(this)?.let { WakeAlarmNotifications.postInterruptedNotice(this, it) }
                     stopSelf()
                     return START_NOT_STICKY
                 }
@@ -119,6 +132,8 @@ class SleepTrackingService : Service(), KoinComponent {
                     return START_NOT_STICKY
                 }
 
+                notificationText = DEFAULT_NOTIFICATION_TEXT
+                notificationStandby = false
                 if (!startForegroundSafely(NOTIFICATION_ID, createNotification(), "start")) {
                     trackingManager.notifyPermissionDenied()
                     stopSelf()
@@ -142,49 +157,31 @@ class SleepTrackingService : Service(), KoinComponent {
                 QaLog.log(QaEvent.TRACK_STOP, "sessionId" to currentState.sessionId, "step" to "finish_requested")
                 trackingManager.performFinish(musicName)
             }
-            ACTION_FALLBACK_WAKE -> {
-                val sessionId = intent.getStringExtra(EXTRA_SESSION_ID) ?: return START_NOT_STICKY
-                val musicName = intent.getStringExtra(EXTRA_MUSIC_NAME)
-                val startTimeMillis = intent.getLongExtra(EXTRA_START_TIME_MILLIS, 0L)
-                val durationMinutes = intent.getIntExtra(EXTRA_DURATION_MINUTES, 0)
-
-                if (!hasRecordAudioPermission()) {
-                    // foregroundServiceType="microphone"로 선언돼 있어 권한 없이는
-                    // startForeground()를 호출할 수 없다 — 알림이라도 울려 안내한다.
-                    Log.e("SleepTrackingService", "RECORD_AUDIO 권한 없음 — 백업 알람을 포그라운드로 못 띄움")
-                    QaLog.log(QaEvent.ALARM_SKIP, "sessionId" to sessionId, "reason" to "fallback_no_mic_permission")
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
-                if (!startForegroundSafely(ALARM_NOTIFICATION_ID, createAlarmNotification(), "fallback_wake")) {
-                    // 포그라운드 전환이 막혀도 기상 알림만큼은 띄워 사용자를 깨운다.
-                    notificationManager.notify(ALARM_NOTIFICATION_ID, createAlarmNotification())
-                    stopSelf()
-                    return START_NOT_STICKY
-                }
-                acquireWakeLock()
-                trackingManager.performFallbackWake(sessionId, musicName, startTimeMillis, durationMinutes)
-            }
         }
         return START_STICKY
     }
 
-    /** 서비스 종료 시 웨이크락을 반드시 해제한다(안 하면 배터리를 계속 붙잡는다). */
+    /** 서비스 종료 시 웨이크락을 반드시 해제하고 알림을 정리한다. */
     override fun onDestroy() {
         QaLog.log(
             QaEvent.FGS, "step" to "destroy", "pid" to Process.myPid(),
             "isTracking" to trackingManager.trackingState.value.isTracking,
         )
+        isRunning = false
         releaseWakeLock()
+        runCatching {
+            getSystemService(NotificationManager::class.java).cancel(NOTIFICATION_ID)
+        }
         super.onDestroy()
         Log.d("SleepTrackingService", "onDestroy 호출됨, pid=${Process.myPid()}")
     }
 
-    /** 사용자가 앱 task를 스와이프로 제거했을 때, 측정 중이 아니면 서비스도 함께 종료한다. */
+    /** 사용자가 앱 task를 스와이프로 제거했을 때, 측정 중도 알람 대기 중도 아니면 서비스도 함께 종료한다. */
     override fun onTaskRemoved(rootIntent: Intent?) {
         super.onTaskRemoved(rootIntent)
-        QaLog.log(QaEvent.FGS, "step" to "task_removed", "isTracking" to trackingManager.trackingState.value.isTracking)
-        if (!trackingManager.trackingState.value.isTracking) {
+        val state = trackingManager.trackingState.value
+        QaLog.log(QaEvent.FGS, "step" to "task_removed", "isTracking" to state.isTracking, "standby" to state.isAlarmStandby)
+        if (!state.isTracking && !state.isAlarmStandby) {
             stopSelf()
         }
     }
@@ -248,45 +245,10 @@ class SleepTrackingService : Service(), KoinComponent {
     }
 
     /**
-     * 기상 알람 전용 고우선순위 채널. 알림을 직접 탭하면 기상 화면으로 이동한다.
+     * 측정 진행 중(또는 알람 대기 중) 계속 띄워 두는 상시 알림. 탭하면 앱을 연다.
+     * 문구는 매니저가 [notificationText]로 바꾸고(분 단위 경과, 저배터리 안내, 알람 대기),
+     * setOnlyAlertOnce 라 갱신해도 소리·배너 없이 조용히 바뀐다.
      */
-    private fun createAlarmNotificationChannel() {
-        val channel = NotificationChannel(
-            ALARM_CHANNEL_ID,
-            "기상 알람",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "설정한 기상 시각에 울리는 알람"
-        }
-        getSystemService(NotificationManager::class.java).createNotificationChannel(channel)
-    }
-
-    /**
-     * 백업 경로로 기상 알람이 울릴 때 띄우는 표준 알림. 사용자가 탭하면 기상 화면을 연다.
-     */
-    private fun createAlarmNotification(): Notification {
-        val openPending = PendingIntent.getActivity(
-            this,
-            0,
-            Intent(this, MainActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK
-                // 측정·기상 알림이 requestCode 0 을 공유하므로 출처는 하나로 묶어 남긴다.
-                putExtra(QaIntentSource.EXTRA, QaIntentSource.SERVICE_NOTIFICATION)
-            },
-            PendingIntent.FLAG_IMMUTABLE
-        )
-        return NotificationCompat.Builder(this, ALARM_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_moon)
-            .setContentTitle("기상 시각이에요")
-            .setContentText("여기를 눌러 알람을 끌 수 있어요")
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setCategory(NotificationCompat.CATEGORY_ALARM)
-            .setOngoing(true)
-            .setContentIntent(openPending)
-            .build()
-    }
-
-    /** 측정 진행 중 계속 띄워 두는 상시 알림을 만든다. 탭하면 앱을 연다. */
     private fun createNotification(): Notification {
         val openPending = PendingIntent.getActivity(
             this,
@@ -297,16 +259,28 @@ class SleepTrackingService : Service(), KoinComponent {
             },
             PendingIntent.FLAG_IMMUTABLE
         )
-        return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_moon)
+        val builder = NotificationCompat.Builder(this, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_notification_monochrome)
             .setContentTitle("솜니웨이브")
-            .setContentText("수면을 측정하고 있어요")
+            .setContentText(notificationText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(notificationText))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_SERVICE)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setContentIntent(openPending)
-            .build()
+        if (notificationStandby) {
+            val dismiss = PendingIntent.getBroadcast(
+                this,
+                NOTIFICATION_ID,
+                Intent(this, WakeAlarmDismissReceiver::class.java).apply {
+                    action = WakeAlarmDismissReceiver.ACTION_DISMISS
+                },
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+            builder.addAction(0, "알람 끄기", dismiss)
+        }
+        return builder.build()
     }
 }

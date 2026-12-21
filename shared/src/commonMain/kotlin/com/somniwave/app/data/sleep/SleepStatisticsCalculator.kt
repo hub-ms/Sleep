@@ -100,5 +100,56 @@ class SleepStatisticsCalculator {
     companion object {
         /** 목표 수면시간 기본값(분). 사용자 설정 연동은 아직 없어 8시간 고정이다. */
         const val DEFAULT_TARGET_MINUTES = 480.0
+
+        /**
+         * 리포트의 "수면 점수"(0~100). 여러 지표를 0~1 로 맞춘 뒤 가중합한다.
+         * - 수면시간 30%: 7~9시간 만점, 4시간 이하 0, 9시간 넘으면 12시간에서 절반까지 완만히 감점
+         * - 깊은 수면 비율 20%: 잠든 시간 중 13~23% 만점, 0%·43% 이상이면 0
+         * - 수면 효율 20%: 잠든 시간/침대에 있던 시간 95% 이상 만점, 75% 이하 0
+         * - 깬 횟수 15%: 1번 이하 만점, 6번 이상 0
+         * - 잠들기까지 15%: 10분 이하 만점, 50분 이상 0
+         * - 호흡: 분당 12~20회면 감점 없음, 벗어난 1회당 2점(최대 10점) 감점. 값이 없으면(예전 기록) 빼고 계산
+         *
+         * 저장하지 않고 그때그때 계산한다 — 식을 바꿔도 예전 기록에 바로 반영된다.
+         */
+        fun sleepScore(
+            duration: SleepSession.Duration,
+            wakeCount: Int,
+            breathRatePerMin: Double? = null,
+        ): Int {
+            fun clamp01(v: Double) = v.coerceIn(0.0, 1.0)
+            val asleep = duration.lightMinutes + duration.deepMinutes + duration.remMinutes
+            if (asleep <= 0) return 0
+            val inBed = asleep + duration.awakeMinutes + duration.sleepLatencyMinutes
+
+            val hours = asleep / 60.0
+            val durationPart = when {
+                hours < 7.0 -> clamp01((hours - 4.0) / 3.0)
+                hours <= 9.0 -> 1.0
+                else -> (1.0 - (hours - 9.0) / 6.0).coerceIn(0.5, 1.0)
+            }
+            val deepRatio = duration.deepMinutes / asleep
+            val deepPart = when {
+                deepRatio < 0.13 -> clamp01(deepRatio / 0.13)
+                deepRatio <= 0.23 -> 1.0
+                else -> clamp01(1.0 - (deepRatio - 0.23) / 0.20)
+            }
+            val efficiency = if (inBed > 0) asleep / inBed else 0.0
+            val efficiencyPart = clamp01((efficiency - 0.75) / 0.20)
+            val wakePart = clamp01(1.0 - (wakeCount - 1) / 5.0)
+            val latencyPart = clamp01(1.0 - (duration.sleepLatencyMinutes - 10.0) / 40.0)
+
+            val base = 100 * (0.30 * durationPart + 0.20 * deepPart + 0.20 * efficiencyPart +
+                0.15 * wakePart + 0.15 * latencyPart)
+            val breathPenalty = breathRatePerMin?.takeIf { it in 4.0..40.0 }?.let { rate ->
+                val deviation = when {
+                    rate < 12.0 -> 12.0 - rate
+                    rate > 20.0 -> rate - 20.0
+                    else -> 0.0
+                }
+                (deviation * 2.0).coerceAtMost(10.0)
+            } ?: 0.0
+            return (base - breathPenalty).roundToInt().coerceIn(0, 100)
+        }
     }
 }

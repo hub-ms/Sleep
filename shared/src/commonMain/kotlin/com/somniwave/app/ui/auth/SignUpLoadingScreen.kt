@@ -6,9 +6,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.MaterialTheme
@@ -16,10 +19,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.somniwave.app.resources.Res
+import com.somniwave.app.resources.common_background_image_description
 import com.somniwave.app.resources.logo_moon
+import com.somniwave.app.resources.logo_wave
 import com.somniwave.app.resources.signup_welcome_description
 import com.somniwave.app.resources.signup_welcome_start
 import com.somniwave.app.resources.signup_welcome_title
@@ -55,10 +62,9 @@ fun SignUpLoadingContent(
         Column(
             modifier = Modifier.align(Alignment.Center),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             SignUpCelebration(modifier = Modifier.size(CELEBRATION_SIZE))
-            Spacer(Modifier.height(8.dp))
             Text(
                 text = stringResource(Res.string.signup_welcome_title),
                 style = MaterialTheme.typography.title,
@@ -99,11 +105,32 @@ private fun SignUpCelebration(modifier: Modifier = Modifier) {
             contentDescription = null,
             modifier = modifier,
         )
-        result.isFailure -> Image(
+        result.isFailure -> /*Image(
             painter = painterResource(Res.drawable.logo_moon),
             contentDescription = null,
             modifier = modifier,
-        )
+        )*/
+        Box(
+            modifier = Modifier
+                .size(CELEBRATION_SIZE)
+                .background(SleepTheme.background),
+            contentAlignment = Alignment.Center
+        ) {
+            Image(
+                painter = painterResource(Res.drawable.logo_moon),
+                contentDescription = stringResource(Res.string.common_background_image_description),
+                modifier = Modifier
+                    .size(CELEBRATION_SIZE),
+                contentScale = ContentScale.Fit
+            )
+            Image(
+                painter = painterResource(Res.drawable.logo_wave),
+                contentDescription = null,
+                modifier = Modifier
+                    .size(CELEBRATION_SIZE),
+                contentScale = ContentScale.Fit
+            )
+        }
         else -> Spacer(modifier)
     }
 }

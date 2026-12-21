@@ -30,137 +30,60 @@ import com.somniwave.app.ui.theme.SleepTheme
 import com.somniwave.app.ui.theme.display
 import com.somniwave.app.ui.theme.title
 import com.somniwave.app.ui.theme.body
+import kotlinx.coroutines.launch
 
-/** 기상 화면: 현재 시각과 알람 끄기 버튼. */
+/** 기상 화면. 측정 중 화면의 중앙 그라데이션 원과 같은 위치·크기의 원을 길게 눌러 알람을 끈다. */
 @Composable
 fun WakeUpContent(
     onStopAlarm: () -> Unit,
 ) {
-    // 중앙에서 4방향으로 확장되는 연한 secondary(0.2) 원 애니메이션
-    val expandAnim = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        expandAnim.animateTo(
-            targetValue = 3.5f,
-            animationSpec = tween(1200, easing = FastOutSlowInEasing)
-        )
-    }
-
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseScale"
-    )
-    val pulseAlpha by infiniteTransition.animateFloat(
-        initialValue = 0.6f,
-        targetValue = 0.2f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1500, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "pulseAlpha"
-    )
-
+    val holdProgress = remember { Animatable(0f) }
     val currentTime = remember { Clock.System.now().toLocalDateTime(TimeZone.currentSystemDefault()) }
-
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(SleepTheme.background)
-            .pointerInput(Unit) {
-                detectTapGestures(onTap = { onStopAlarm() })
-            },
-        contentAlignment = Alignment.Center
+            .background(SleepTheme.background),
+        contentAlignment = Alignment.Center,
     ) {
-        // 중앙에서 커지는 연한 secondary(0.2) 원형 애니메이션 오버레이
-        Box(
-            modifier = Modifier
-                .size(300.dp)
-                .scale(expandAnim.value)
-                .background(secondary.copy(alpha = 0.20f), CircleShape)
+        Text(
+            text = currentTime.to24TimeString(),
+            style = MaterialTheme.typography.display,
+            color = SleepTheme.textPrimary,
+            modifier = Modifier.align(Alignment.TopCenter).padding(top = 48.dp),
         )
-
-        // 기상 화면 메인 배경 & 컨텐츠
         Box(
             modifier = Modifier
-                .fillMaxSize()
-                .alpha((expandAnim.value / 1.5f).coerceIn(0f, 1f))
+                .size(212.dp)
+                .scale(1f + holdProgress.value * 0.08f)
                 .background(
-                    brush = Brush.verticalGradient(
-                        // 밤 -> 아침: 앱 배경 -> 카드면 -> 옅은 primary
-                        colors = listOf(
-                            SleepTheme.background,
-                            SleepTheme.surface,
-                            primary.copy(alpha = 0.45f)
-                        )
-                    )
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(48.dp)
-            ) {
-                // 시간 및 메시지 영역
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(
-                        text = currentTime.to24TimeString(),
-                        style = MaterialTheme.typography.display,
-                        color = SleepTheme.textPrimary
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = stringResource(Res.string.wakeup_title),
-                        style = MaterialTheme.typography.title,
-                        color = SleepTheme.textPrimary,
-                    )
-                    Text(
-                        text = stringResource(Res.string.wakeup_description),
-                        style = MaterialTheme.typography.body,
-                        color = SleepTheme.textSecondary
-                    )
-                }
-
-                // 알람 정지 버튼 (primary 색상 적용)
-                WakeTapHintButton(
-                    pulseScale = pulseScale,
-                    pulseAlpha = pulseAlpha,
+                    brush = Brush.verticalGradient(listOf(secondary, primary)),
+                    shape = CircleShape,
                 )
-            }
+                .pointerInput(Unit) {
+                    detectTapGestures(onPress = {
+                        val completed = kotlinx.coroutines.coroutineScope {
+                            val job = launch {
+                                holdProgress.animateTo(
+                                    1f,
+                                    animationSpec = tween(900, easing = FastOutSlowInEasing),
+                                )
+                            }
+                            tryAwaitRelease()
+                            job.cancel()
+                            holdProgress.value >= 0.98f
+                        }
+                        if (completed) onStopAlarm() else holdProgress.snapTo(0f)
+                    })
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = "길게 눌러 알람 끄기",
+                color = SleepTheme.textPrimary,
+                style = MaterialTheme.typography.title,
+            )
         }
     }
 }
 
 
-/**
- * 알람 정지가 화면 전체 탭으로 처리된다는 걸 보여주는 장식용 원형 버튼.
- */
-@Composable
-private fun WakeTapHintButton(
-    pulseScale: Float,
-    pulseAlpha: Float,
-) {
-    Box(contentAlignment = Alignment.Center) {
-        Box(
-            modifier = Modifier
-                .size(160.dp)
-                .scale(pulseScale)
-                .alpha(pulseAlpha)
-                .background(primary.copy(alpha = 0.3f), CircleShape)
-        )
-        Surface(
-            modifier = Modifier.size(140.dp),
-            shape = CircleShape,
-            color = primary,
-        ) {}
-        Text(
-            text = stringResource(Res.string.wakeup_cta),
-            color = SleepTheme.onPrimary,
-            style = MaterialTheme.typography.title,
-        )
-    }
-}

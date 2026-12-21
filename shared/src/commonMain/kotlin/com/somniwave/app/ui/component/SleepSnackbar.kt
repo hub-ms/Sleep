@@ -38,16 +38,38 @@ class SleepSnackbarVisuals(
     override val duration: SnackbarDuration = SnackbarDuration.Short,
 ) : SnackbarVisuals
 
+/** SDK/서버가 영문으로 반환하는 내부 오류 문자열을 사용자에게 친절한 한국어 안내로 바꾼다. */
+fun friendlyUserMessage(raw: String): String {
+    val message = raw.trim()
+    if (message.isBlank()) return "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요."
+    // 이미 현지화된 문장은 그대로 보존한다.
+    if (message.any { it in '\uAC00'..'\uD7A3' }) return message
+    val lower = message.lowercase()
+    return when {
+        listOf("timeout", "network", "connect", "offline", "unknownhost", "socket", "internet").any(lower::contains) ->
+            "인터넷 연결이 원활하지 않아요. 연결 상태를 확인한 뒤 다시 시도해 주세요."
+        listOf("unauthorized", "forbidden", "token", "auth", "credential", "session expired").any(lower::contains) ->
+            "로그인 정보가 만료되었어요. 다시 로그인한 뒤 이용해 주세요."
+        listOf("purchase", "billing", "payment", "product", "subscription").any(lower::contains) ->
+            "결제를 완료하지 못했어요. 스토어 결제 상태를 확인한 뒤 다시 시도해 주세요."
+        listOf("permission", "denied", "not allowed").any(lower::contains) ->
+            "필요한 권한이 허용되지 않았어요. 앱 설정에서 권한을 확인해 주세요."
+        listOf("already", "duplicate", "conflict").any(lower::contains) ->
+            "이미 처리된 요청이에요. 화면을 새로고침한 뒤 확인해 주세요."
+        else -> "요청을 처리하지 못했어요. 잠시 후 다시 시도해 주세요."
+    }
+}
+
 /** 단순 안내 스낵바. 떠 있던 것은 닫고 새로 띄운다(연타해도 쌓이지 않게). */
 suspend fun SnackbarHostState.showInfo(message: String) {
     currentSnackbarData?.dismiss()
-    showSnackbar(SleepSnackbarVisuals(message, SleepSnackbarKind.Info))
+    showSnackbar(SleepSnackbarVisuals(friendlyUserMessage(message), SleepSnackbarKind.Info))
 }
 
 /** 경고·에러 스낵바. */
 suspend fun SnackbarHostState.showError(message: String) {
     currentSnackbarData?.dismiss()
-    showSnackbar(SleepSnackbarVisuals(message, SleepSnackbarKind.Error))
+    showSnackbar(SleepSnackbarVisuals(friendlyUserMessage(message), SleepSnackbarKind.Error))
 }
 
 /**
@@ -110,7 +132,7 @@ fun SleepNoticeBar(
                 .background(accent.copy(alpha = 0.15f))
                 .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             // 토스트 문구는 가운데 정렬한다(여러 줄 안내도 좌우 균형이 맞게).
             Text(

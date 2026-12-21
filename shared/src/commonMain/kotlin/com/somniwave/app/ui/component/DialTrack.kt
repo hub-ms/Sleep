@@ -59,9 +59,9 @@ fun <T> DialTrack(
         val calculatedFraction = ((x - handleSizePx / 2f) / travelRangePx).coerceIn(0f, 1f)
         val targetItem = fractionToItem(calculatedFraction)
 
-        if (targetItem != selectedItem) {
-            onSelectItem(targetItem)
-        }
+        // selectedItem 은 외부 상태와 동기화되지만 pointerInput 은 드래그 도중 재시작하지 않는다.
+        // 따라서 클로저에 캡처된 selectedItem 은 오래된 값일 수 있으므로, 실제 입력은 항상 전달한다.
+        onSelectItem(targetItem)
     }
 
     BoxWithConstraints(

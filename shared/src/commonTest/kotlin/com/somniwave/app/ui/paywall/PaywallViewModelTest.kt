@@ -2,6 +2,7 @@ package com.somniwave.app.ui.paywall
 
 import com.somniwave.app.domain.model.BillingPurchaseResult
 import com.somniwave.app.domain.model.EarlyBirdOffer
+import com.somniwave.app.domain.model.EarlyBirdStatus
 import com.somniwave.app.domain.model.SubscriptionStatus
 import com.somniwave.app.domain.model.User
 import com.somniwave.app.domain.repository.AuthRepository
@@ -275,8 +276,29 @@ class PaywallViewModelTest {
         assertNull(state.earlyBird)
     }
 
+    @Test
+    fun `기간이 끝난 얼리버드 조회는 종료 안내를 표시하고 닫을 수 있다`() = runTest {
+        val vm = viewModel(
+            billingRepository = FakeBillingRepository(
+                earlyBirdStatus = Result.success(EarlyBirdStatus(expired = true)),
+            ),
+            authRepository = FakeAuthRepository(userContext = member),
+            scope = backgroundScope,
+        )
+        runCurrent()
+
+        vm.sendIntent(PaywallContract.Intent.LoadPaywall)
+        vm.state.awaitFirst { it.earlyBirdExpired }
+
+        vm.sendIntent(PaywallContract.Intent.DismissEarlyBirdExpired)
+        runCurrent()
+
+        assertFalse(vm.state.value.earlyBirdExpired)
+    }
+
     private class FakeBillingRepository(
         private val earlyBird: Result<EarlyBirdOffer?> = Result.success(null),
+        private val earlyBirdStatus: Result<EarlyBirdStatus>? = null,
     ) : BillingRepository {
         val earlyBirdCalls = mutableListOf<Boolean>()
 
@@ -291,6 +313,11 @@ class PaywallViewModelTest {
         override suspend fun getEarlyBird(isGuest: Boolean): Result<EarlyBirdOffer?> {
             earlyBirdCalls += isGuest
             return earlyBird
+        }
+
+        override suspend fun getEarlyBirdStatus(isGuest: Boolean): Result<EarlyBirdStatus> {
+            earlyBirdCalls += isGuest
+            return earlyBirdStatus ?: earlyBird.map { EarlyBirdStatus(offer = it) }
         }
 
         private fun <T> unsupported(): Result<T> = Result.failure(UnsupportedOperationException())

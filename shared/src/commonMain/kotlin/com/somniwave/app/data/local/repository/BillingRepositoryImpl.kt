@@ -5,8 +5,10 @@ import com.somniwave.app.data.remote.api.BillingApi
 import com.somniwave.app.data.remote.mapper.toDomain
 import com.somniwave.app.data.remote.mapper.toPurchaseVerifyRequest
 import com.somniwave.app.data.remote.mapper.toRestorePurchasesRequest
+import com.somniwave.app.data.remote.mapper.toStatus
 import com.somniwave.app.domain.model.BillingPurchaseResult
 import com.somniwave.app.domain.model.EarlyBirdOffer
+import com.somniwave.app.domain.model.EarlyBirdStatus
 import com.somniwave.app.platform.DeviceIdentity
 import kotlin.time.Clock
 import com.somniwave.app.domain.model.SubscriptionStatus
@@ -35,14 +37,18 @@ class BillingRepositoryImpl(
             .applyEntitlement()
 
     override suspend fun getEarlyBird(isGuest: Boolean): Result<EarlyBirdOffer?> {
+        return getEarlyBirdStatus(isGuest).map { it.offer }
+    }
+
+    override suspend fun getEarlyBirdStatus(isGuest: Boolean): Result<EarlyBirdStatus> {
         val response = if (isGuest) {
             // 기기 키가 없으면 게스트 창을 열 방법이 없다 — 가입하면 서버가 가입 시각부터 연다.
-            val hash = deviceIdentity?.deviceHash() ?: return Result.success(null)
+            val hash = deviceIdentity?.deviceHash() ?: return Result.success(EarlyBirdStatus())
             billingApi.startGuestEarlyBird(hash)
         } else {
             billingApi.getEarlyBird()
         }
-        return response.map { it.toDomain(Clock.System.now().toEpochMilliseconds()) }
+        return response.map { it.toStatus(Clock.System.now().toEpochMilliseconds()) }
     }
 
     /** 성공했으면 사용자 캐시의 프리미엄 여부를 갱신한다(PremiumGate가 곧바로 따라 바뀐다). */

@@ -114,7 +114,7 @@ fun CustomDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(24.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 if (title != null) {
@@ -137,7 +137,7 @@ fun CustomDialog(
                                 Modifier
                             }
                         ),
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     if (message != null) {
@@ -176,7 +176,7 @@ fun DialogInfoItem(icon: DrawableResource, title: String, description: String, m
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Icon(
                 painter = painterResource(icon),
@@ -232,7 +232,7 @@ private fun DialogButtons(
         // 머티리얼과 같은 순서로 둔다 - 되돌리는 쪽이 왼쪽, 진행하는 쪽이 오른쪽.
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+            horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.End),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             dismiss?.let { DialogButton(it) }

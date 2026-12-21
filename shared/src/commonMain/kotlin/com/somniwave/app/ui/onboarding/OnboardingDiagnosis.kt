@@ -14,8 +14,14 @@ data class OnboardingDiagnosis(
     val concerns: List<DiagnosisConcern>,
     /** 목표 수면 시간 보기 key(under_6h 등). 답하지 않았으면 null. */
     val sleepGoalKey: String?,
+    /** 목표 수면 시간(분 단위, 실제 피커 값). */
+    val targetSleepMinutes: Int?,
     /** 바라는 변화 보기 key(faster_sleep_onset 등). 답하지 않았으면 null. */
     val desiredChangeKey: String?,
+    /** 잠들기 직전 행동(복수 선택). */
+    val preSleepBehaviorKeys: List<String>,
+    /** 목표 기상 시각(HH:mm). */
+    val targetWakeTime: String?,
     /** 답에 맞춘 추천 음원 musicName(최대 [MAX_RECOMMENDED_MUSIC]개). */
     val recommendedMusic: List<String>,
 ) {
@@ -29,12 +35,15 @@ data class OnboardingDiagnosis(
             val concerns = DiagnosisConcern.entries.filter { it.key in concernKeys }
             val type = concerns.firstOrNull()?.type ?: DiagnosisType.BALANCED
             val sleepGoal = answers["sleep_goal"]?.firstOrNull()
+            val targetSleepMinutes = answers["sleep_goal_minutes"]?.firstOrNull()?.toIntOrNull()
             val desiredChange = answers["desired_change"]?.firstOrNull()
-            // 바라는 변화를 먼저, 그다음 고민 순으로 추천을 모은다.
-            val musicKeys = listOfNotNull(desiredChange) + concerns.map { it.key }
+            val preSleepBehavior = answers["pre_sleep_behavior"].orEmpty().toList()
+            val targetWakeTime = answers["target_wake_time"]?.firstOrNull()
+            // 바라는 변화·잠들기 전 습관·고민 순으로 개인화 음악 규칙에 전달한다.
+            val musicKeys = listOfNotNull(desiredChange) + preSleepBehavior + concerns.map { it.key }
             val music = MusicRecommendationRules.musicNamesForSurvey(musicKeys)
                 .take(MAX_RECOMMENDED_MUSIC)
-            return OnboardingDiagnosis(type, concerns, sleepGoal, desiredChange, music)
+            return OnboardingDiagnosis(type, concerns, sleepGoal, targetSleepMinutes, desiredChange, preSleepBehavior, targetWakeTime, music)
         }
     }
 }

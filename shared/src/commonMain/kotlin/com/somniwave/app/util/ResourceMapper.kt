@@ -2,226 +2,135 @@ package com.somniwave.app.util
 
 import com.somniwave.app.resources.Res
 import com.somniwave.app.resources.air_purifier
-import com.somniwave.app.resources.desert_sand_wind
-import com.somniwave.app.resources.deep_cave_waterdrop
-import com.somniwave.app.resources.dry_reed_rustle
-import com.somniwave.app.resources.summer_night_cricket
-import com.somniwave.app.resources.dawn_airplane_cabin
-import com.somniwave.app.resources.deep_sea_hull_hum
-import com.somniwave.app.resources.quiet_library_room
-import com.somniwave.app.resources.distant_harbor_horn
-import com.somniwave.app.resources.soft_electric_fan
-import com.somniwave.app.resources.pen_writing_paper
-import com.somniwave.app.resources.blanket_rustling
-import com.somniwave.app.resources.handpan_meditation
-import com.somniwave.app.resources.vinyl_crackle
-import com.somniwave.app.resources.felt_piano_sleep
-import com.somniwave.app.resources.clair_de_lune
-import com.somniwave.app.resources.crystal_glass_resonance
 import com.somniwave.app.resources.bach_aria_melody
 import com.somniwave.app.resources.bamboo_forest_drizzle
-import com.somniwave.app.resources.brahms_lullaby
+import com.somniwave.app.resources.blanket_rustling
 import com.somniwave.app.resources.cat_purring_soft
-import com.somniwave.app.resources.chopin_nocturne
-import com.somniwave.app.resources.cosmic_space_ambient
+import com.somniwave.app.resources.clair_de_lune
 import com.somniwave.app.resources.crackling_campfire
+import com.somniwave.app.resources.dawn_airplane_cabin
 import com.somniwave.app.resources.dawn_lake_water
+import com.somniwave.app.resources.deep_sea_hull_hum
+import com.somniwave.app.resources.distant_harbor_horn
 import com.somniwave.app.resources.flowing_brook_stream
-import com.somniwave.app.resources.gentle_harp_melody
-import com.somniwave.app.resources.harp_piano_waltz
 import com.somniwave.app.resources.ic_music
-import com.somniwave.app.resources.washing_machine
+import com.somniwave.app.resources.pen_writing_paper
+import com.somniwave.app.resources.quiet_library_room
 import com.somniwave.app.resources.rolling_ocean_waves
-import com.somniwave.app.resources.window_rain
 import com.somniwave.app.resources.saint_saens_the_swan
 import com.somniwave.app.resources.satie_gymnopedie_no1
 import com.somniwave.app.resources.sleeper_train_cabin
 import com.somniwave.app.resources.snow_footsteps
-import com.somniwave.app.resources.synth_piano_ambient
+import com.somniwave.app.resources.soft_electric_fan
+import com.somniwave.app.resources.summer_night_cricket
 import com.somniwave.app.resources.tent_rain_camping
-import com.somniwave.app.resources.thunder_and_rain
-import com.somniwave.app.resources.title_desert_sand_wind
-import com.somniwave.app.resources.title_deep_cave_waterdrop
-import com.somniwave.app.resources.title_dry_reed_rustle
-import com.somniwave.app.resources.title_summer_night_cricket
-import com.somniwave.app.resources.title_dawn_airplane_cabin
-import com.somniwave.app.resources.title_deep_sea_hull_hum
-import com.somniwave.app.resources.title_quiet_library_room
-import com.somniwave.app.resources.title_distant_harbor_horn
-import com.somniwave.app.resources.title_soft_electric_fan
-import com.somniwave.app.resources.title_pen_writing_paper
-import com.somniwave.app.resources.title_blanket_rustling
-import com.somniwave.app.resources.title_handpan_meditation
-import com.somniwave.app.resources.title_vinyl_crackle
-import com.somniwave.app.resources.title_felt_piano_sleep
-import com.somniwave.app.resources.title_clair_de_lune
-import com.somniwave.app.resources.title_crystal_glass_resonance
-import com.somniwave.app.resources.title_alarm_bird
-import com.somniwave.app.resources.title_alarm_cricket
-import com.somniwave.app.resources.title_alarm_piano
-import com.somniwave.app.resources.title_alarm_upbeat
-import com.somniwave.app.resources.title_alarm_wave
-import com.somniwave.app.resources.title_air_purifier
-import com.somniwave.app.resources.title_bach_aria_melody
-import com.somniwave.app.resources.title_bamboo_forest_drizzle
-import com.somniwave.app.resources.title_brahms_lullaby
-import com.somniwave.app.resources.title_cat_purring_soft
-import com.somniwave.app.resources.title_chopin_nocturne
-import com.somniwave.app.resources.title_cosmic_space_ambient
-import com.somniwave.app.resources.title_crackling_campfire
-import com.somniwave.app.resources.title_dawn_lake_water
-import com.somniwave.app.resources.title_flowing_brook_stream
-import com.somniwave.app.resources.title_gentle_harp_melody
-import com.somniwave.app.resources.title_harp_piano_waltz
-import com.somniwave.app.resources.title_washing_machine
-import com.somniwave.app.resources.title_rolling_ocean_waves
-import com.somniwave.app.resources.title_window_rain
-import com.somniwave.app.resources.title_saint_saens_the_swan
+import com.somniwave.app.resources.title_air_purifier_hum
+import com.somniwave.app.resources.title_airplane_takeoff
+import com.somniwave.app.resources.title_alarm_bronze_tower
+import com.somniwave.app.resources.title_alarm_celesta_steps
+import com.somniwave.app.resources.title_alarm_crystal_signal
+import com.somniwave.app.resources.title_alarm_harmonic_cascade
+import com.somniwave.app.resources.title_alarm_rising_marimba
+import com.somniwave.app.resources.title_alarm_soft_digital
+import com.somniwave.app.resources.title_alarm_warm_horn
+import com.somniwave.app.resources.title_amazon_jungle_night
+import com.somniwave.app.resources.title_bach_goldberg_aria
+import com.somniwave.app.resources.title_baltimore_harbor_ambience
+import com.somniwave.app.resources.title_beethoven_moonlight_sonata
+import com.somniwave.app.resources.title_blanket_sheets_rustling
+import com.somniwave.app.resources.title_cat_purring_grooming
+import com.somniwave.app.resources.title_crackling_fire
+import com.somniwave.app.resources.title_electric_fan_contact_mic
+import com.somniwave.app.resources.title_forest_drop_rain
+import com.somniwave.app.resources.title_interior_rain_window
+import com.somniwave.app.resources.title_kervijen_creek
+import com.somniwave.app.resources.title_lake_shore_ambience
+import com.somniwave.app.resources.title_library_ambience
+import com.somniwave.app.resources.title_night_crickets
+import com.somniwave.app.resources.title_ocean_waves_punta_allen
 import com.somniwave.app.resources.title_satie_gymnopedie_no1
 import com.somniwave.app.resources.title_sleeper_train_cabin
-import com.somniwave.app.resources.title_snow_footsteps
-import com.somniwave.app.resources.title_synth_piano_ambient
-import com.somniwave.app.resources.title_tent_rain_camping
-import com.somniwave.app.resources.title_thunder_and_rain
-import com.somniwave.app.resources.title_tropical_rainforest_night
+import com.somniwave.app.resources.title_steps_snow
+import com.somniwave.app.resources.title_swan_saint_saens
+import com.somniwave.app.resources.title_tent_rain
+import com.somniwave.app.resources.title_underwater_bubbles
 import com.somniwave.app.resources.title_unknown
-import com.somniwave.app.resources.title_winter_night_wind
+import com.somniwave.app.resources.title_winter_window_wind
+import com.somniwave.app.resources.title_writing_with_pen
 import com.somniwave.app.resources.tropical_rainforest_night
+import com.somniwave.app.resources.window_rain
 import com.somniwave.app.resources.winter_night_wind
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.StringResource
 
-/** 음원 이름(파일 키)을 화면용 제목·이미지 리소스로 바꾸는 표. */
+/** 신규 25곡·알람 7곡의 파일 ID를 화면 이미지와 한국어 제목으로 연결한다. */
 object ResourceMapper {
-    /**
-     * 수면 음원 이미지 리소스 매핑
-     */
-    fun getMusicImageRes(imageName: String): DrawableResource {
-        val name = imageName.removePrefix("sleep_")
-        return when (name) {
-            // 🟢 무료 자연음 5종
-            "bach_aria_melody" -> Res.drawable.bach_aria_melody
-            "sleeper_train_cabin" -> Res.drawable.sleeper_train_cabin
-            "flowing_brook_stream" -> Res.drawable.flowing_brook_stream
-            "winter_night_wind" -> Res.drawable.winter_night_wind
-            "crackling_campfire" -> Res.drawable.crackling_campfire
-
-            // 🟢 무료 멜로디 3종
-            "tent_rain_camping" -> Res.drawable.tent_rain_camping
-            "harp_piano_waltz" -> Res.drawable.harp_piano_waltz
-            "rolling_ocean_waves" -> Res.drawable.rolling_ocean_waves
-
-            // 👑 프리미엄 자연음 14종
-            "saint_saens_the_swan" -> Res.drawable.saint_saens_the_swan
-            "synth_piano_ambient" -> Res.drawable.synth_piano_ambient
-            "bamboo_forest_drizzle" -> Res.drawable.bamboo_forest_drizzle
-            "dawn_lake_water" -> Res.drawable.dawn_lake_water
-            "snow_footsteps" -> Res.drawable.snow_footsteps
-            "cat_purring_soft" -> Res.drawable.cat_purring_soft
-            "gentle_harp_melody" -> Res.drawable.gentle_harp_melody
-            "cosmic_space_ambient" -> Res.drawable.cosmic_space_ambient
-            "tropical_rainforest_night" -> Res.drawable.tropical_rainforest_night
-            "thunder_and_rain" -> Res.drawable.thunder_and_rain
-            "window_rain" -> Res.drawable.window_rain
-            "chopin_nocturne" -> Res.drawable.chopin_nocturne
-            "washing_machine" -> Res.drawable.washing_machine
-            "air_purifier" -> Res.drawable.air_purifier
-
-            // 👑 프리미엄 멜로디 2종
-            "satie_gymnopedie_no1" -> Res.drawable.satie_gymnopedie_no1
-            "brahms_lullaby" -> Res.drawable.brahms_lullaby
-
-            // 🆕 Pond5 추가 16종 (전부 프리미엄)
-            "desert_sand_wind" -> Res.drawable.desert_sand_wind
-            "deep_cave_waterdrop" -> Res.drawable.deep_cave_waterdrop
-            "dry_reed_rustle" -> Res.drawable.dry_reed_rustle
-            "summer_night_cricket" -> Res.drawable.summer_night_cricket
-            "dawn_airplane_cabin" -> Res.drawable.dawn_airplane_cabin
-            "deep_sea_hull_hum" -> Res.drawable.deep_sea_hull_hum
-            "quiet_library_room" -> Res.drawable.quiet_library_room
-            "distant_harbor_horn" -> Res.drawable.distant_harbor_horn
-            "soft_electric_fan" -> Res.drawable.soft_electric_fan
-            "pen_writing_paper" -> Res.drawable.pen_writing_paper
-            "blanket_rustling" -> Res.drawable.blanket_rustling
-            "handpan_meditation" -> Res.drawable.handpan_meditation
-            "vinyl_crackle" -> Res.drawable.vinyl_crackle
-            "felt_piano_sleep" -> Res.drawable.felt_piano_sleep
-            "clair_de_lune" -> Res.drawable.clair_de_lune
-            "crystal_glass_resonance" -> Res.drawable.crystal_glass_resonance
-
-
-            else -> Res.drawable.ic_music
-        }
+    fun getMusicImageRes(imageName: String): DrawableResource = when (imageName.removePrefix("sleep_")) {
+        "air_purifier_hum" -> Res.drawable.air_purifier
+        "airplane_takeoff" -> Res.drawable.dawn_airplane_cabin
+        "amazon_jungle_night" -> Res.drawable.tropical_rainforest_night
+        "bach_goldberg_aria" -> Res.drawable.bach_aria_melody
+        "baltimore_harbor_ambience" -> Res.drawable.distant_harbor_horn
+        "beethoven_moonlight_sonata" -> Res.drawable.clair_de_lune
+        "blanket_sheets_rustling" -> Res.drawable.blanket_rustling
+        "cat_purring_grooming" -> Res.drawable.cat_purring_soft
+        "crackling_fire" -> Res.drawable.crackling_campfire
+        "electric_fan_contact_mic" -> Res.drawable.soft_electric_fan
+        "forest_drop_rain" -> Res.drawable.bamboo_forest_drizzle
+        "interior_rain_window" -> Res.drawable.window_rain
+        "kervijen_creek" -> Res.drawable.flowing_brook_stream
+        "lake_shore_ambience" -> Res.drawable.dawn_lake_water
+        "library_ambience" -> Res.drawable.quiet_library_room
+        "night_crickets" -> Res.drawable.summer_night_cricket
+        "ocean_waves_punta_allen" -> Res.drawable.rolling_ocean_waves
+        "satie_gymnopedie_no1" -> Res.drawable.satie_gymnopedie_no1
+        "sleeper_train_cabin" -> Res.drawable.sleeper_train_cabin
+        "steps_snow" -> Res.drawable.snow_footsteps
+        "swan_saint_saens" -> Res.drawable.saint_saens_the_swan
+        "tent_rain" -> Res.drawable.tent_rain_camping
+        "underwater_bubbles" -> Res.drawable.deep_sea_hull_hum
+        "winter_window_wind" -> Res.drawable.winter_night_wind
+        "writing_with_pen" -> Res.drawable.pen_writing_paper
+        else -> Res.drawable.ic_music
     }
 
-    /**
-     * 수면 음원 한국어 제목 리소스 매핑
-     */
-    fun getMusicTitleRes(musicName: String): StringResource {
-        val name = musicName.removePrefix("sleep_")
-        return when (name) {
-            // 🟢 자연 15종(물·바람·비·불·동물·생활 환경음) — 카테고리는 DatabaseHolder.seedMusic 기준
-            "sleeper_train_cabin" -> Res.string.title_sleeper_train_cabin
-            "flowing_brook_stream" -> Res.string.title_flowing_brook_stream
-            "winter_night_wind" -> Res.string.title_winter_night_wind
-            "crackling_campfire" -> Res.string.title_crackling_campfire
-            "tent_rain_camping" -> Res.string.title_tent_rain_camping
-            "rolling_ocean_waves" -> Res.string.title_rolling_ocean_waves
-            "bamboo_forest_drizzle" -> Res.string.title_bamboo_forest_drizzle
-            "dawn_lake_water" -> Res.string.title_dawn_lake_water
-            "snow_footsteps" -> Res.string.title_snow_footsteps
-            "cat_purring_soft" -> Res.string.title_cat_purring_soft
-            "tropical_rainforest_night" -> Res.string.title_tropical_rainforest_night
-            "thunder_and_rain" -> Res.string.title_thunder_and_rain
-            "window_rain" -> Res.string.title_window_rain
-            "washing_machine" -> Res.string.title_washing_machine
-            "air_purifier" -> Res.string.title_air_purifier
-
-            // 🎵 멜로디 9종(악기·선율·앰비언트)
-            "bach_aria_melody" -> Res.string.title_bach_aria_melody
-            "harp_piano_waltz" -> Res.string.title_harp_piano_waltz
-            "saint_saens_the_swan" -> Res.string.title_saint_saens_the_swan
-            "synth_piano_ambient" -> Res.string.title_synth_piano_ambient
-            "gentle_harp_melody" -> Res.string.title_gentle_harp_melody
-            "cosmic_space_ambient" -> Res.string.title_cosmic_space_ambient
-            "chopin_nocturne" -> Res.string.title_chopin_nocturne
-            "satie_gymnopedie_no1" -> Res.string.title_satie_gymnopedie_no1
-            "brahms_lullaby" -> Res.string.title_brahms_lullaby
-
-            // 🆕 Pond5 추가 16종 (전부 프리미엄)
-            "desert_sand_wind" -> Res.string.title_desert_sand_wind
-            "deep_cave_waterdrop" -> Res.string.title_deep_cave_waterdrop
-            "dry_reed_rustle" -> Res.string.title_dry_reed_rustle
-            "summer_night_cricket" -> Res.string.title_summer_night_cricket
-            "dawn_airplane_cabin" -> Res.string.title_dawn_airplane_cabin
-            "deep_sea_hull_hum" -> Res.string.title_deep_sea_hull_hum
-            "quiet_library_room" -> Res.string.title_quiet_library_room
-            "distant_harbor_horn" -> Res.string.title_distant_harbor_horn
-            "soft_electric_fan" -> Res.string.title_soft_electric_fan
-            "pen_writing_paper" -> Res.string.title_pen_writing_paper
-            "blanket_rustling" -> Res.string.title_blanket_rustling
-            "handpan_meditation" -> Res.string.title_handpan_meditation
-            "vinyl_crackle" -> Res.string.title_vinyl_crackle
-            "felt_piano_sleep" -> Res.string.title_felt_piano_sleep
-            "clair_de_lune" -> Res.string.title_clair_de_lune
-            "crystal_glass_resonance" -> Res.string.title_crystal_glass_resonance
-
-
-            else -> Res.string.title_unknown
-        }
+    fun getMusicTitleRes(musicName: String): StringResource = when (musicName.removePrefix("sleep_")) {
+        "air_purifier_hum" -> Res.string.title_air_purifier_hum
+        "airplane_takeoff" -> Res.string.title_airplane_takeoff
+        "amazon_jungle_night" -> Res.string.title_amazon_jungle_night
+        "bach_goldberg_aria" -> Res.string.title_bach_goldberg_aria
+        "baltimore_harbor_ambience" -> Res.string.title_baltimore_harbor_ambience
+        "beethoven_moonlight_sonata" -> Res.string.title_beethoven_moonlight_sonata
+        "blanket_sheets_rustling" -> Res.string.title_blanket_sheets_rustling
+        "cat_purring_grooming" -> Res.string.title_cat_purring_grooming
+        "crackling_fire" -> Res.string.title_crackling_fire
+        "electric_fan_contact_mic" -> Res.string.title_electric_fan_contact_mic
+        "forest_drop_rain" -> Res.string.title_forest_drop_rain
+        "interior_rain_window" -> Res.string.title_interior_rain_window
+        "kervijen_creek" -> Res.string.title_kervijen_creek
+        "lake_shore_ambience" -> Res.string.title_lake_shore_ambience
+        "library_ambience" -> Res.string.title_library_ambience
+        "night_crickets" -> Res.string.title_night_crickets
+        "ocean_waves_punta_allen" -> Res.string.title_ocean_waves_punta_allen
+        "satie_gymnopedie_no1" -> Res.string.title_satie_gymnopedie_no1
+        "sleeper_train_cabin" -> Res.string.title_sleeper_train_cabin
+        "steps_snow" -> Res.string.title_steps_snow
+        "swan_saint_saens" -> Res.string.title_swan_saint_saens
+        "tent_rain" -> Res.string.title_tent_rain
+        "underwater_bubbles" -> Res.string.title_underwater_bubbles
+        "winter_window_wind" -> Res.string.title_winter_window_wind
+        "writing_with_pen" -> Res.string.title_writing_with_pen
+        else -> Res.string.title_unknown
     }
 
-    /**
-     * 알람음 5종 한국어 제목 리소스 매핑
-     */
-    fun getAlarmTitleRes(alarmName: String): StringResource {
-        return when (alarmName) {
-            "bird" -> Res.string.title_alarm_bird
-            "cricket" -> Res.string.title_alarm_cricket
-            "piano" -> Res.string.title_alarm_piano
-            "wave" -> Res.string.title_alarm_wave
-            "upbeat" -> Res.string.title_alarm_upbeat
-            else -> Res.string.title_unknown
-        }
+    fun getAlarmTitleRes(alarmName: String): StringResource = when (alarmName) {
+        "alarm_bronze_tower" -> Res.string.title_alarm_bronze_tower
+        "alarm_celesta_steps" -> Res.string.title_alarm_celesta_steps
+        "alarm_crystal_signal" -> Res.string.title_alarm_crystal_signal
+        "alarm_harmonic_cascade" -> Res.string.title_alarm_harmonic_cascade
+        "alarm_rising_marimba" -> Res.string.title_alarm_rising_marimba
+        "alarm_soft_digital" -> Res.string.title_alarm_soft_digital
+        "alarm_warm_horn" -> Res.string.title_alarm_warm_horn
+        else -> Res.string.title_unknown
     }
 }

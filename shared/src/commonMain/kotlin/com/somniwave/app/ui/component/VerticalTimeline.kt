@@ -63,8 +63,8 @@ fun VerticalTimeline(
     items: List<VerticalTimelineItem>,
     modifier: Modifier = Modifier,
 ) {
-    val topColor = SleepTheme.primary.copy(alpha = 0.35f)
-    val bottomColor = SleepTheme.secondary.copy(alpha = 0.35f)
+    val topColor = SleepTheme.primary.copy(0.4f)
+    val bottomColor = SleepTheme.secondary.copy(0.4f)
     val rowHeights = remember(items.size) { mutableStateListOf<Int>().apply { repeat(items.size) { add(0) } } }
     Column(
         modifier = modifier
@@ -96,7 +96,7 @@ fun VerticalTimeline(
                     .then(if (item.isHighlighted) Modifier.border(2.dp, SleepTheme.primary, shape) else Modifier)
                     .then(item.onClick?.let { Modifier.clickable(onClick = it) } ?: Modifier)
                     .padding(horizontal = ROW_PADDING),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Box(
                     modifier = Modifier
@@ -116,7 +116,7 @@ fun VerticalTimeline(
                 }
                 Column(
                     modifier = Modifier.padding(vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = item.label,
@@ -142,5 +142,5 @@ fun VerticalTimeline(
 }
 
 private val ROW_PADDING = 4.dp
-private val NODE_SIZE = IconSize.Default
+private val NODE_SIZE = 32.dp
 private val NODE_TOP = 4.dp

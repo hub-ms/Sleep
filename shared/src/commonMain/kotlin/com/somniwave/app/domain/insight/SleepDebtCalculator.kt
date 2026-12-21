@@ -15,7 +15,7 @@ import kotlin.math.roundToInt
  */
 object SleepDebtCalculator {
     const val WINDOW_DAYS = 7
-    const val DEFAULT_TARGET_MINUTES = 450
+    const val DEFAULT_TARGET_MINUTES = 480
     const val MAX_PAYBACK_MINUTES = 30
     private const val ROUND_TO_MINUTES = 5
 
@@ -54,7 +54,7 @@ object SleepDebtCalculator {
         return LocalTime(rounded / 60, rounded % 60)
     }
 
-    /** 온보딩 설문의 목표 수면 시간 답 → 분. 답이 없으면 기본값(7시간 30분). */
+    /** 온보딩 설문의 목표 수면 시간 답 → 분. 답이 없으면 기본값(8시간). */
     fun targetMinutesFromSurvey(answer: String?): Int = when (answer) {
         "under_6h" -> 360
         "6_7h" -> 390

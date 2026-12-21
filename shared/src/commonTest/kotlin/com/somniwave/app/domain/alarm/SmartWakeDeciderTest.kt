@@ -70,8 +70,11 @@ class SmartWakeDeciderTest {
     }
 
     @Test
-    fun `창이 열린 뒤에 측정을 시작했으면 정시 알람만 울린다`() {
-        assertFalse(decide(end - 5 * minute, startAt = end - 20 * minute))
+    fun `창이 열린 뒤 측정을 시작해도 측정 시작 이후에는 스마트 알람을 판정한다`() {
+        // 기존 코드는 시작 시각이 스마트 창 시작보다 늦으면 전체 스마트 알람을 막았다.
+        assertTrue(decide(end - 5 * minute, startAt = end - 20 * minute))
         assertTrue(decide(end - 5 * minute, startAt = end - 30 * minute))
+        // 단, 실제 측정 시작 전 시각을 기준으로 판정하지 않는다.
+        assertFalse(decide(end - 25 * minute, startAt = end - 20 * minute))
     }
 }

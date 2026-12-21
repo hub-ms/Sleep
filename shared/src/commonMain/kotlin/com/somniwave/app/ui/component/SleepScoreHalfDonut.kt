@@ -2,6 +2,7 @@ package com.somniwave.app.ui.component
 
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.delay
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
@@ -46,17 +47,15 @@ import org.jetbrains.compose.resources.stringResource
 /** 점수 구간별 한 줄 설명. [getColorForScore]와 같은 경계값을 쓴다. */
 @Composable
 private fun scoreDescription(score: Int): String = when {
-    score >= 81 -> stringResource(Res.string.report_score_excellent)
-    score >= 61 -> stringResource(Res.string.report_score_good)
-    score >= 41 -> stringResource(Res.string.report_score_fair)
+    score >= 91 -> stringResource(Res.string.report_score_excellent)
+    score >= 81 -> stringResource(Res.string.report_score_good)
+    score >= 61 -> stringResource(Res.string.report_score_fair)
     else -> stringResource(Res.string.report_score_poor)
 }
 
 /**
- * 수면 점수를 반원 도넛 게이지로 보여준다. 아래 한 줄 설명(점수 구간 문구)까지 함께 그린다.
- *
- * [SleepStageDonut]은 풀서클·멀티슬라이스·비애니메이션이라 모양과 목적이 달라 그대로
- * 재사용할 수 없었다 — 여기는 단일 값(점수)의 진행도를 반원에 애니메이션으로 채운다.
+ * 수면 점수를 반원 도넛 게이지로 보여준다. 탭 진입 시 이미 완성된 점수 상태를 표시하고,
+ * 아래 한 줄 설명(점수 구간 문구)까지 함께 그린다.
  */
 @Composable
 fun SleepScoreHalfDonut(
@@ -65,24 +64,11 @@ fun SleepScoreHalfDonut(
     diameter: Dp = 160.dp,
     strokeWidth: Dp = SleepDonutStrokeWidth,
 ) {
-    // 처음 보일 때도 0에서 점수 위치까지 채워지며 올라간다(예전 animateFloatAsState 는 첫 값에서 시작해
-    // 처음엔 이미 다 찬 채로 나타났다). 날짜를 바꾸면 지금 값에서 새 점수로 이어서 움직인다.
-    val animatable = remember { Animatable(0f) }
-    // 가운데 숫자·설명은 호가 다 채워진 뒤에만 새 점수로 바뀐다(채워지는 동안 숫자가 돌아가지 않게).
-    // 날짜를 바꿀 때 예전엔 글자를 곧바로 지웠다가 다시 띄워 깜빡였다. 이제는 이전 점수를 그대로 두었다가
-    // 다 채워지면 새 점수로 크로스페이드한다. 처음 나타날 때만(이전 점수 없음) 채워진 뒤 페이드인한다.
-    var shownScore by remember { mutableStateOf<Int?>(null) }
-    LaunchedEffect(score) {
-        animatable.animateTo(score.toFloat().coerceIn(0f, 100f), tween(durationMillis = 900, easing = FastOutSlowInEasing))
-        shownScore = score.coerceIn(0, 100)
-    }
-    val textAlpha by animateFloatAsState(
-        targetValue = if (shownScore != null) 1f else 0f,
-        animationSpec = tween(durationMillis = 250),
-        label = "scoreTextAlpha",
-    )
+    // 리포트 탭에 진입할 때 점수 그래프가 다시 차오르는 모션을 재생하지 않는다.
+    // 탭 전환 전에 계산된 완성 상태를 보여 주어 사용자는 이미 채워진 그래프를 바로 확인한다.
     val finalScore = score.coerceIn(0, 100)
-    val animatedScore = animatable.value
+    val animatedScore = finalScore.toFloat()
+    val textAlpha = 1f
     // 점수 호는 secondary, 그 밑에 같은 두께의 반원 배경 트랙을 깔아 "100점 중 어디까지"가 보이게 한다.
     // 같은 호를 blur 로 한 번 더 깔아 은은하게 빛나 보이게 한다(Android 12 미만은 blur 없이 그려진다).
     val scoreColor = SleepTheme.secondary
@@ -157,7 +143,7 @@ fun SleepScoreHalfDonut(
                 modifier = Modifier.padding(top = glowRoom + (diameter / 2.6f)).alpha(textAlpha),
             ) {
                 Text(
-                    text = (shownScore ?: finalScore).toString(),
+                    text = (finalScore).toString(),
                     style = MaterialTheme.typography.display,
                     color = SleepTheme.textPrimary,
                 )
@@ -170,7 +156,7 @@ fun SleepScoreHalfDonut(
             }
         }
         Text(
-            text = scoreDescription(shownScore ?: finalScore),
+            text = scoreDescription(finalScore),
             style = MaterialTheme.typography.caption,
             color = SleepTheme.textSecondary,
             modifier = Modifier.padding(top = 4.dp).alpha(textAlpha)

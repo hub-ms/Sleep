@@ -51,7 +51,7 @@ class BedtimeReminderReceiver : BroadcastReceiver() {
 
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             // setSmallIcon이 없으면 notify()가 IllegalArgumentException을 던진다.
-            .setSmallIcon(R.drawable.ic_moon)
+            .setSmallIcon(R.drawable.ic_notification_monochrome)
             .setAutoCancel(true)
             .setContentTitle("취침 시각이에요")
             .setContentText("수면 준비를 시작해보세요")

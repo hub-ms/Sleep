@@ -39,6 +39,12 @@ class BootCompletedReceiver : BroadcastReceiver() {
         // (ActiveSessionStore에 세션이 남아있다면) 기상 알람 백업도 다시 걸어야 한다.
         // 예정 시각이 이미 지났으면 AlarmManager가 즉시 울려 늦게라도 알람이 울리게 한다.
         // 측정 중 기상 알람을 꺼 둔 세션이면 다시 걸지 않는다.
+        // 백업 목표(측정 중이거나 알람 대기 중)가 남아 있으면 그대로 다음 체크포인트를 건다. 기상 시각이
+        // 이미 지났으면 체크포인트가 곧바로 깨어나 알림으로 울린다.
+        AndroidWakeAlarmScheduler.armNext(context.applicationContext)?.let { triggerAt ->
+            QaLog.log(QaEvent.BOOT_REARM, "target" to "wake_alarm", "triggerAt" to triggerAt, "standby" to (FallbackGuard.standbyWakeAt(context) != null))
+            return
+        }
         FallbackGuard.peekActiveSession(context)
             ?.takeIf { FallbackGuard.isActiveSessionAlarmEnabled(context) }
             ?.let { session ->

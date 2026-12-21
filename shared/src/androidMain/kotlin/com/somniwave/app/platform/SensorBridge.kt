@@ -1,9 +1,5 @@
 package com.somniwave.app.platform
 
-import kotlin.math.roundToInt
-import kotlin.math.max
-import com.somniwave.app.util.BreathFeatureStream
-import com.somniwave.app.util.BreathFeatureExtractor
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
@@ -15,14 +11,21 @@ import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.MicrophoneInfo
 import android.os.Build
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.RequiresPermission
 import androidx.core.content.ContextCompat
+import com.somniwave.app.util.BreathFeatureExtractor
+import com.somniwave.app.util.BreathFeatureStream
 import com.somniwave.app.util.CircularFloatBuffer
+import com.somniwave.app.util.NoiseFloorTracker
+import com.somniwave.app.util.NoiseLevel
 import com.somniwave.app.util.StatsUtil
 import com.somniwave.app.util.UltrasonicDemodulator
-import kotlin.math.sin
+import com.somniwave.app.util.qa.QaEvent
+import com.somniwave.app.util.qa.QaLog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -31,13 +34,16 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
-import kotlin.math.*
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.hypot
+import kotlin.math.log10
+import kotlin.math.max
+import kotlin.math.roundToInt
+import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.time.Duration.Companion.milliseconds
-import com.somniwave.app.util.qa.QaEvent
-import com.somniwave.app.util.qa.QaLog
 
-
-/** AudioRecord로 소음 dB와 초음파 호흡 신호를 읽는 [SensorBridge] 구현. */
 @OptIn(ExperimentalAtomicApi::class)
 actual class SensorBridge(
     private val context: Context,
@@ -51,21 +57,12 @@ actual class SensorBridge(
     )
 
     private val noiseBuffer = CircularFloatBuffer(bufferSize)
-
     private val _latestNoiseStats = AtomicReference(StatsUtil.RollingStats())
-
     actual val latestNoiseStats: StatsUtil.RollingStats get() = _latestNoiseStats.load()
 
     private var noiseMonitorJob: Job? = null
-    // -------------------------------------------------------------
-
-    // --- 초음파 도플러 호흡 감지 ---
-    // ml/script/ultrasonic_breath_sensing.py 로 검증한 UltrasonicDemodulator 를 소음측정용 AudioRecord
-    // 스트림에 "같이 얹어" 돌린다(마이크를 두 번 열지 않는다). 복조한 위상(흉곽 변위)을 8Hz 로 내려
-    // BreathFeatureStream 에 넣고, 30초 에포크마다 호흡 피처 6열을 만든다 — 수면 단계 모델의 breath_input.
     private val _latestBreathFeatures = AtomicReference<FloatArray?>(null)
 
-    /** 가장 최근 30초 에포크의 호흡 피처 6열을 꺼내고 비운다. 아직 없으면 null. */
     actual fun consumeLatestBreathFeatures(): FloatArray? {
         val value = _latestBreathFeatures.load()
         if (value != null) _latestBreathFeatures.store(null)
@@ -73,26 +70,39 @@ actual class SensorBridge(
     }
 
     private var ultrasonicPlaybackJob: Job? = null
-
     private var noiseJob: Job? = null
 
     companion object {
         private const val TAG = "AndroidSensorBridge"
-        private const val BASE_SPL_OFFSET_DB = 94.0
-        private const val NOISE_FLOOR_DB = 30.0
-        private const val FFT_SIZE = 1024
-        private const val HOP_SIZE = FFT_SIZE / 2
-        private const val F1_SQ = 20.6 * 20.6
-        private const val F2_SQ = 107.7 * 107.7
-        private const val F3_SQ = 737.9 * 737.9
-        private const val F4_SQ = 12200.0 * 12200.0
-        private val SPL_LINEAR_SCALE = 10.0.pow(BASE_SPL_OFFSET_DB / 10.0)
+        private const val REFERENCE_SPL_DB = 94.0
+        private const val CDD_UNPROCESSED_SENSITIVITY_DBFS = -36.0
+        // Android CDD VOICE_RECOGNITION nominal target:
+        // 90 dB SPL at 1 kHz -> RMS 2500/32768 = approximately -22.35 dBFS.
+        // This is a SHOULD-level target, so it remains an estimated fallback.
+        private const val CDD_VOICE_RECOGNITION_REFERENCE_SPL_DB = 90.0
+        private const val CDD_VOICE_RECOGNITION_SENSITIVITY_DBFS = -22.35
+        private const val SELF_NOISE_MAX_SPL_DB = 33.0
+        private const val MIN_REPORT_DB = 10f
+        private const val MAX_REPORT_DB = 130f
+        private const val CALIBRATION_PREFS = "noise_calibration"
+        private const val KEY_SELF_NOISE_DBFS = "self_noise_dbfs"
+        private const val KEY_USER_OFFSET_DB = "user_offset_db"
+        private const val KEY_CALIBRATION_SIGNATURE = "calibration_signature"
 
-        // 실기기 교차검증(오차 1회/분 이내)에 썼던 값 그대로. ml/script/
-        // ultrasonic_breath_sensing.py 의 CARRIER_HZ 와 같은 값이어야 서로 비교 가능하다.
+        // Galaxy S24 (SM-S921N) 현장 보정값.
+        // VOICE_RECOGNITION / 48 kHz 입력 경로에만 적용한다.
+        private const val CALIBRATED_DEVICE_MODEL = "SM-S921N"
+        private const val CALIBRATED_AUDIO_SOURCE =
+            MediaRecorder.AudioSource.VOICE_RECOGNITION
+        private const val CALIBRATED_SAMPLE_RATE = 48000
+        private const val CALIBRATED_USER_OFFSET_DB = 0.377f
+
+        private val DEVICE_MODEL_MIC_SENSITIVITY_DBFS: Map<String, Double> = emptyMap()
+        private const val READ_CHUNK_SIZE = 512
+        private const val DIAGNOSTIC_LOG_INTERVAL_MS = 5_000L
+
         private const val ULTRASONIC_CARRIER_HZ = 15000.0
         private const val ULTRASONIC_PLAYBACK_SAMPLE_RATE = 48000
-        // 0.9 → 0.3: 수면 음악과 섞일 때 믹서 리미터가 음악을 누르지 않는 수준.
         private const val ULTRASONIC_CARRIER_AMPLITUDE = 0.3
         private val EXTERNAL_OUTPUT_TYPES = setOf(
             AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
@@ -104,45 +114,110 @@ actual class SensorBridge(
             AudioDeviceInfo.TYPE_BLE_HEADSET,
             AudioDeviceInfo.TYPE_BLE_SPEAKER,
         )
-
-        // 💡 소음측정 정확도 개선: 이름과 달리 기기별 값이 아니라 전 기기에 동일하게 적용되는
-        // 일반적인 마이크 주파수 보정 커브였습니다(DEVICE_FREQ_CORRECTION_DB라는 이름이 오해의
-        // 소지가 있어 명확히 함). 특정 기기 모델의 실측 보정값이 확보되면
-        // DEVICE_MODEL_FREQ_CORRECTION_DB에 Build.MODEL을 키로 추가하면 해당 기기에서만
-        // 다른 커브가 적용되도록 구조를 마련해두었습니다 — 다만 실측 데이터가 없는 지금은
-        // 비워두고 모든 기기가 GENERIC 커브를 사용합니다.
-        private val GENERIC_MIC_FREQ_CORRECTION_DB = mapOf(
-            63 to 2.0, 125 to 1.5, 250 to 1.0, 500 to 0.5,
-            1000 to 0.0, 2000 to -0.5, 4000 to -1.0, 8000 to 1.0, 16000 to 3.0
-        )
-        private val DEVICE_MODEL_FREQ_CORRECTION_DB: Map<String, Map<Int, Double>> = emptyMap()
     }
 
-    private val hannWindow: DoubleArray = DoubleArray(FFT_SIZE) { n ->
-        0.5 * (1.0 - cos(2.0 * PI * n / (FFT_SIZE - 1)))
-    }
-    private val hannPowerCorrection: Double = FFT_SIZE.toDouble() / hannWindow.sumOf { it * it }
-
-
-    // --- 초음파 캐리어 재생(실험적, Phase 9) ---
     /**
-     * 호흡 감지용 캐리어 순음을 세션 내내 끊김 없이(위상 누산기 방식, 루프 경계 클릭 없음)
-     * 재생한다. 블루투스가 연결돼 있어도 **내장 스피커로 강제**한다 — 이 기법은 "폰
-     * 스피커 소리가 몸에 반사돼 폰 마이크로 돌아오는" 것이 전제라, 이어폰으로 나가면
-     * 원천적으로 무의미해진다(실기기 실측으로 확인).
-     *
-     * 수면음악(ExoPlayer, 별도 AudioTrack)과 동시에 재생된다 — 서로 다른 AudioTrack 인스턴스는
-     * AudioFlinger가 자동으로 섞어 준다. 노트북/폰 양쪽에서 검증한 수치(오차 1회/분 이내)가
-     * 음악 없이 잰 것이라, 음악과 함께일 때도 똑같이 잘 분리되는지는 아직 실측 전이다.
+     * IEC 61672 A-Weighting 주파수 가중치 전달함수 R_A(f)를 쌍선형 변환으로 이산화한
+     * 3단 IIR Biquad 캐스케이드 필터.
      */
-    //
-    // 🐛 버그 수정(수면 음악이 측정 시작과 함께 끊기던 문제):
-    //  - 이 트랙에 preferredDevice = 내장 스피커를 강제했더니, 이어폰/블루투스로 듣던 같은 USAGE_MEDIA
-    //    출력 경로가 스피커로 끌려가 음악이 "재생 중인데 안 들리는" 상태가 됐고, 일시정지→재생으로
-    //    새로 만든 ExoPlayer도 같은 라우팅에 묶여 다시 들리지 않았다.
-    //  - 0.9 FS 사인파를 음악(0.4)과 섞으면 믹서 리미터가 걸려 음악이 크게 눌렸다.
-    //  → 라우팅 강제를 없애고 진폭을 낮추며, 외부 출력(이어폰·블루투스·USB)이 연결돼 있으면
-    //    초음파가 폰 스피커로 나오지도 않으니 캐리어 자체를 켜지 않는다.
+    private class AWeightingIirFilter(sampleRate: Int) {
+        private class Biquad(
+            val b0: Double, val b1: Double, val b2: Double,
+            val a1: Double, val a2: Double
+        ) {
+            private var z1 = 0.0
+            private var z2 = 0.0
+
+            fun process(x: Double): Double {
+                val y = b0 * x + z1
+                z1 = b1 * x - a1 * y + z2
+                z2 = b2 * x - a2 * y
+                return y
+            }
+        }
+
+        private val stages: List<Biquad>
+        private val normGain: Double
+
+        init {
+            val fs = sampleRate.toDouble()
+            val w1 = 2.0 * PI * 20.598997
+            val w2 = 2.0 * PI * 107.65265
+            val w3 = 2.0 * PI * 737.86223
+            val w4 = 2.0 * PI * 12194.217
+
+            val s1 = designHighPass2nd(fs, w1)
+            val s2 = designLowPass2nd(fs, w4)
+            val s3 = designRealPoles2nd(fs, w2, w3)
+
+            stages = listOf(s1, s2, s3)
+
+            val w1k = 2.0 * PI * 1000.0 / fs
+            val mag1k = stages.fold(1.0) { acc, bq -> acc * bq.magnitudeAt(w1k) }
+            normGain = if (mag1k > 0.0) 1.0 / mag1k else 1.0
+        }
+
+        fun processSample(x: Double): Double {
+            var y = x
+            for (stage in stages) {
+                y = stage.process(y)
+            }
+            return y * normGain
+        }
+
+        private fun Biquad.magnitudeAt(w: Double): Double {
+            val cosW = cos(w)
+            val sinW = sin(w)
+            val cos2W = cos(2.0 * w)
+            val sin2W = sin(2.0 * w)
+            val numRe = b0 + b1 * cosW + b2 * cos2W
+            val numIm = -(b1 * sinW + b2 * sin2W)
+            val denRe = 1.0 + a1 * cosW + a2 * cos2W
+            val denIm = -(a1 * sinW + a2 * sin2W)
+            val numMag = hypot(numRe, numIm)
+            val denMag = hypot(denRe, denIm).coerceAtLeast(1e-12)
+            return numMag / denMag
+        }
+
+        private fun designHighPass2nd(fs: Double, w0: Double): Biquad {
+            val k = w0 / (2.0 * fs)
+            val a0 = 1.0 + 2.0 * k + k * k
+            return Biquad(
+                b0 = 1.0 / a0,
+                b1 = -2.0 / a0,
+                b2 = 1.0 / a0,
+                a1 = (2.0 * (k * k - 1.0)) / a0,
+                a2 = (1.0 - 2.0 * k + k * k) / a0,
+            )
+        }
+
+        private fun designLowPass2nd(fs: Double, w0: Double): Biquad {
+            val k = w0 / (2.0 * fs)
+            val a0 = 1.0 + 2.0 * k + k * k
+            return Biquad(
+                b0 = (k * k) / a0,
+                b1 = (2.0 * k * k) / a0,
+                b2 = (k * k) / a0,
+                a1 = (2.0 * (k * k - 1.0)) / a0,
+                a2 = (1.0 - 2.0 * k + k * k) / a0,
+            )
+        }
+
+        private fun designRealPoles2nd(fs: Double, wa: Double, wb: Double): Biquad {
+            val ka = wa / (2.0 * fs)
+            val kb = wb / (2.0 * fs)
+            val a0 = (1.0 + ka) * (1.0 + kb)
+            return Biquad(
+                b0 = 1.0 / a0,
+                b1 = -2.0 / a0,
+                b2 = 1.0 / a0,
+                a1 = ((ka - 1.0) * (1.0 + kb) +
+                        (1.0 + ka) * (kb - 1.0)) / a0,
+                a2 = ((ka - 1.0) * (kb - 1.0)) / a0,
+            )
+        }
+    }
+
     actual fun startUltrasonicCarrier(scope: CoroutineScope) {
         if (ultrasonicPlaybackJob?.isActive == true) return
         if (hasExternalAudioOutput()) {
@@ -183,10 +258,6 @@ actual class SensorBridge(
             return
         }
 
-        // 🐛 Crashlytics 12-09 "Unable to retrieve AudioTrack pointer for write()":
-        //  예전에는 stop 쪽이 job.cancel() 직후 release() 해서, IO 스레드에서 막 write() 중이던 트랙이
-        //  해제돼 죽었다. 이제 트랙은 쓰는 코루틴만 만지고, 끝날 때(finally) 스스로 해제한다.
-        //  코루틴이 시작도 못 하고 취소되는 경우는 invokeOnCompletion 이 해제한다(release 는 두 번 불러도 안전).
         val job = scope.launch(Dispatchers.IO) {
             try {
                 track.play()
@@ -195,7 +266,7 @@ actual class SensorBridge(
                 while (isActive) {
                     for (i in chunk.indices) {
                         chunk[i] = (ULTRASONIC_CARRIER_AMPLITUDE * Short.MAX_VALUE *
-                            sin(2.0 * PI * ULTRASONIC_CARRIER_HZ * n / ULTRASONIC_PLAYBACK_SAMPLE_RATE))
+                                sin(2.0 * PI * ULTRASONIC_CARRIER_HZ * n / ULTRASONIC_PLAYBACK_SAMPLE_RATE))
                             .toInt().toShort()
                         n++
                     }
@@ -215,7 +286,6 @@ actual class SensorBridge(
         ultrasonicPlaybackJob = job
     }
 
-    /** 초음파 캐리어 재생을 멈춘다. 트랙 해제는 재생 코루틴이 끝나면서 한다(write 와 경합하지 않도록). */
     actual fun stopUltrasonicCarrier() {
         ultrasonicPlaybackJob?.cancel()
         ultrasonicPlaybackJob = null
@@ -226,7 +296,6 @@ actual class SensorBridge(
         runCatching { track.release() }
     }
 
-    /** 내장 스피커/마이크를 [AudioManager.getDevices]에서 직접 찾는다(블루투스 등 외장 장치 배제용). */
     private fun hasExternalAudioOutput(): Boolean {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return false
         return audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).any { it.type in EXTERNAL_OUTPUT_TYPES }
@@ -237,14 +306,6 @@ actual class SensorBridge(
         return audioManager.getDevices(flag).firstOrNull { it.type == type }
     }
 
-    // --- 소음 센서 제어 ---
-    /**
-     * 마이크로 주변 소음(dB)을 실시간 측정한다. 이 측정 화면 전체에서 유일하게 raw 오디오를
-     * 다루는 경로로, AudioRecord → 1024pt FFT([computeFrameEnergy]) → A-weighting/기기 보정
-     * ([buildPerBinGain]) → attack/release 스무딩 → dB SPL 변환까지 거쳐 [noiseBuffer]에 쌓는다.
-     * 여기서 만들어진 dB 값은 raw 파형이 아니라 스칼라 하나뿐이며, 측정 화면의 소음 표시와
-     * [AndroidTrackingManager]의 환경(EnvironmentFeature) 계산에 쓰인다.
-     */
     @SuppressLint("MissingPermission")
     actual fun startNoiseSensor(scope: CoroutineScope) {
         if (!hasRecordAudioPermission()) {
@@ -252,18 +313,12 @@ actual class SensorBridge(
             QaLog.log(QaEvent.MIC, "step" to "start_blocked", "reason" to "permission_denied")
             return
         }
-        // 🐛 버그 수정: 트래킹 시작 경로가 TrackingViewModel.StartTracking(화면 쪽, 빠른
-        // 선점용)과 AndroidTrackingManager.performStart(서비스 쪽, 본 파이프라인) 두 곳에서
-        // 모두 이 함수를 불렀다. noiseJob이 단일 var라 두 번째 호출이 참조를 덮어쓰면서
-        // 첫 번째 AudioRecord가 취소되지 않고 고아로 남아, 측정이 끝난 뒤에도 마이크가
-        // 계속 열려 있었다. 이미 돌고 있으면 다시 시작하지 않는다.
         if (noiseJob?.isActive == true) {
             Log.d(TAG, "소음 측정이 이미 진행 중 — 중복 시작 무시")
             return
         }
         Log.d(TAG, "소음 측정 시작")
 
-        // 1. 소음 통계 모니터링 루프 자체 구동
         startNoiseMonitoring(scope)
 
         val sampleRate = getBestSampleRate()
@@ -272,120 +327,271 @@ actual class SensorBridge(
             AudioFormat.CHANNEL_IN_MONO,
             AudioFormat.ENCODING_PCM_16BIT
         )
-        val bufferSize = maxOf(minBuf, FFT_SIZE * 4)
-        val perBinGain = buildPerBinGain(sampleRate)
+        val bufferSize = maxOf(minBuf, READ_CHUNK_SIZE * 8)
 
         noiseJob = scope.launch(Dispatchers.IO) {
             val recorder = createAudioRecord(sampleRate, bufferSize)
-            // 호흡 추정을 30초 에포크(가속도·소음과 같은 주기) 경계마다 내보내기 위해 샘플 수를 센다.
             val epochSampleCapacity = sampleRate * AccelChannels.EPOCH_SEC
             var epochSampleCount = 0
 
-            // 같은 스트림에 초음파 복조를 "얹는다" — 마이크를 두 번 열지 않는다.
             val demod = UltrasonicDemodulator(
                 sampleRateHz = sampleRate,
                 carrierHz = ULTRASONIC_CARRIER_HZ,
             )
-            // 위상을 8Hz(BreathFeatureExtractor.FS)로 내린다. 블록 평균(박스카)으로 내리는 이유: 8Hz 의
-            // 배수 주파수에 영점이 있어, 호흡 대역(0.1~0.6Hz)으로 접혀 들어오는 성분(8±f, 16±f Hz …)을
-            // 거의 지운다. 48kHz 면 블록 6000 → 정확히 8Hz, 44.1kHz 면 5512 → 8.0007Hz(차이 무시 가능).
             val breathBlock = max(1, (sampleRate / BreathFeatureExtractor.FS).roundToInt())
             val breathStream = BreathFeatureStream()
             var breathBlockSum = 0.0
             var breathBlockCount = 0
 
+            var calibration = resolveCalibration(recorder)
             try {
                 recorder.startRecording()
-                // 원본 음성은 메모리 버퍼(FFT·초음파 복조)에서만 쓰고 파일로 쓰지 않는다(DATA01-07, SLEEP03-04).
+                calibration = resolveCalibration(recorder)
+
+                // 진단 전용: 녹음 경로·활성 마이크·실제 라우팅을 기록한다.
+                // 측정 입력이나 보정 계산에는 영향을 주지 않는다.
+                val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                val unprocessedSupported = audioManager
+                    ?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED)
+                    ?: "unknown"
+                val activeMicrophones = getActiveMicrophonesDiagnostic(recorder)
+                val routedInputDevice = getRoutedInputDeviceDiagnostic(recorder)
+                val activeRecordingConfig = runCatching {
+                    recorder.activeRecordingConfiguration
+                }.getOrNull()
+
                 QaLog.log(
-                    QaEvent.MIC, "step" to "recording", "sampleRate" to sampleRate,
-                    "source" to recorder.audioSource, "state" to recorder.recordingState, "fileWrite" to false,
+                    QaEvent.MIC,
+                    "step" to "audio_route_check",
+                    "model" to Build.MODEL,
+                    "manufacturer" to Build.MANUFACTURER,
+                    "device" to Build.DEVICE,
+                    "unprocessedSupported" to unprocessedSupported,
+                    "actualAudioSource" to recorder.audioSource,
+                    "actualAudioSourceName" to audioSourceName(recorder.audioSource),
+                    "capturePathAudioSource" to (
+                            activeRecordingConfig?.audioSource?.let(::audioSourceName) ?: "unknown"
+                            ),
+                    "clientAudioSource" to (
+                            activeRecordingConfig?.clientAudioSource?.let(::audioSourceName) ?: "unknown"
+                            ),
+                    "recordingConfigInputDevice" to audioDeviceDiagnostic(
+                        activeRecordingConfig?.audioDevice
+                    ),
+                    "recordingState" to recorder.recordingState,
+                    "sampleRate" to recorder.sampleRate,
+                    "audioFormat" to recorder.audioFormat,
+                    "channelCount" to recorder.channelCount,
+                    "bufferSizeInFrames" to runCatching {
+                        recorder.bufferSizeInFrames
+                    }.getOrDefault(-1),
+                    "routedInputDevice" to routedInputDevice,
+                    "activeMicrophones" to activeMicrophones,
+                    "fileWrite" to false,
                 )
-                val slidingBuffer = ShortArray(FFT_SIZE)
-                val hopBuffer = ShortArray(HOP_SIZE)
-                val fftReal = DoubleArray(FFT_SIZE)
-                val fftImag = DoubleArray(FFT_SIZE)
+                QaLog.log(
+                    QaEvent.MIC,
+                    "step" to "recording",
+                    "sampleRate" to sampleRate,
+                    "source" to recorder.audioSource,
+                    "state" to recorder.recordingState,
+                    "fileWrite" to false,
+                )
 
-                val alphaAttack = 1.0 - exp(-HOP_SIZE.toDouble() / (sampleRate * 0.035))
-                val alphaRelease = 1.0 - exp(-HOP_SIZE.toDouble() / (sampleRate * 1.5))
-                var smoothedEnergy = 10.0.pow(NOISE_FLOOR_DB / 10.0)
-                var isBufferReady = false
+                var lastDiagnosticLogMs = 0L
+                val hopBuffer = ShortArray(READ_CHUNK_SIZE)
+                val aWeightFilter = AWeightingIirFilter(sampleRate)
+                val fastWindowSamples = max(1, (sampleRate * 0.125).roundToInt())
+                val fastWindowsPerSecond = 8
+                var windowSumSq = 0.0
+                var windowSampleCount = 0
+                // Linear energy × duration. This is intentionally not an arithmetic dB average.
+                var secondEnergyTimeSum = 0.0
+                var secondDurationSeconds = 0.0
+                var secondWindows = 0
+                var totalEnergyTimeSum = 0.0
+                var totalDurationSeconds = 0.0
+                var totalSampleCount = 0L
+                var totalSecondCount = 0L
+                val measurementStartElapsedMs = SystemClock.elapsedRealtime()
+                floorTracker.clear()
 
-                while (isActive) {
-                    // 측정 도중 설정에서 RECORD_AUDIO 권한을 꺼버리면 read()가
-                    // SecurityException을 던진다. 이 바깥 try가 없으면 그대로 서비스
-                    // 코루틴 스코프까지 전파되어 측정 전체가 크래시로 끝난다 — 소음 측정만
-                    // 조용히 멈추고 나머지(가속도/자이로/모델)는 계속 돌게 한다.
-                    val read = try {
-                        recorder.read(hopBuffer, 0, HOP_SIZE)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "소음 측정 중 녹음 권한/상태 문제로 중단", e)
-                        QaLog.log(QaEvent.MIC, "step" to "read_failed", "error" to e::class.simpleName)
-                        break
+                fun consumeSecond(meanSquare: Double, durationSeconds: Double) {
+                    if (meanSquare <= 0.0 || durationSeconds <= 0.0) return
+
+                    val rawDbfs = NoiseLevel.energyToDb(meanSquare)
+                    floorTracker.add(rawDbfs)
+                    val selfNoiseDbfs = NoiseFloorTracker.merge(
+                        calibration.storedSelfNoiseDbfs,
+                        floorTracker.floorDb()
+                    )?.takeIf { it + calibration.offsetDb <= SELF_NOISE_MAX_SPL_DB }
+                    val estimatedSplBeforeSelfNoise = rawDbfs + calibration.offsetDb
+                    val splEnergy = NoiseLevel.dbToEnergy(estimatedSplBeforeSelfNoise)
+                    val selfEnergy = selfNoiseDbfs?.let {
+                        NoiseLevel.dbToEnergy(it + calibration.offsetDb)
                     }
-                    if (read < HOP_SIZE) continue
+                    val estimatedSplAfterSelfNoise = NoiseLevel.energyToDb(
+                        NoiseLevel.subtractSelfNoise(splEnergy, selfEnergy)
+                    )
+                    val db = estimatedSplAfterSelfNoise
+                        .toFloat().coerceIn(MIN_REPORT_DB, MAX_REPORT_DB)
 
-                    for (i in 0 until HOP_SIZE) {
-                        epochSampleCount++
+                    // LAeq(T)는 보정 후 선형 에너지를 실제 유효 샘플 시간으로 가중해 누적한다.
+                    totalEnergyTimeSum += NoiseLevel.dbToEnergy(estimatedSplAfterSelfNoise) * durationSeconds
+                    totalDurationSeconds += durationSeconds
+                    totalSecondCount++
 
-                        // 같은 샘플을 초음파 복조기에도 흘려보낸다. processSample 은 매 샘플 호출해야
-                        // 내부 위상/필터 상태가 정확하다. 쓰는 값은 대역통과 전의 위상(lastUnwrappedPhase)이다.
-                        demod.processSample(hopBuffer[i] / 32768.0)
-                        breathBlockSum += demod.lastUnwrappedPhase
-                        breathBlockCount++
-                        if (breathBlockCount >= breathBlock) {
-                            breathStream.push(breathBlockSum / breathBlockCount)
-                            breathBlockSum = 0.0
-                            breathBlockCount = 0
+                    QaLog.log(
+                        QaEvent.MIC,
+                        "step" to "laeq_1s",
+                        "laeq1sDb" to estimatedSplAfterSelfNoise,
+                        "durationMs" to (durationSeconds * 1000.0).roundToInt(),
+                        "rawAWeightedDbfs" to rawDbfs,
+                        "offsetDb" to calibration.offsetDb,
+                        "selfNoiseApplied" to (selfEnergy != null),
+                    )
+
+                    // 기존 진단 레벨 로그는 5초 간격을 유지한다.
+                    val nowMs = SystemClock.elapsedRealtime()
+                    if (lastDiagnosticLogMs == 0L ||
+                        nowMs - lastDiagnosticLogMs >= DIAGNOSTIC_LOG_INTERVAL_MS
+                    ) {
+                        lastDiagnosticLogMs = nowMs
+                        QaLog.log(
+                            QaEvent.MIC,
+                            "step" to "level_diagnostic",
+                            "model" to Build.MODEL,
+                            "actualAudioSource" to recorder.audioSource,
+                            "rawAWeightedDbfs" to rawDbfs,
+                            "offsetDb" to calibration.offsetDb,
+                            "estimatedSplBeforeSelfNoise" to estimatedSplBeforeSelfNoise,
+                            "selfNoiseDbfs" to selfNoiseDbfs,
+                            "selfNoiseApplied" to (selfEnergy != null),
+                            "estimatedSplAfterSelfNoise" to estimatedSplAfterSelfNoise,
+                            "reportedSplDb" to db,
+                            "minClampDb" to MIN_REPORT_DB,
+                            "maxClampDb" to MAX_REPORT_DB,
+                        )
+                    }
+                    noiseBuffer.add(db)
+                }
+
+                fun finishPendingAudio() {
+                    // 측정 종료/취소 시 125ms 미만의 마지막 샘플도 버리지 않는다.
+                    if (windowSampleCount > 0) {
+                        val rms = sqrt(windowSumSq / windowSampleCount)
+                        val normRatio = (rms / 32768.0).coerceAtLeast(1e-10)
+                        val windowDbfs = 20.0 * log10(normRatio)
+                        val duration = windowSampleCount.toDouble() / sampleRate
+                        secondEnergyTimeSum += NoiseLevel.dbToEnergy(windowDbfs) * duration
+                        secondDurationSeconds += duration
+                        secondWindows++
+                        windowSumSq = 0.0
+                        windowSampleCount = 0
+                    }
+                    if (secondDurationSeconds > 0.0) {
+                        consumeSecond(
+                            meanSquare = secondEnergyTimeSum / secondDurationSeconds,
+                            durationSeconds = secondDurationSeconds,
+                        )
+                        secondEnergyTimeSum = 0.0
+                        secondDurationSeconds = 0.0
+                        secondWindows = 0
+                    }
+                }
+
+                try {
+                    while (isActive) {
+                        val read = try {
+                            recorder.read(hopBuffer, 0, READ_CHUNK_SIZE)
+                        } catch (e: Exception) {
+                            Log.e(TAG, "소음 측정 중 녹음 권한/상태 문제로 중단", e)
+                            QaLog.log(QaEvent.MIC, "step" to "read_failed", "error" to e::class.simpleName)
+                            break
+                        }
+                        if (read <= 0) continue
+                        totalSampleCount += read.toLong()
+
+                        for (i in 0 until read) {
+                            epochSampleCount++
+                            val rawSample = hopBuffer[i].toDouble()
+
+                            demod.processSample(rawSample / 32768.0)
+                            breathBlockSum += demod.lastUnwrappedPhase
+                            breathBlockCount++
+                            if (breathBlockCount >= breathBlock) {
+                                breathStream.push(breathBlockSum / breathBlockCount)
+                                breathBlockSum = 0.0
+                                breathBlockCount = 0
+                            }
+
+                            val weightedSample = aWeightFilter.processSample(rawSample)
+                            windowSumSq += weightedSample * weightedSample
+                            windowSampleCount++
+
+                            if (windowSampleCount >= fastWindowSamples) {
+                                val rms = sqrt(windowSumSq / windowSampleCount)
+                                val normRatio = (rms / 32768.0).coerceAtLeast(1e-10)
+                                val windowDbfs = 20.0 * log10(normRatio)
+                                val duration = windowSampleCount.toDouble() / sampleRate
+                                secondEnergyTimeSum += NoiseLevel.dbToEnergy(windowDbfs) * duration
+                                secondDurationSeconds += duration
+                                secondWindows++
+                                windowSumSq = 0.0
+                                windowSampleCount = 0
+
+                                if (secondWindows >= fastWindowsPerSecond) {
+                                    consumeSecond(
+                                        meanSquare = secondEnergyTimeSum / secondDurationSeconds,
+                                        durationSeconds = secondDurationSeconds,
+                                    )
+                                    secondEnergyTimeSum = 0.0
+                                    secondDurationSeconds = 0.0
+                                    secondWindows = 0
+                                }
+                            }
+                        }
+                        if (epochSampleCount >= epochSampleCapacity) {
+                            epochSampleCount = 0
+                            _latestBreathFeatures.store(breathStream.currentFeatures())
                         }
                     }
-                    if (epochSampleCount >= epochSampleCapacity) {
-                        epochSampleCount = 0
-                        _latestBreathFeatures.store(breathStream.currentFeatures())
-                    }
-
-                    System.arraycopy(slidingBuffer, HOP_SIZE, slidingBuffer, 0, HOP_SIZE)
-                    System.arraycopy(hopBuffer, 0, slidingBuffer, HOP_SIZE, HOP_SIZE)
-
-                    if (!isBufferReady) {
-                        isBufferReady = true
-                        continue
-                    }
-
-                    val frameEnergy =
-                        computeFrameEnergy(slidingBuffer, fftReal, fftImag, perBinGain, sampleRate)
-                    val floorEnergy = 10.0.pow(NOISE_FLOOR_DB / 10.0)
-                    val gatedEnergy = maxOf(frameEnergy * SPL_LINEAR_SCALE, floorEnergy)
-
-                    val alpha = if (gatedEnergy > smoothedEnergy) alphaAttack else alphaRelease
-                    smoothedEnergy = alpha * gatedEnergy + (1.0 - alpha) * smoothedEnergy
-
-                    val dBSpl = 10.0 * log10(smoothedEnergy)
-                    val finalDb = dBSpl.toFloat().coerceIn(NOISE_FLOOR_DB.toFloat(), 120f)
-
-                    noiseBuffer.add(finalDb) // 모니터 클래스 대신 내부 버퍼에 직접 추가
+                } finally {
+                    // Cancellation에서도 마지막 불완전 구간을 먼저 집계하고 최종 LAeq(T)를 남긴다.
+                    finishPendingAudio()
+                    val laeqTotal = if (totalDurationSeconds > 0.0 && totalEnergyTimeSum > 0.0) {
+                        NoiseLevel.energyToDb(totalEnergyTimeSum / totalDurationSeconds)
+                    } else null
+                    QaLog.log(
+                        QaEvent.MIC,
+                        "step" to "laeq_total",
+                        "laeqTDb" to laeqTotal,
+                        "durationMs" to (totalDurationSeconds * 1000.0).roundToInt(),
+                        "wallDurationMs" to (SystemClock.elapsedRealtime() - measurementStartElapsedMs),
+                        "sampleCount" to totalSampleCount,
+                        "sampleRate" to sampleRate,
+                        "secondCount" to totalSecondCount,
+                        "offsetDb" to calibration.offsetDb,
+                        "audioSource" to audioSourceName(recorder.audioSource),
+                        "result" to if (laeqTotal == null) "insufficient_data" else "ok",
+                        "fileWrite" to false,
+                    )
                 }
             } finally {
                 recorder.stop()
                 recorder.release()
+                saveSelfNoise(floorTracker.floorDb(), calibration.offsetDb)
                 QaLog.log(QaEvent.MIC, "step" to "released")
             }
         }
     }
 
-    /** 녹음 코루틴을 취소하고 소음 통계 모니터링 루프도 멈춘 뒤 버퍼를 비운다. */
     actual fun stopNoiseSensor() {
         noiseJob?.cancel()
         noiseJob = null
-
-        // 소음 통계 모니터링 루프 정지 및 버퍼 비우기
         stopNoiseMonitoring()
     }
 
-    // -------------------------------------------------------------
-    // [통합된 내부 연산 메소드] 기존 SensorStatsMonitor의 연산 루프 분할 구현
-    // -------------------------------------------------------------
-    /** [sampleIntervalMs]마다 소음 버퍼의 평균/최대/최소 등을 계산해 [latestNoiseStats]에 반영한다. */
     private fun startNoiseMonitoring(scope: CoroutineScope) {
         if (noiseMonitorJob?.isActive == true) return
         noiseMonitorJob = scope.launch(Dispatchers.Default) {
@@ -397,7 +603,6 @@ actual class SensorBridge(
         }
     }
 
-    /** 소음 통계 루프를 멈추고 버퍼/통계를 초기 상태로 되돌린다. */
     private fun stopNoiseMonitoring() {
         noiseMonitorJob?.cancel()
         noiseMonitorJob = null
@@ -405,19 +610,15 @@ actual class SensorBridge(
         _latestNoiseStats.store(StatsUtil.RollingStats())
     }
 
-    // -------------------------------------------------------------
-
-    // 💡 소음측정 정확도 개선: 이전에는 44100Hz로 고정되어 있었습니다. 기기의 실제 오디오
-    // 입력 네이티브 샘플레이트를 먼저 시도하고, AudioRecord가 지원하지 않으면 흔히 쓰이는
-    // 샘플레이트로 순서대로 폴백합니다.
-    /** 기기의 네이티브 샘플레이트를 먼저 시도하고, AudioRecord가 받아주지 않으면 흔한 값들로 폴백한다. */
     private fun getBestSampleRate(): Int {
-        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        val nativeRate = audioManager
-            ?.getProperty(AudioManager.PROPERTY_OUTPUT_SAMPLE_RATE)
-            ?.toIntOrNull()
+        // 48 kHz를 우선해 VOICE_RECOGNITION의 Android 호환성 기준(44.1/48 kHz)을 만족시킨다.
+        // 입력 장치가 보고한 레이트를 뒤에 추가 후보로 두고 AudioRecord 생성 가능 여부를 확인한다.
+        val inputRates = findBuiltinAudioDevice(
+            AudioManager.GET_DEVICES_INPUTS,
+            AudioDeviceInfo.TYPE_BUILTIN_MIC,
+        )?.sampleRates?.filter { it in setOf(48000, 44100, 16000) }.orEmpty()
 
-        val candidates = listOfNotNull(nativeRate, 44100, 48000, 16000).distinct()
+        val candidates = (listOf(48000, 44100, 16000) + inputRates).distinct()
         for (rate in candidates) {
             val minBuf = AudioRecord.getMinBufferSize(
                 rate,
@@ -429,7 +630,6 @@ actual class SensorBridge(
         return 44100
     }
 
-    /** 마이크 입력을 여는 AudioRecord를 생성한다. UNPROCESSED 소스를 먼저 시도하고 실패하면 MIC로 폴백한다. */
     @SuppressLint("MissingPermission")
     @RequiresPermission(Manifest.permission.RECORD_AUDIO)
     @Throws(SecurityException::class)
@@ -437,145 +637,316 @@ actual class SensorBridge(
         if (!hasRecordAudioPermission()) {
             throw SecurityException("RECORD_AUDIO permission is missing.")
         }
-        // UNPROCESSED 오디오 소스 시도 후 실패 시 MIC로 폴백하는 기존 구조 유지
-        val unprocessed = AudioRecord(
-            MediaRecorder.AudioSource.UNPROCESSED,
-            sampleRate,
-            AudioFormat.CHANNEL_IN_MONO,
-            AudioFormat.ENCODING_PCM_16BIT,
-            bufferSize
-        )
-        val record = if (unprocessed.state == AudioRecord.STATE_INITIALIZED) {
-            unprocessed
-        } else {
-            unprocessed.release()
+
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val unprocessedSupportValue = audioManager
+            ?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED)
+        val unprocessedSupported = unprocessedSupportValue.equals("true", ignoreCase = true)
+
+        // AudioRecord 초기화 성공만으로 UNPROCESSED 지원이 보장되지는 않는다.
+        // Android가 지원한다고 명시한 경우에만 UNPROCESSED 경로를 요청한다.
+        val unprocessed = if (unprocessedSupported) {
             runCatching {
                 AudioRecord(
-                    MediaRecorder.AudioSource.MIC,
+                    MediaRecorder.AudioSource.UNPROCESSED,
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufferSize
+                )
+            }.getOrNull()
+        } else {
+            null
+        }
+        val unprocessedInitialized =
+            unprocessed?.state == AudioRecord.STATE_INITIALIZED
+
+        QaLog.log(
+            QaEvent.MIC,
+            "step" to "audio_source_candidate",
+            "model" to Build.MODEL,
+            "unprocessedSupported" to (unprocessedSupportValue ?: "unknown"),
+            "unprocessedAttempted" to unprocessedSupported,
+            "requestedSource" to if (unprocessedSupported) "UNPROCESSED" else "VOICE_RECOGNITION",
+            "unprocessedInitialized" to unprocessedInitialized,
+            "unprocessedState" to (unprocessed?.state ?: AudioRecord.STATE_UNINITIALIZED),
+            "sampleRateRequested" to sampleRate,
+            "bufferSizeBytesRequested" to bufferSize,
+        )
+
+        val record = if (unprocessedInitialized && unprocessed != null) {
+            unprocessed
+        } else {
+            unprocessed?.release()
+            val fallback = runCatching {
+                AudioRecord(
+                    // UNPROCESSED 미지원 기기는 VOICE_RECOGNITION 경로를 사용한다.
+                    // Android CDD상 이 소스는 기본적으로 AGC/노이즈 억제가 비활성화된다.
+                    MediaRecorder.AudioSource.VOICE_RECOGNITION,
                     sampleRate,
                     AudioFormat.CHANNEL_IN_MONO,
                     AudioFormat.ENCODING_PCM_16BIT,
                     bufferSize
                 )
             }.getOrElse { throwable ->
-                throw SecurityException("Failed to initialize AudioRecord: ${throwable.message}", throwable)
+                QaLog.log(
+                    QaEvent.MIC,
+                    "step" to "audio_source_fallback_failed",
+                    "fallbackSource" to "VOICE_RECOGNITION",
+                    "error" to (throwable::class.simpleName ?: "Unknown"),
+                    "message" to (throwable.message ?: ""),
+                )
+                throw SecurityException(
+                    "Failed to initialize VOICE_RECOGNITION AudioRecord: ${throwable.message}",
+                    throwable
+                )
             }
+
+            if (fallback.state != AudioRecord.STATE_INITIALIZED) {
+                val state = fallback.state
+                fallback.release()
+                QaLog.log(
+                    QaEvent.MIC,
+                    "step" to "audio_source_fallback_failed",
+                    "fallbackSource" to "VOICE_RECOGNITION",
+                    "state" to state,
+                )
+                throw IllegalStateException(
+                    "VOICE_RECOGNITION AudioRecord is not initialized (state=$state)"
+                )
+            }
+
+            QaLog.log(
+                QaEvent.MIC,
+                "step" to "audio_source_fallback",
+                "fallbackSource" to "VOICE_RECOGNITION",
+                "reason" to if (unprocessedSupported) {
+                    "unprocessed_initialization_failed"
+                } else {
+                    "unprocessed_not_supported"
+                },
+            )
+            fallback
         }
-        // 🐛 초음파 프로토타입 디버깅으로 드러난 문제: 블루투스 이어폰이 연결돼 있으면
-        // 녹음이(기기에 따라 HFP로) 이어폰 마이크로 갈 수 있다. 소음측정도 "폰이 놓인
-        // 자리의 소음"을 재는 게 목적이라 이어폰 마이크로 새면 똑같이 틀린 값이 된다.
-        // 내장 마이크로 강제한다(찾지 못하면 기존 라우팅 그대로).
-        findBuiltinAudioDevice(AudioManager.GET_DEVICES_INPUTS, AudioDeviceInfo.TYPE_BUILTIN_MIC)
-            ?.let { record.preferredDevice = it }
+
+        val preferredInputDevice = findBuiltinAudioDevice(
+            AudioManager.GET_DEVICES_INPUTS,
+            AudioDeviceInfo.TYPE_BUILTIN_MIC
+        )
+        runCatching {
+            preferredInputDevice?.let { record.preferredDevice = it }
+        }.onFailure { error ->
+            Log.w(TAG, "내장 마이크 preferredDevice 설정 실패", error)
+        }
+
+        // 입력 소스/샘플레이트/입력 장치가 바뀌면 이전 경로의 자체 잡음 및
+        // 사용자 보정 오프셋은 유효하지 않으므로 초기화한다.
+        val calibrationSignature = listOf(
+            Build.MANUFACTURER,
+            Build.MODEL,
+            record.audioSource.toString(),
+            record.sampleRate.toString(),
+            preferredInputDevice?.type?.toString() ?: "no-device-type",
+            preferredInputDevice?.address ?: "no-address",
+        ).joinToString("|")
+        val previousCalibrationSignature =
+            calibrationPrefs.getString(KEY_CALIBRATION_SIGNATURE, null)
+        if (previousCalibrationSignature != calibrationSignature) {
+            val hadPreviousCalibration =
+                calibrationPrefs.contains(KEY_SELF_NOISE_DBFS) ||
+                        calibrationPrefs.contains(KEY_USER_OFFSET_DB)
+            calibrationPrefs.edit()
+                .remove(KEY_SELF_NOISE_DBFS)
+                .remove(KEY_USER_OFFSET_DB)
+                .putString(KEY_CALIBRATION_SIGNATURE, calibrationSignature)
+                .apply()
+            QaLog.log(
+                QaEvent.MIC,
+                "step" to "calibration_state_reset",
+                "reason" to "input_path_changed",
+                "previousSignature" to (previousCalibrationSignature ?: "none"),
+                "newSignature" to calibrationSignature,
+                "hadPreviousCalibration" to hadPreviousCalibration,
+            )
+        }
+
+        // Galaxy S24 + VOICE_RECOGNITION + 48 kHz 전용 현장 보정.
+        // 고정값을 저장하므로 측정 재시작 시 보정값이 중복 누적되지 않는다.
+        if (
+            Build.MODEL == CALIBRATED_DEVICE_MODEL &&
+            record.audioSource == CALIBRATED_AUDIO_SOURCE &&
+            record.sampleRate == CALIBRATED_SAMPLE_RATE
+        ) {
+            calibrationPrefs.edit()
+                .putFloat(KEY_USER_OFFSET_DB, CALIBRATED_USER_OFFSET_DB)
+                .apply()
+
+            QaLog.log(
+                QaEvent.MIC,
+                "step" to "device_calibration_applied",
+                "model" to Build.MODEL,
+                "audioSource" to audioSourceName(record.audioSource),
+                "sampleRate" to record.sampleRate,
+                "userOffsetDb" to CALIBRATED_USER_OFFSET_DB,
+                "expectedOffsetDb" to 112.727,
+            )
+        }
+
+        QaLog.log(
+            QaEvent.MIC,
+            "step" to "audio_source_selected",
+            "selectedAudioSource" to record.audioSource,
+            "selectedAudioSourceName" to audioSourceName(record.audioSource),
+            "recordState" to record.state,
+            "preferredInputDevice" to audioDeviceDiagnostic(preferredInputDevice),
+        )
+
         return record
     }
 
-    /**
-     * 한 프레임(FFT_SIZE 샘플)에 Hann 윈도우를 씌워 FFT를 돌리고, 각 주파수 빈에
-     * A-weighting/기기 보정 게인([perBinGain])을 곱해 합산한 뒤 평균 에너지로 정규화한다.
-     * 이 값이 그대로 dB SPL 계산의 입력이 된다.
-     */
-    private fun computeFrameEnergy(
-        frame: ShortArray,
-        fftReal: DoubleArray,
-        fftImag: DoubleArray,
-        perBinGain: DoubleArray,
-        sampleRate: Int,
-    ): Double {
-        for (i in 0 until FFT_SIZE) {
-            fftReal[i] = (frame[i].toDouble() / 32768.0) * hannWindow[i]
-            fftImag[i] = 0.0
-        }
-        fftInPlace(fftReal, fftImag)
-
-        var totalEnergy = 0.0
-        for (i in 1 until FFT_SIZE / 2) {
-            val magSq = fftReal[i] * fftReal[i] + fftImag[i] * fftImag[i]
-            totalEnergy += magSq * perBinGain[i]
-        }
-        return (totalEnergy / (FFT_SIZE / 2)) * hannPowerCorrection
-    }
-
-    /** 각 FFT 주파수 빈에 대해 A-weighting과 기기별 마이크 보정을 합친 선형 게인 테이블을 만든다. */
-    private fun buildPerBinGain(sampleRate: Int): DoubleArray {
-        val binFreqStep = sampleRate.toDouble() / FFT_SIZE
-        return DoubleArray(FFT_SIZE) { i ->
-            val freq = i * binFreqStep
-            val aWeight = aWeightingDb(freq)
-            val correction = interpolateDeviceCorrection(freq)
-            10.0.pow((aWeight + correction) / 10.0)
-        }
-    }
-
-    /** 표준 A-weighting 보정 공식(IEC 61672)으로 주어진 주파수의 가중치를 dB로 계산한다. */
-    private fun aWeightingDb(freq: Double): Double {
-        val fSq = freq * freq
-        val rA = (F4_SQ * fSq * fSq) /
-                ((fSq + F1_SQ) * sqrt((fSq + F2_SQ) * (fSq + F3_SQ)) * (fSq + F4_SQ))
-        return 20.0 * log10(rA) + 2.0
-    }
-
-    /** 제자리(in-place) radix-2 고속 푸리에 변환. 비트 반전으로 재배열한 뒤 버터플라이 연산을 반복한다. */
-    private fun fftInPlace(re: DoubleArray, im: DoubleArray) {
-        val n = re.size
-        var j = 0
-        for (i in 0 until n) {
-            if (i < j) {
-                val tempRe = re[i]; re[i] = re[j]; re[j] = tempRe
-                val tempIm = im[i]; im[i] = im[j]; im[j] = tempIm
-            }
-            var m = n shr 1
-            while (m in 1..j) { j -= m; m = m shr 1 }
-            j += m
-        }
-        var len = 2
-        while (len <= n) {
-            val ang = 2.0 * PI / len
-            val wlenRe = cos(ang)
-            val wlenIm = -sin(ang)
-            for (i in 0 until n step len) {
-                var wRe = 1.0
-                var wIm = 0.0
-                for (k in 0 until len / 2) {
-                    val uRe = re[i + k]
-                    val uIm = im[i + k]
-                    val vRe = re[i + k + len / 2] * wRe - im[i + k + len / 2] * wIm
-                    val vIm = re[i + k + len / 2] * wRe + im[i + k + len / 2] * wIm
-                    re[i + k] = uRe + vRe
-                    im[i + k] = uIm + vIm
-                    re[i + k + len / 2] = uRe - vRe
-                    im[i + k + len / 2] = uIm - vIm
-                    val nextWRe = wRe * wlenRe - wIm * wlenIm
-                    wIm = wRe * wlenIm + wIm * wlenRe
-                    wRe = nextWRe
+    private fun getActiveMicrophonesDiagnostic(recorder: AudioRecord): String {
+        return runCatching {
+            val microphones = recorder.activeMicrophones
+            if (microphones.isEmpty()) {
+                "none"
+            } else {
+                microphones.joinToString(separator = ";") { mic ->
+                    "type=${mic.type}," +
+                            "sensitivityDbfs=${mic.sensitivity}," +
+                            "location=${mic.location}," +
+                            "address=${mic.address}," +
+                            "group=${mic.group}"
                 }
             }
-            len = len shl 1
+        }.getOrElse { error ->
+            "error:${error::class.simpleName}:${error.message.orEmpty()}"
         }
     }
 
-    /** 보정 테이블에 없는 주파수는 가장 가까운 두 기준점 사이를 선형보간해 보정값을 구한다. */
-    private fun interpolateDeviceCorrection(freq: Double): Double {
-        val correctionDb = DEVICE_MODEL_FREQ_CORRECTION_DB[Build.MODEL] ?: GENERIC_MIC_FREQ_CORRECTION_DB
-        val keys = correctionDb.keys.sorted()
-        if (freq <= keys.first()) return correctionDb[keys.first()]!!
-        if (freq >= keys.last()) return correctionDb[keys.last()]!!
-        for (i in 0 until keys.size - 1) {
-            val f1 = keys[i]
-            val f2 = keys[i+1]
-            if (freq in f1.toDouble()..f2.toDouble()) {
-                val v1 = correctionDb[f1]!!
-                val v2 = correctionDb[f2]!!
-                return v1 + (v2 - v1) * (freq - f1) / (f2 - f1)
+    private fun getRoutedInputDeviceDiagnostic(recorder: AudioRecord): String {
+        return runCatching {
+            audioDeviceDiagnostic(recorder.routedDevice)
+        }.getOrElse { error ->
+            "error:${error::class.simpleName}:${error.message.orEmpty()}"
+        }
+    }
+
+    private fun audioDeviceDiagnostic(device: AudioDeviceInfo?): String {
+        if (device == null) return "null"
+        return "id=${device.id}," +
+                "type=${device.type}," +
+                "productName=${device.productName}," +
+                "address=${device.address}," +
+                "sampleRates=${device.sampleRates.joinToString(",")}"
+    }
+
+    private fun audioSourceName(source: Int): String = when (source) {
+        MediaRecorder.AudioSource.UNPROCESSED -> "UNPROCESSED"
+        MediaRecorder.AudioSource.VOICE_RECOGNITION -> "VOICE_RECOGNITION"
+        MediaRecorder.AudioSource.MIC -> "MIC"
+        MediaRecorder.AudioSource.CAMCORDER -> "CAMCORDER"
+        MediaRecorder.AudioSource.VOICE_COMMUNICATION -> "VOICE_COMMUNICATION"
+        MediaRecorder.AudioSource.DEFAULT -> "DEFAULT"
+        else -> "UNKNOWN($source)"
+    }
+
+    private val floorTracker = NoiseFloorTracker()
+
+    private val calibrationPrefs by lazy {
+        context.getSharedPreferences(CALIBRATION_PREFS, Context.MODE_PRIVATE)
+    }
+
+    private class Calibration(val offsetDb: Double, val storedSelfNoiseDbfs: Double?)
+
+    private fun resolveCalibration(recorder: AudioRecord): Calibration {
+        val osSensitivity = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            runCatching {
+                recorder.activeMicrophones
+                    .sortedByDescending { it.type == AudioDeviceInfo.TYPE_BUILTIN_MIC }
+                    .map { it.sensitivity.toDouble() }
+                    .firstOrNull {
+                        it != MicrophoneInfo.SENSITIVITY_UNKNOWN.toDouble() && it in -80.0..0.0
+                    }
+            }.getOrNull()
+        } else null
+
+        val activeMicrophonesDiagnostic = getActiveMicrophonesDiagnostic(recorder)
+        QaLog.log(
+            QaEvent.MIC,
+            "step" to "microphone_sensitivity_candidates",
+            "model" to Build.MODEL,
+            "osSensitivityDbfs" to (osSensitivity?.toString() ?: "unknown"),
+            "activeMicrophones" to activeMicrophonesDiagnostic,
+        )
+
+        val modelSensitivity = DEVICE_MODEL_MIC_SENSITIVITY_DBFS[Build.MODEL]
+
+        // MicrophoneInfo.getSensitivity()와 모델별 테이블은 94 dB SPL 기준이다.
+        // VOICE_RECOGNITION의 CDD 권장 기준은 90 dB SPL에서 -22.35 dBFS이므로
+        // OS/기기별 감도값이 없을 때에는 기준 SPL도 90 dB로 함께 적용한다.
+        val sensitivity: Double
+        val referenceSplDb: Double
+        val source: String
+        when {
+            osSensitivity != null -> {
+                sensitivity = osSensitivity
+                referenceSplDb = REFERENCE_SPL_DB
+                source = "os"
+            }
+            modelSensitivity != null -> {
+                sensitivity = modelSensitivity
+                referenceSplDb = REFERENCE_SPL_DB
+                source = "model_table"
+            }
+            recorder.audioSource == MediaRecorder.AudioSource.VOICE_RECOGNITION -> {
+                sensitivity = CDD_VOICE_RECOGNITION_SENSITIVITY_DBFS
+                referenceSplDb = CDD_VOICE_RECOGNITION_REFERENCE_SPL_DB
+                source = "cdd_voice_recognition_nominal"
+            }
+            else -> {
+                sensitivity = CDD_UNPROCESSED_SENSITIVITY_DBFS
+                referenceSplDb = REFERENCE_SPL_DB
+                source = "cdd_unprocessed_nominal"
             }
         }
-        return 0.0
+
+        val userOffset = calibrationPrefs.getFloat(KEY_USER_OFFSET_DB, 0f).toDouble()
+        val stored = calibrationPrefs.takeIf { it.contains(KEY_SELF_NOISE_DBFS) }
+            ?.getFloat(KEY_SELF_NOISE_DBFS, 0f)?.toDouble()
+        val offset = referenceSplDb - sensitivity + userOffset
+        val isNominalEstimate = source.startsWith("cdd_")
+
+        QaLog.log(
+            QaEvent.MIC,
+            "step" to "calibration",
+            "sensitivityDbfs" to sensitivity,
+            "referenceSplDb" to referenceSplDb,
+            "source" to source,
+            "estimated" to isNominalEstimate,
+            "userOffsetDb" to userOffset,
+            "offsetDb" to offset,
+            "selfNoiseDbfs" to stored,
+            "model" to Build.MODEL,
+            "audioSource" to audioSourceName(recorder.audioSource),
+        )
+        return Calibration(offset, stored)
     }
 
-    /** 마이크(RECORD_AUDIO) 권한이 부여되어 있는지 확인한다. */
+    private fun saveSelfNoise(tonightDbfs: Double?, offsetDb: Double) {
+        if (tonightDbfs == null || tonightDbfs + offsetDb > SELF_NOISE_MAX_SPL_DB) return
+        val stored = calibrationPrefs.takeIf { it.contains(KEY_SELF_NOISE_DBFS) }
+            ?.getFloat(KEY_SELF_NOISE_DBFS, 0f)?.toDouble()
+        val merged = NoiseFloorTracker.merge(stored, tonightDbfs) ?: return
+        calibrationPrefs.edit().putFloat(KEY_SELF_NOISE_DBFS, merged.toFloat()).apply()
+    }
+
+    fun applyUserCalibration(referenceDb: Float, measuredDb: Float) {
+        val current = calibrationPrefs.getFloat(KEY_USER_OFFSET_DB, 0f)
+        calibrationPrefs.edit().putFloat(KEY_USER_OFFSET_DB, current + (referenceDb - measuredDb)).apply()
+    }
+
     private fun hasRecordAudioPermission(): Boolean = ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.RECORD_AUDIO
     ) == PackageManager.PERMISSION_GRANTED
-
 }

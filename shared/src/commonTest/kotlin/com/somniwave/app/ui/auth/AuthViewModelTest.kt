@@ -528,6 +528,17 @@ class AuthViewModelTest {
     }
 
     @Test
+    fun `원격 설정 조회가 끝나기 전 3번 탭해도 서버에서 켜져 있으면 팝업이 뜬다`() = runTest {
+        val vm = viewModel(reviewerLoginEnabled = true, scope = backgroundScope)
+
+        vm.sendIntent(AuthContract.Intent.ReviewerLoginTriggered)
+        runCurrent()
+
+        assertTrue(vm.state.value.isReviewerLoginEnabled)
+        assertTrue(vm.state.value.isReviewerLoginDialogVisible)
+    }
+
+    @Test
     fun `심사관 로그인이 401 이면 팝업 안에 실패 문구를 보여 준다`() = runTest {
         val authRepository = FakeAuthRepository(reviewerResult = Result.failure(ApiHttpException(401, "no")))
         val vm = viewModel(authRepository = authRepository, reviewerLoginEnabled = true, scope = backgroundScope)

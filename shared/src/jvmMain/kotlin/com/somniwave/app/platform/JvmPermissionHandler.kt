@@ -8,7 +8,10 @@ import com.somniwave.app.ui.onboarding.PermissionContract
 class JvmPermissionHandler: PermissionHandler {
     override fun checkPermissionState(): PermissionContract.State = PermissionContract.State()
     override fun request(type: PermissionType) {}
-    override fun requestTrackingPermissions() {}
+    override fun openAppSettings() {}
+    override fun openNotificationSettings() {}
+    override fun openExactAlarmSettings() {}
+    override fun isExactAlarmAllowed(): Boolean = true
 }
 
 /** JVM에서는 늘 [JvmPermissionHandler]를 돌려준다. */

@@ -68,11 +68,11 @@ class AlarmViewModelTest {
     }
 
     @Test
-    fun `30분 미만 수면에서 알람을 끄면 측정은 끝내고 리포트 없이 홈으로 이동한다`() = runTest {
+    fun `1분 미만 수면에서 알람을 끄면 측정은 끝내고 리포트 없이 홈으로 이동한다`() = runTest {
         val trackingManager = FakeTrackingManager(
             initialState = TrackingContract.State(
                 sessionId = "s1",
-                elapsedMillis = 10 * 60 * 1000L, // 10분
+                elapsedMillis = 59_999L,
             )
         )
         val vm = viewModel(trackingManager = trackingManager, scope = backgroundScope)
@@ -90,12 +90,12 @@ class AlarmViewModelTest {
     }
 
     @Test
-    fun `30분 이상 수면에서 알람을 끄면 finish가 호출되고 완료된 세션으로 리포트 이동한다`() = runTest {
+    fun `1분 이상 수면에서 알람을 끄면 finish가 호출되고 완료된 세션으로 리포트 이동한다`() = runTest {
         val trackingManager = FakeTrackingManager(
             initialState = TrackingContract.State(
                 sessionId = "s1",
                 musicName = "rain",
-                elapsedMillis = 45 * 60 * 1000L, // 45분
+                elapsedMillis = 60_000L, // 1분
             ),
             // finish() 호출 시 바로 isFinished=true로 전환되도록 설정한다.
             finishedSessionIdOnFinish = "resolved-s1",
@@ -208,7 +208,10 @@ class AlarmViewModelTest {
                 it.copy(isFinished = true, finishedSessionId = finishedSessionIdOnFinish)
             }
         }
-        override fun updateEndTime(hour: Int, minute: Int) = Unit
+        val endTimeUpdates = mutableListOf<Pair<Int, Int>>()
+        override fun updateEndTime(hour: Int, minute: Int) {
+            endTimeUpdates += hour to minute
+        }
         val wakeAlarmToggles = mutableListOf<Boolean>()
         override fun setWakeAlarmEnabled(enabled: Boolean, hour: Int, minute: Int) {
             wakeAlarmToggles += enabled
@@ -241,5 +244,47 @@ class AlarmViewModelTest {
         vm.sendIntent(AlarmContract.Intent.ToggleAlarm)
         runCurrent()
         assertTrue(tracking.wakeAlarmToggles.isEmpty())
+    }
+
+    @Test
+    fun `알람 대기 중 알람 시각을 바꾸면 걸려 있는 알람 시각도 바로 바꾼다`() = runTest {
+        val tracking = FakeTrackingManager(TrackingContract.State(isTracking = false, isAlarmStandby = true))
+        val vm = viewModel(
+            sleepSettingRepository = FakeSleepSettingRepository(defaultSetting()),
+            trackingManager = tracking,
+            scope = backgroundScope,
+        )
+        runCurrent()
+        vm.sendIntent(AlarmContract.Intent.SetAlarmTime(6, 30, enable = true))
+        runCurrent()
+        assertEquals(listOf(6 to 30), tracking.endTimeUpdates)
+    }
+
+    @Test
+    fun `알람 대기 중 알람을 끄면 대기 알람도 끈다`() = runTest {
+        val tracking = FakeTrackingManager(TrackingContract.State(isTracking = false, isAlarmStandby = true))
+        val vm = viewModel(
+            sleepSettingRepository = FakeSleepSettingRepository(defaultSetting()),
+            trackingManager = tracking,
+            scope = backgroundScope,
+        )
+        runCurrent()
+        vm.sendIntent(AlarmContract.Intent.ToggleAlarm)
+        runCurrent()
+        assertEquals(listOf(false), tracking.wakeAlarmToggles)
+    }
+
+    @Test
+    fun `측정도 대기도 아니면 알람 시각 변경은 설정만 저장한다`() = runTest {
+        val tracking = FakeTrackingManager()
+        val vm = viewModel(
+            sleepSettingRepository = FakeSleepSettingRepository(defaultSetting()),
+            trackingManager = tracking,
+            scope = backgroundScope,
+        )
+        runCurrent()
+        vm.sendIntent(AlarmContract.Intent.SetAlarmTime(6, 30, enable = true))
+        runCurrent()
+        assertTrue(tracking.endTimeUpdates.isEmpty())
     }
 }

@@ -50,8 +50,27 @@ class CompositeSmartWakeTest {
     }
 
     @Test
-    fun reasonListsEvidence() {
+    fun n2WithOnePositiveSignalFiresAndRecordsReason() {
         val d = decide(PredictionStageType.N2, WakeEvidence(movementUp = true, breathUnsettled = true, available = 2))
-        assertEquals("score=3,move,breath", d.reason)
+        assertTrue(d.fire)
+        assertEquals("stage_n2_with_aux_signal", d.reason)
+    }
+
+    @Test
+    fun measurementStartedAfterSmartWindowOpenedStillAllowsSmartDecision() {
+        val lateStart = end - 20 * 60_000L
+        val now = end - 10 * 60_000L
+        val d = decideCompositeSmartWake(
+            nowMillis = now,
+            startMillis = lateStart,
+            endMillis = end,
+            enabled = true,
+            rangeMinutes = range,
+            stage = PredictionStageType.N1,
+            isMock = false,
+            evidence = WakeEvidence(),
+        )
+        assertTrue(d.fire)
+        assertEquals("stage_n1", d.reason)
     }
 }

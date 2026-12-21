@@ -58,6 +58,40 @@ class RemoteMapperTest {
     }
 
     @Test
+    fun `얼리버드가 종료된 경우에만 만료 상태를 반환한다`() {
+        val expired = EarlyBirdResponse(
+            eligible = false,
+            endsAt = "2026-12-14T00:00:00Z",
+            serverNow = "2026-12-15T00:00:00Z",
+        ).toStatus(deviceNowMillis = 1_797_292_800_000L)
+        val stillOpen = EarlyBirdResponse(
+            eligible = false,
+            endsAt = "2026-12-16T00:00:00Z",
+            serverNow = "2026-12-15T00:00:00Z",
+        ).toStatus(deviceNowMillis = 1_797_292_800_000L)
+        val missingServerTime = EarlyBirdResponse(
+            eligible = false,
+            endsAt = "2026-12-14T00:00:00Z",
+        ).toStatus(deviceNowMillis = 1_797_292_800_000L)
+
+        assertTrue(expired.expired)
+        assertEquals(null, expired.offer)
+        assertEquals(false, stillOpen.expired)
+        assertEquals(false, missingServerTime.expired)
+    }
+
+    @Test
+    fun `무료체험 자격은 창 유무와 관계없이 그대로 옮긴다`() {
+        assertEquals(false, EarlyBirdResponse(trialEligible = false).toStatus(0L).trialEligible)
+        assertEquals(
+            false,
+            EarlyBirdResponse(eligible = true, endsAt = "2027-12-15T00:00:00Z", trialEligible = false)
+                .toStatus(0L).trialEligible,
+        )
+        assertTrue(EarlyBirdResponse().toStatus(0L).trialEligible)
+    }
+
+    @Test
     fun `구매 복원 요청은 구매마다 검증 요청 하나씩 만든다`() {
         val purchases = listOf(
             BillingPurchaseResult(productId = "p1", purchaseToken = "t1", state = BillingPurchaseState.PURCHASED, isAcknowledged = true),

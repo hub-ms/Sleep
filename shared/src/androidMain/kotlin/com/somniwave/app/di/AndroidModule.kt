@@ -230,7 +230,12 @@ fun androidModule(appConfig: AppConfig) = module {
     single<CrashReporter> { FirebaseCrashReporter() }
     single<AnalyticsTracker> { FirebaseAnalyticsTracker(androidContext(), isDebug = appConfig.isDebug) }
     // ── API ─────────────────────────────────────────────────
-    single<com.somniwave.app.platform.DeviceIdentity> { com.somniwave.app.platform.AndroidDeviceIdentity(androidContext()) }
+    single<com.somniwave.app.platform.DeviceIdentity> {
+        com.somniwave.app.platform.AndroidDeviceIdentity(
+            androidContext(),
+            isDebug = appConfig.isDebug,
+        )
+    }
     single { AuthApi(get(), get()) }
     single { BillingApi(get()) }
     single { SleepSessionApi(get()) }
@@ -285,6 +290,7 @@ fun androidModule(appConfig: AppConfig) = module {
             sleepSessionRepository = get(),
             sensorBridge = get(),
             musicPlayer = get(),
+            premiumGate = get(),
             activeSessionStore = get(),
             wakeAlarmScheduler = get(),
             sleepAnalyzer = get(),

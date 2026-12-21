@@ -1,6 +1,5 @@
 package com.somniwave.app.ui.onboarding
 
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,13 +9,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -24,39 +22,39 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextAlign
 import com.somniwave.app.resources.Res
 import com.somniwave.app.resources.diagnosis_cta
 import com.somniwave.app.resources.diagnosis_disclaimer
 import com.somniwave.app.resources.diagnosis_header_caption
-import com.somniwave.app.resources.diagnosis_answer_none
 import com.somniwave.app.resources.diagnosis_question_concern
 import com.somniwave.app.resources.diagnosis_question_goal
 import com.somniwave.app.resources.diagnosis_question_change
-import androidx.compose.material3.HorizontalDivider
-import com.somniwave.app.resources.diagnosis_music_section_title
+import com.somniwave.app.resources.diagnosis_question_presleep
+import com.somniwave.app.resources.diagnosis_question_target_duration
+import com.somniwave.app.resources.diagnosis_question_target_wake
 import com.somniwave.app.resources.diagnosis_type_balanced
 import com.somniwave.app.resources.diagnosis_type_maintenance
 import com.somniwave.app.resources.diagnosis_type_noise
 import com.somniwave.app.resources.diagnosis_type_onset
 import com.somniwave.app.resources.diagnosis_type_quality
+import com.somniwave.app.resources.survey_q2_title
+import com.somniwave.app.resources.survey_q4_title
+import com.somniwave.app.resources.survey_q5_title
 import com.somniwave.app.ui.theme.SleepTheme
 import com.somniwave.app.ui.theme.SleepTheme.primary
 import com.somniwave.app.ui.theme.body
 import com.somniwave.app.ui.theme.caption
 import com.somniwave.app.ui.theme.title
-import com.somniwave.app.util.ResourceMapper
 import org.jetbrains.compose.resources.StringResource
-import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 
 /**
  * 온보딩 마지막 설문 다음에 보여 주는 "설문으로 본 나의 수면".
  *
- * 카드 한 장에 문항 3개와 각각 고른 답을 정리하고, 그 아래에 답에 맞춘 추천 음원을 보여 준다.
- * 같은 추천 음원이 홈 "오늘의 추천"에도 그대로 쓰인다. 설문 답만으로 만든 참고용 결과라 맨 아래에
- * "의학적 진단이 아니에요"를 적고, [onStart] 로 가입/로그인 화면에 넘어간다.
+ * 카드 한 장에 설문 네 문항에서 고른 답을 정리하고, 그 아래에 참고용 결과 안내를 보여 준다.
+ * 설문 답만으로 만든 참고용 결과라 맨 아래에 비진단 안내를 적고, [onStart] 로 가입/로그인 화면에 넘어간다.
  */
 @Composable
 fun OnboardingDiagnosisContent(
@@ -78,11 +76,11 @@ fun OnboardingDiagnosisContent(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .verticalScroll(rememberScrollState())
+                    .fillMaxWidth()
                     .padding(horizontal = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = stringResource(Res.string.diagnosis_header_caption),
                     style = MaterialTheme.typography.caption,
@@ -95,43 +93,58 @@ fun OnboardingDiagnosisContent(
                 )
 
                 Surface(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier.fillMaxWidth().weight(1f),
                     shape = RoundedCornerShape(16.dp),
                     color = SleepTheme.surface,
                 ) {
                     Column(
-                        modifier = Modifier.padding(16.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp),
+                        modifier = Modifier.fillMaxSize().heightIn(min = 300.dp).padding(16.dp),
+                        verticalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        val noAnswer = stringResource(Res.string.diagnosis_answer_none)
-                        AnswerRow(
-                            question = stringResource(Res.string.diagnosis_question_concern),
-                            answer = diagnosis.concerns
-                                .mapNotNull { optionLabel("sleep_concern", it.key) }
-                                .map { stringResource(it) }
-                                .joinToString("\n")
-                                .ifEmpty { noAnswer },
-                        )
-                        AnswerRow(
-                            question = stringResource(Res.string.diagnosis_question_goal),
-                            answer = diagnosis.sleepGoalKey
-                                ?.let { optionLabel("sleep_goal", it) }
-                                ?.let { stringResource(it) } ?: noAnswer,
-                        )
-                        AnswerRow(
-                            question = stringResource(Res.string.diagnosis_question_change),
-                            answer = diagnosis.desiredChangeKey
-                                ?.let { optionLabel("desired_change", it) }
-                                ?.let { stringResource(it) } ?: noAnswer,
-                        )
-                        if (diagnosis.recommendedMusic.isNotEmpty()) {
-                            HorizontalDivider(color = SleepTheme.textTertiary)
-                            Text(
-                                text = stringResource(Res.string.diagnosis_music_section_title),
-                                style = MaterialTheme.typography.body,
-                                color = SleepTheme.textPrimary,
+                        val desiredChangeAnswer = diagnosis.desiredChangeKey
+                            ?.let { optionLabel("desired_change", it) }
+                            ?.let { stringResource(it) }
+                        val concernAnswers = diagnosis.concerns
+                            .mapNotNull { optionLabel("sleep_concern", it.key) }
+                            .map { stringResource(it) }
+                        val preSleepAnswers = diagnosis.preSleepBehaviorKeys.mapNotNull { key ->
+                            optionLabel("pre_sleep_behavior", key)?.let { stringResource(it) }
+                        }
+                        val targetDurationAnswer = diagnosis.targetSleepMinutes
+                            ?.let { "${((it.coerceIn(240, 720) + 30) / 60)}시간" }
+                        val targetWakeAnswer = diagnosis.targetWakeTime?.takeIf { it.isNotBlank() }
+
+                        // 사용자가 실제로 답한 항목만 표시한다. 미응답 질문을 "응답 없음"으로
+                        // 채우지 않아 결과 카드가 불필요하게 길어지지 않도록 한다.
+                        if (!desiredChangeAnswer.isNullOrBlank()) {
+                            AnswerRow(
+                                question = stringResource(Res.string.diagnosis_question_change),
+                                answer = desiredChangeAnswer,
                             )
-                            diagnosis.recommendedMusic.forEach { name -> RecommendedMusicRow(name) }
+                        }
+                        if (concernAnswers.isNotEmpty()) {
+                            AnswerRow(
+                                question = stringResource(Res.string.diagnosis_question_concern),
+                                answer = concernAnswers.joinToString(", "),
+                            )
+                        }
+                        if (preSleepAnswers.isNotEmpty()) {
+                            AnswerRow(
+                                question = stringResource(Res.string.diagnosis_question_presleep),
+                                answer = preSleepAnswers.joinToString(", "),
+                            )
+                        }
+                        if (targetDurationAnswer != null) {
+                            AnswerRow(
+                                question = stringResource(Res.string.diagnosis_question_target_duration),
+                                answer = targetDurationAnswer,
+                            )
+                        }
+                        if (!targetWakeAnswer.isNullOrBlank()) {
+                            AnswerRow(
+                                question = stringResource(Res.string.diagnosis_question_target_wake),
+                                answer = targetWakeAnswer,
+                            )
                         }
                     }
                 }
@@ -140,8 +153,9 @@ fun OnboardingDiagnosisContent(
                     text = stringResource(Res.string.diagnosis_disclaimer),
                     style = MaterialTheme.typography.caption,
                     color = SleepTheme.textSecondary,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
                 )
-                Spacer(Modifier.height(8.dp))
             }
             OnboardingButton(
                 text = stringResource(Res.string.diagnosis_cta),
@@ -163,29 +177,7 @@ private fun AnswerRow(question: String, answer: String) {
         Text(
             text = answer,
             style = MaterialTheme.typography.body,
-            color = SleepTheme.textSecondary,
-        )
-    }
-}
-
-/** 추천 음원 한 줄(썸네일 + 제목). */
-@Composable
-private fun RecommendedMusicRow(musicName: String) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-    ) {
-        Image(
-            painter = painterResource(ResourceMapper.getMusicImageRes(musicName)),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(40.dp).clip(RoundedCornerShape(8.dp)),
-        )
-        Text(
-            text = stringResource(ResourceMapper.getMusicTitleRes(musicName)),
-            style = MaterialTheme.typography.body,
-            color = SleepTheme.textSecondary,
-            maxLines = 1,
+            color = SleepTheme.textPrimary,
         )
     }
 }

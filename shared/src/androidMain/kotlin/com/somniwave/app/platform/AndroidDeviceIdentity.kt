@@ -3,6 +3,7 @@ package com.somniwave.app.platform
 import android.annotation.SuppressLint
 import android.content.Context
 import android.provider.Settings
+import io.github.aakira.napier.Napier
 import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
@@ -16,14 +17,23 @@ import java.util.UUID
  * 얼리버드 배너·할인가가 보이지 않았다. 정책(12-10): 게스트로 시작하면 그 시작부터, 온보딩에서 바로 가입하면
  * 가입부터 24시간 — 그래서 설치 단위로 센다. 설치 ID 는 백업되지 않는 폴더에 두어 앱을 지우면 함께 지워진다.
  */
-class AndroidDeviceIdentity(private val context: Context) : DeviceIdentity {
+class AndroidDeviceIdentity(
+    private val context: Context,
+    private val isDebug: Boolean = false,
+) : DeviceIdentity {
     private val cached: String? by lazy {
         @SuppressLint("HardwareIds")
         val id = runCatching {
             Settings.Secure.getString(context.contentResolver, Settings.Secure.ANDROID_ID)
         }.getOrNull()
         val install = runCatching { installId() }.getOrNull()
-        id?.takeIf { it.isNotBlank() }?.let { sha256("somniwave-early-bird:$it:${install.orEmpty()}") }
+        val hash = id?.takeIf { it.isNotBlank() }
+            ?.let { sha256("somniwave-early-bird:$it:${install.orEmpty()}") }
+
+        if (isDebug) {
+            Napier.i("deviceHash=${hash ?: "null"}", tag = "DeviceIdentity")
+        }
+        hash
     }
 
     override fun deviceHash(): String? = cached

@@ -115,14 +115,9 @@ class TrackingViewModel(
                 }
             }
         }
-        modelScope.launch {
-            // 알람 시각이 되면 trackingManager가 wakeAlarmEvent를 흘려보낸다 — 기상 화면으로 이동.
-            trackingManager.wakeAlarmEvent.collect { sessionId ->
-                if (state.value.isTracking) {
-                    _effect.emit(TrackingContract.Effect.NavigateToWakeUp(sessionId))
-                }
-            }
-        }
+        // 알람 트리거만으로 기상 화면으로 자동 이동하지 않는다.
+        // 측정 화면의 사용자가 그라데이션 원을 길게 눌러 확장 애니메이션을 완료했을 때만 이동한다.
+        // 이미 측정이 끝난 대기 알람(standby)은 MainActivity가 WakeUpScreen으로 복구한다.
         modelScope.launch {
             // 측정 중 마이크 권한이 거부된 것이 감지되면 권한 안내 화면으로 보낸다.
             trackingManager.trackingState
@@ -208,7 +203,7 @@ class TrackingViewModel(
                     stopAllSensors()
                     val currentSessionId = state.value.sessionId ?: ""
                     val currentMusicName = state.value.musicName
-                    // 30분이 지나지 않았으면 리포트가 만들어지지 않는다(매니저가 저장 없이 정리).
+                    // 1분 미만이면 리포트가 만들어지지 않는다(매니저가 저장 없이 정리).
                     // 리포트 탭으로 보내면 지난 리포트나 데모가 떠서 혼란스러우니 바로 홈으로 간다.
                     val isTooShort = isTooShortForReport(state.value.elapsedMillis)
                     QaLog.log(

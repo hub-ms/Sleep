@@ -33,8 +33,10 @@ object DatabaseHolder {
     private suspend fun buildDatabase(driverFactory: DatabaseDriverFactory): SleepDatabase {
         val driver = driverFactory.createDriver()
         return SleepDatabaseFactory.create(driver).also {
+            val migratedFavorites = collectLegacyFavoriteTargets(it)
             removeRetiredMusic(it)
             prepopulateMusicCatalog(it)
+            migratedFavorites.forEach { musicName -> it.sleepMusicEntityQueries.markMusicFavorite(musicName) }
             syncPremiumMusic(it)
             syncMusicCategories(it)
             seedDefaultAlarmIfMissing(it)
@@ -56,53 +58,78 @@ object DatabaseHolder {
         )
     }
     private val seedMusic = listOf(
-        // 🟢 자연음 (Nature)
-        SeedMusic("flowing_brook_stream", MusicCategory.NATURE, isPremium = false),
-        SeedMusic("winter_night_wind", MusicCategory.NATURE, isPremium = false),
-        SeedMusic("crackling_campfire", MusicCategory.NATURE, isPremium = false),
-        SeedMusic("tent_rain_camping", MusicCategory.NATURE, isPremium = false),
-        SeedMusic("rolling_ocean_waves", MusicCategory.NATURE, isPremium = false),
-        SeedMusic("bamboo_forest_drizzle", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("dawn_lake_water", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("tropical_rainforest_night", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("thunder_and_rain", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("window_rain", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("desert_sand_wind", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("deep_cave_waterdrop", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("dry_reed_rustle", MusicCategory.NATURE, isPremium = true),
-        SeedMusic("summer_night_cricket", MusicCategory.NATURE, isPremium = true),
+        // 자연음 11곡
+        SeedMusic("amazon_jungle_night", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("crackling_fire", MusicCategory.NATURE, isPremium = false),
+        SeedMusic("forest_drop_rain", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("interior_rain_window", MusicCategory.NATURE, isPremium = false),
+        SeedMusic("kervijen_creek", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("lake_shore_ambience", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("night_crickets", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("ocean_waves_punta_allen", MusicCategory.NATURE, isPremium = false),
+        SeedMusic("tent_rain", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("underwater_bubbles", MusicCategory.NATURE, isPremium = true),
+        SeedMusic("winter_window_wind", MusicCategory.NATURE, isPremium = true),
 
-        // 🟢 일상 (Daily) — 기차·카페·시계·고양이처럼 생활 공간의 소리
+        // 일상·ASMR 10곡
+        SeedMusic("air_purifier_hum", MusicCategory.DAILY, isPremium = false),
+        SeedMusic("airplane_takeoff", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("baltimore_harbor_ambience", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("blanket_sheets_rustling", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("cat_purring_grooming", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("electric_fan_contact_mic", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("library_ambience", MusicCategory.DAILY, isPremium = true),
         SeedMusic("sleeper_train_cabin", MusicCategory.DAILY, isPremium = false),
-        SeedMusic("washing_machine", MusicCategory.DAILY, isPremium = true),
-        SeedMusic("air_purifier", MusicCategory.DAILY, isPremium = true),
-        SeedMusic("cat_purring_soft", MusicCategory.DAILY, isPremium = true),
-        SeedMusic("snow_footsteps", MusicCategory.DAILY, isPremium = true),
-        SeedMusic("dawn_airplane_cabin", MusicCategory.DAILY, isPremium = true),
-        SeedMusic("deep_sea_hull_hum", MusicCategory.DAILY, isPremium = true),
-        SeedMusic("quiet_library_room", MusicCategory.DAILY, isPremium = true),
-        SeedMusic("distant_harbor_horn", MusicCategory.DAILY, isPremium = true),
-        SeedMusic("soft_electric_fan", MusicCategory.DAILY, isPremium = true),
-        SeedMusic("pen_writing_paper", MusicCategory.DAILY, isPremium = true),
-        SeedMusic("blanket_rustling", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("steps_snow", MusicCategory.DAILY, isPremium = true),
+        SeedMusic("writing_with_pen", MusicCategory.DAILY, isPremium = true),
 
-        // 🟢 멜로디 (Melody / Ambient)
-        SeedMusic("bach_aria_melody", MusicCategory.AMBIENT, isPremium = false),
-        SeedMusic("harp_piano_waltz", MusicCategory.AMBIENT, isPremium = false),
-        SeedMusic("saint_saens_the_swan", MusicCategory.AMBIENT, isPremium = true),
-        SeedMusic("synth_piano_ambient", MusicCategory.AMBIENT, isPremium = true),
-        SeedMusic("gentle_harp_melody", MusicCategory.AMBIENT, isPremium = true),
-        SeedMusic("cosmic_space_ambient", MusicCategory.AMBIENT, isPremium = true),
-        SeedMusic("chopin_nocturne", MusicCategory.AMBIENT, isPremium = true),
+        // 클래식·멜로디 4곡
+        SeedMusic("bach_goldberg_aria", MusicCategory.AMBIENT, isPremium = true),
+        SeedMusic("beethoven_moonlight_sonata", MusicCategory.AMBIENT, isPremium = true),
         SeedMusic("satie_gymnopedie_no1", MusicCategory.AMBIENT, isPremium = true),
-        SeedMusic("brahms_lullaby", MusicCategory.AMBIENT, isPremium = true),
-        SeedMusic("handpan_meditation", MusicCategory.AMBIENT, isPremium = true),
-        SeedMusic("vinyl_crackle", MusicCategory.AMBIENT, isPremium = true),
-        SeedMusic("felt_piano_sleep", MusicCategory.AMBIENT, isPremium = true),
-        SeedMusic("clair_de_lune", MusicCategory.AMBIENT, isPremium = true),
-        SeedMusic("crystal_glass_resonance", MusicCategory.AMBIENT, isPremium = true),
-
+        SeedMusic("swan_saint_saens", MusicCategory.AMBIENT, isPremium = true),
     )
+
+    /** 기존 곡 즐겨찾기를 신규 OGG 카탈로그의 대응 곡으로 이전한다. */
+    private fun collectLegacyFavoriteTargets(db: SleepDatabase): Set<String> {
+        val replacements = mapOf(
+            "flowing_brook_stream" to "kervijen_creek",
+            "winter_night_wind" to "winter_window_wind",
+            "crackling_campfire" to "crackling_fire",
+            "tent_rain_camping" to "tent_rain",
+            "rolling_ocean_waves" to "ocean_waves_punta_allen",
+            "bamboo_forest_drizzle" to "forest_drop_rain",
+            "dawn_lake_water" to "lake_shore_ambience",
+            "tropical_rainforest_night" to "amazon_jungle_night",
+            "window_rain" to "interior_rain_window",
+            "summer_night_cricket" to "night_crickets",
+            "air_purifier" to "air_purifier_hum",
+            "cat_purring_soft" to "cat_purring_grooming",
+            "snow_footsteps" to "steps_snow",
+            "dawn_airplane_cabin" to "airplane_takeoff",
+            "deep_sea_hull_hum" to "underwater_bubbles",
+            "quiet_library_room" to "library_ambience",
+            "distant_harbor_horn" to "baltimore_harbor_ambience",
+            "soft_electric_fan" to "electric_fan_contact_mic",
+            "pen_writing_paper" to "writing_with_pen",
+            "blanket_rustling" to "blanket_sheets_rustling",
+            "bach_aria_melody" to "bach_goldberg_aria",
+            "harp_piano_waltz" to "beethoven_moonlight_sonata",
+            "saint_saens_the_swan" to "swan_saint_saens",
+            "synth_piano_ambient" to "beethoven_moonlight_sonata",
+            "gentle_harp_melody" to "satie_gymnopedie_no1",
+            "cosmic_space_ambient" to "underwater_bubbles",
+            "chopin_nocturne" to "satie_gymnopedie_no1",
+            "brahms_lullaby" to "bach_goldberg_aria",
+            "vinyl_crackle" to "crackling_fire",
+            "felt_piano_sleep" to "beethoven_moonlight_sonata",
+            "clair_de_lune" to "beethoven_moonlight_sonata",
+        )
+        return db.sleepMusicEntityQueries.getFavoriteMusic().executeAsList()
+            .mapNotNull { favorite -> replacements[favorite.musicName] ?: favorite.musicName.takeIf { name -> seedMusic.any { it.musicName == name } } }
+            .toSet()
+    }
+
     private val premiumMusicNames: Set<String> =
         seedMusic.filter { it.isPremium }.map { it.musicName }.toSet()
     /** 시드 목록 기준으로 이미 저장된 곡들의 프리미엄 표시를 다시 맞춘다(앱 업데이트로 바뀐 경우 반영). */
@@ -123,18 +150,14 @@ object DatabaseHolder {
             }
         }
     }
-    /**
-     * 시드 목록에서 빠진 곡(12-09 음원 교체로 이름이 바뀐 9곡 등)을 지운다. INSERT OR IGNORE 라서
-     * 기존 설치에는 옛 이름 행이 남아, 번들에서 사라진 파일을 가리키는 곡이 목록에 뜬다.
-     */
+    /** 신규 카탈로그 25곡에 없는 이전 음원 ID를 제거한다(즐겨찾기는 위 마이그레이션에서 이전). */
     private fun removeRetiredMusic(db: SleepDatabase) {
         db.sleepMusicEntityQueries.deleteMusicNotIn(seedMusic.map { it.musicName })
     }
 
-    /** 시드 곡을 INSERT OR IGNORE로 넣는다. 음원 파일이 번들에 없는 곡은 건너뛴다. */
+    /** 신규 OGG 파일과 동일한 ID의 시드 곡을 25개 등록한다. */
     private suspend fun prepopulateMusicCatalog(db: SleepDatabase) {
         seedMusic.forEach { seed ->
-            if (!isAssetAvailable(seed.musicName)) return@forEach
             db.sleepMusicEntityQueries.insertOrIgnoreMusic(
                 SleepMusicEntity(
                     musicName = seed.musicName,
@@ -155,9 +178,4 @@ object DatabaseHolder {
         }
     }
 
-    /** `files/sleep_<이름>.ogg`가 앱 번들에 있는지. */
-    private suspend fun isAssetAvailable(musicName: String): Boolean =
-        runCatching { Res.readBytes("files/sleep_$musicName.ogg") }
-            .getOrNull()
-            ?.isNotEmpty() == true
 }

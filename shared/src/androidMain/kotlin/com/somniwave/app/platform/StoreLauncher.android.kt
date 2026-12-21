@@ -48,12 +48,13 @@ private class AndroidStoreLauncher(private val context: Context) : StoreLauncher
     }
 
     override fun openSubscriptions(productId: String?) {
-        val uri = buildString {
-            append("https://play.google.com/store/account/subscriptions?")
-            if (!productId.isNullOrBlank()) append("sku=").append(Uri.encode(productId)).append('&')
-            append("package=").append(packageName)
-        }
-        // 이 주소는 Play 앱이 직접 받는다(구독 상세 화면). Play 앱이 없으면 브라우저로.
+        // 12-11 QA: `?sku=…&package=…` 상세 링크는 Play 앱에 지금 선택된 계정이 그 구독을 갖고 있지 않으면
+        // (다른 계정으로 결제, 기기에 계정 여러 개, 심사관·수동 지급, 환불 직후 등) "항목을 찾을 수 없음"을 띄운다.
+        // 결제 라이브러리가 본 계정과 Play 앱의 현재 계정이 다를 수 있어 앱에서 미리 확인할 방법도 없다.
+        // 그래서 늘 열리는 구독 목록으로 보낸다(그 계정의 구독이 모두 보이고, 한 번 눌러 상세로 들어간다).
+        Napier.i("구독 관리 열기: product=$productId package=$packageName")
+        val uri = SUBSCRIPTIONS_URL
+        // 이 주소는 Play 앱이 직접 받는다. Play 앱이 없으면 브라우저로.
         if (!start(Intent(Intent.ACTION_VIEW, Uri.parse(uri)).setPackage(PLAY_STORE_PACKAGE))) start(web(uri))
     }
 
@@ -68,6 +69,7 @@ private class AndroidStoreLauncher(private val context: Context) : StoreLauncher
 
     private companion object {
         const val PLAY_STORE_PACKAGE = "com.android.vending"
+        const val SUBSCRIPTIONS_URL = "https://play.google.com/store/account/subscriptions"
         const val REVIEW_SHOWN_MIN_MS = 800L
     }
 }

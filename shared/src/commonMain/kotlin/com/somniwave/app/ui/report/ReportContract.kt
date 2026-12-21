@@ -66,7 +66,7 @@ object ReportContract {
         val sleepAdvice: SleepAdviceUiState = SleepAdviceUiState.Idle,
         /** 고른 날 밤의 "깨운 원인 타임라인"(+ 소음 방어 실드가 막아 낸 횟수). 실측 기록일 때만. */
         val wakeTimeline: WakeCauseAnalyzer.Timeline? = null,
-        /** 온보딩 설문의 목표 수면 시간(분). 설문을 건너뛰면 기본 7시간 30분. "충분히 잤어요" 기준에 쓴다. */
+        /** 온보딩 설문의 목표 수면 시간(분). 설문을 건너뛰면 기본 8시간. "충분히 잤어요" 기준에 쓴다. */
         val sleepGoalMinutes: Int = SleepDebtCalculator.targetMinutesFromSurvey(null),
         /** 온보딩 설문에서 고른 수면 고민 key(sleep_latency 등). 리포트에서 "내가 고른 고민"과 오늘 값을 잇는다. */
         val surveyConcerns: List<String> = emptyList(),
@@ -161,7 +161,7 @@ object ReportContract {
         /** 기간 내 일별 수면 점수의 평균. 기록이 없으면 null. */
         val averageScore: Int? get() {
             if (dailyScores.isEmpty()) return null
-            return dailyScores.values.average().toInt()
+            return dailyScores.values.average().roundToInt()
         }
 
         /**

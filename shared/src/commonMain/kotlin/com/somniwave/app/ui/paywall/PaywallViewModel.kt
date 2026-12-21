@@ -93,6 +93,9 @@ class PaywallViewModel(
         is PaywallContract.Intent.DismissError -> {
             _state.update { it.copy(errorMessage = null) }
         }
+        is PaywallContract.Intent.DismissEarlyBirdExpired -> {
+            _state.update { it.copy(earlyBirdExpired = false) }
+        }
     }
 
     /** 사용자 상태와 요금제 분기를 확인하고 보여줄 상품을 고른다. 상품이 없으면 오류 문구를 띄운다. */
@@ -108,16 +111,21 @@ class PaywallViewModel(
                 .onFailure { Napier.e("구독 상품 조회 실패: ${it.message}", it) }
 
         // 파운더스 특별가: 가격은 Play base plan 가격 그대로이고, 서버 창(가입 후 1년)은 배너·배지를 보일지만 정한다.
-        val earlyBird = billingRepository.getEarlyBird(isGuest)
+        val earlyBirdStatus = billingRepository.getEarlyBirdStatus(isGuest)
             .onFailure { Napier.e("파운더스 특별가 조회 실패: ${it.message}", it) }
             .getOrNull()
-        val products = selectPlanCards(productsResult.getOrDefault(emptyList()))
+        // 조회 실패 시엔 체험을 보여 준다. 같은 구글 계정이면 Play 가 체험 오퍼를 내려 주지 않아 이중 방어가 남는다.
+        val products = selectPlanCards(
+            productsResult.getOrDefault(emptyList()),
+            trialEligible = earlyBirdStatus?.trialEligible ?: true,
+        )
 
         QaLog.log(
             QaEvent.BILL_PRODUCTS,
             "queryOk" to productsResult.isSuccess,
             "returned" to productsResult.getOrNull()?.size,
-            "earlyBird" to (earlyBird != null),
+            "earlyBird" to (earlyBirdStatus?.offer != null),
+            "earlyBirdExpired" to (earlyBirdStatus?.expired == true),
             "guest" to isGuest,
             "shown" to products.joinToString(";") {
                 "${it.planId}|${it.priceAmountMicros / 1_000_000}${it.currencyCode}|${it.billingPeriodIso8601}|trial=${it.freeTrialPeriodIso8601 ?: "-"}"
@@ -150,20 +158,16 @@ class PaywallViewModel(
                 products = products,
                 isGuest = isGuest,
                 isPremium = currentUser?.isPremium == true,
-                earlyBird = earlyBird,
+                earlyBird = earlyBirdStatus?.offer,
+                earlyBirdExpired = earlyBirdStatus?.expired == true,
                 errorMessage = loadErrorMessage ?: it.errorMessage,
                 // 아무것도 선택되지 않은 화면을 보여주지 않는다. 이미 고른 플랜이 여전히
                 // 유효하면 지키고, 아니면 연간(정렬상 첫 번째)을 기본으로 고른다.
                 // 🐛 이전 선택은 planId 가 아니라 **결제 주기**로 이어 간다. ViewModel 이 싱글톤이라
                 // 예전에 체험 오퍼가 없던 base plan id("…-yearly")가 남아 있으면, 지금은 체험 오퍼
                 // ("…-yearly:free-trial")가 내려와도 base plan 이 계속 선택돼 "구독 시작하기"가 떴다.
-                selectedPlanId = it.products
-                    .firstOrNull { p -> p.planId == it.selectedPlanId }
-                    ?.let { previous ->
-                        products.firstOrNull { p ->
-                            p.billingPeriodIso8601.equals(previous.billingPeriodIso8601, ignoreCase = true)
-                        }
-                    }
+                selectedPlanId = products
+                    .firstOrNull { p -> p.billingPeriodIso8601.equals("P1Y", ignoreCase = true) }
                     ?.planId
                     ?: products.firstOrNull()?.planId.orEmpty(),
             )
@@ -336,11 +340,20 @@ class PaywallViewModel(
  * Play 에서 받은 오퍼들 중 화면에 올릴 카드(결제 주기마다 한 장, 긴 주기 먼저)를 고른다.
  *
  * 1. 화면에 올리는 base plan(월간·연간)만 남긴다.
- * 2. 같은 주기 안에서는 무료체험 오퍼 > 기본 요금제 > 그 밖의 오퍼 순으로 하나만 남긴다.
- *    사용자마다 다른 오퍼를 고르지 않는다 — 파운더스 특별가는 base plan 가격 자체다(12-11 정책).
+ * 2. 무료체험은 연간에만, 그리고 [trialEligible](계정당 첫 결제 1번, 서버 판정)일 때만 둔다.
+ *    월간 체험 오퍼나 자격 없는 계정의 연간 체험 오퍼는 버린다 — 파운더스 대상 여부와는 무관하다.
+ * 3. 같은 주기 안에서는 무료체험 오퍼 > 기본 요금제 > 그 밖의 오퍼 순으로 하나만 남긴다.
+ *    파운더스 특별가는 base plan 가격 자체다(12-11 정책).
  */
-internal fun selectPlanCards(all: List<BillingProductDetails>): List<BillingProductDetails> =
+internal fun selectPlanCards(
+    all: List<BillingProductDetails>,
+    trialEligible: Boolean = true,
+): List<BillingProductDetails> =
     all.filter { product -> BillingProducts.BASE_PLANS.any { product.matchesBasePlan(it) } }
+        .filter { product ->
+            product.freeTrialPeriodIso8601.isNullOrBlank() ||
+                (trialEligible && product.matchesBasePlan(BillingProducts.YEARLY_BASE_PLAN))
+        }
         .sortedWith(
             compareByDescending<BillingProductDetails> { !it.freeTrialPeriodIso8601.isNullOrBlank() }
                 .thenByDescending { it.offerId == null }

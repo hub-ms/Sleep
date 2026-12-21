@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import com.somniwave.app.resources.Res
 import com.somniwave.app.resources.ic_lock
 import com.somniwave.app.ui.theme.SleepTheme
@@ -40,11 +41,12 @@ fun <T> PillChipGroup(
     onLockedClick: () -> Unit = {},
     /** false 면 잠겨 있어도 칩 안쪽 자물쇠를 그리지 않는다(바깥에서 영역 전체를 잠금 오버레이로 덮을 때). */
     showLockIcon: Boolean = true,
+    selectedTextBold: Boolean = false,
     label: @Composable (T) -> String,
 ) {
     Row(
         modifier = modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         items.forEach { item ->
             val selected = !locked && item == selectedItem
@@ -70,7 +72,9 @@ fun <T> PillChipGroup(
                     }
                     Text(
                         text = label(item),
-                        style = MaterialTheme.typography.body,
+                        style = MaterialTheme.typography.body.copy(
+                            fontWeight = if (selected && selectedTextBold) FontWeight.Bold else MaterialTheme.typography.body.fontWeight
+                        ),
                         color = when {
                             locked -> SleepTheme.textSecondary
                             selected -> SleepTheme.onPrimary

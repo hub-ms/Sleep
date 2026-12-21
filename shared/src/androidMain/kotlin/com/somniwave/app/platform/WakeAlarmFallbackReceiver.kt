@@ -3,25 +3,18 @@ package com.somniwave.app.platform
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.os.PowerManager
 import android.util.Log
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.media3.common.util.UnstableApi
 import cafe.adriel.voyager.core.annotation.InternalVoyagerApi
 import com.russhwolf.settings.ExperimentalSettingsApi
-import kotlinx.coroutines.ExperimentalCoroutinesApi
-import kotlin.time.ExperimentalTime
 import com.somniwave.app.util.qa.QaEvent
 import com.somniwave.app.util.qa.QaLog
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import org.koin.core.context.GlobalContext
+import kotlin.time.ExperimentalTime
 
-/**
- * [AndroidWakeAlarmScheduler]가 예약한 백업 알람이 실제로 fire됐을 때 받는다. 여기까지
- * 온다는 것 자체가 정상 경로(측정 서비스의 1초 폴링 루프)가 죽어 있었다는 뜻이다.
- *
- * Koin을 거치지 않는다 — Koin을 거치면 AndroidTrackingManager 싱글턴이 만들어지고
- * 그 init의 checkForInterruptedSession()이 복구하려는 세션 데이터를 먼저 지워버린다.
- * 그래서 [FallbackGuard.markFallbackHandling]을 가장 먼저(Koin 생성보다 먼저) 기록해
- * 그 경쟁을 막는다.
- */
 @UnstableApi
 @ExperimentalMaterial3Api
 @ExperimentalTime
@@ -32,15 +25,35 @@ class WakeAlarmFallbackReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         if (intent.action != ACTION_FALLBACK_WAKE) return
-        val expectedSessionId = intent.getStringExtra(EXTRA_SESSION_ID)
-
+        val now = System.currentTimeMillis()
+        val wakeAt = FallbackGuard.backupWakeAt(context) ?: run {
+            QaLog.log(QaEvent.ALARM_SKIP, "path" to "fallback", "reason" to "no_backup_target")
+            return
+        }
+        val serviceAlive = SleepTrackingService.isRunning
+        val standbyWakeAt = FallbackGuard.standbyWakeAt(context)
         val snapshot = FallbackGuard.peekActiveSession(context)
+
+        if (!isBackupWakeDue(now, wakeAt)) {
+            AndroidWakeAlarmScheduler.armNext(context, now)
+            val heartbeatFresh = isHeartbeatFresh(now, FallbackGuard.lastHeartbeat(context))
+            if (!serviceAlive && !heartbeatFresh && (snapshot != null || standbyWakeAt != null) &&
+                FallbackGuard.markInterruptedNoticeShown(context)
+            ) {
+                WakeAlarmNotifications.postInterruptedNotice(context, wakeAt)
+                QaLog.log(QaEvent.RECOVER, "result" to "interrupted_notice", "wakeAt" to wakeAt)
+            }
+            return
+        }
+
+        val expectedSessionId = FallbackGuard.backupSessionId(context)
         when (
             decideFallbackWake(
                 hasActiveSession = snapshot != null,
                 actualSessionId = snapshot?.sessionId,
                 expectedSessionId = expectedSessionId,
                 primaryAlarmFired = FallbackGuard.wasPrimaryAlarmFired(context),
+                standbyActive = standbyWakeAt != null,
             )
         ) {
             FallbackWakeDecision.SESSION_MISMATCH -> {
@@ -48,45 +61,52 @@ class WakeAlarmFallbackReceiver : BroadcastReceiver() {
                     QaEvent.ALARM_SKIP, "path" to "fallback", "reason" to "session_mismatch",
                     "expected" to expectedSessionId, "actual" to snapshot?.sessionId,
                 )
-                Log.d(
-                    "WakeAlarmFallbackReceiver",
-                    "세션이 이미 종료/교체됨 — 묵은 알람으로 보고 무시 (expected=$expectedSessionId, actual=${snapshot?.sessionId})"
-                )
+                FallbackGuard.clearBackupTarget(context)
                 return
             }
 
             FallbackWakeDecision.PRIMARY_ALREADY_FIRED -> {
                 QaLog.log(QaEvent.ALARM_SKIP, "path" to "fallback", "reason" to "primary_already_fired", "sessionId" to expectedSessionId)
-                Log.d("WakeAlarmFallbackReceiver", "정상 경로가 이미 울렸음 — 백업 무시")
+                FallbackGuard.clearBackupTarget(context)
                 return
             }
 
             FallbackWakeDecision.HANDLE -> Unit
         }
-        checkNotNull(snapshot)
 
-        // Koin이 AndroidTrackingManager를 만들기 전에 먼저 마킹한다(순서 보장이 핵심).
-        FallbackGuard.markFallbackHandling(context, snapshot.sessionId)
+        val pm = context.getSystemService(PowerManager::class.java)
+        val receiverWakeLock = pm?.newWakeLock(
+            PowerManager.PARTIAL_WAKE_LOCK,
+            "SomniWave:WakeAlarmFallbackReceiver"
+        )?.apply { acquire(30_000L) }
 
-        Log.w(
-            "WakeAlarmFallbackReceiver",
-            "백업 알람 fire — 서비스 프로세스가 죽어 있었던 것으로 보임. sessionId=${snapshot.sessionId}"
-        )
+        try {
+            QaLog.log(
+                QaEvent.ALARM_FIRE, "path" to "fallback", "sessionId" to expectedSessionId,
+                "scheduledAt" to wakeAt, "firedAt" to now, "deltaSec" to (now - wakeAt) / 1000,
+                "serviceAlive" to serviceAlive, "standby" to (standbyWakeAt != null),
+            )
+            FallbackGuard.clearBackupTarget(context)
 
-        val serviceIntent = Intent(context, SleepTrackingService::class.java).apply {
-            action = SleepTrackingService.ACTION_FALLBACK_WAKE
-            putExtra(SleepTrackingService.EXTRA_SESSION_ID, snapshot.sessionId)
-            putExtra(SleepTrackingService.EXTRA_MUSIC_NAME, snapshot.musicName)
-            putExtra(EXTRA_START_TIME_MILLIS, snapshot.startTimeMillis)
-            putExtra(EXTRA_DURATION_MINUTES, snapshot.duration)
+            if (serviceAlive) {
+                val manager = GlobalContext.getOrNull()?.getOrNull<AndroidTrackingManager>()
+                if (manager != null) {
+                    manager.ringFromBackup()
+                    WakeAlarmNotifications.postBackupRing(context)
+                    return
+                }
+            }
+            FallbackGuard.markFallbackRinging(context)
+            WakeAlarmNotifications.postBackupRing(context)
+            Log.w("WakeAlarmFallbackReceiver", "서비스 없이 백업 울림(알림 채널 사운드). wakeAt=$wakeAt")
+        } finally {
+            if (receiverWakeLock?.isHeld == true) {
+                runCatching { receiverWakeLock.release() }
+            }
         }
-        context.startForegroundService(serviceIntent)
     }
 
     companion object {
         const val ACTION_FALLBACK_WAKE = "com.somniwave.app.ACTION_FALLBACK_WAKE"
-        const val EXTRA_SESSION_ID = "EXTRA_SESSION_ID"
-        const val EXTRA_START_TIME_MILLIS = "EXTRA_START_TIME_MILLIS"
-        const val EXTRA_DURATION_MINUTES = "EXTRA_DURATION_MINUTES"
     }
 }

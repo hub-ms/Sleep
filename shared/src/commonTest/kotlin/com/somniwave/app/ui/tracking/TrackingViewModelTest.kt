@@ -72,7 +72,7 @@ class TrackingViewModelTest {
             vm.effect.collect { effects += it }
         }
         runCurrent()
-        trackingManager.setState(TrackingContract.State(isTracking = true, sessionId = "s1", elapsedMillis = 60 * 60_000L))
+        trackingManager.setState(TrackingContract.State(isTracking = true, sessionId = "s1", elapsedMillis = 60_000L))
         runCurrent()
 
         vm.sendIntent(TrackingContract.Intent.FinishTracking)
@@ -88,7 +88,7 @@ class TrackingViewModelTest {
     }
 
     @Test
-    fun `30분 미만에 측정 종료를 누르면 리포트 없이 홈으로 이동한다`() = runTest {
+    fun `1분 미만에 측정 종료를 누르면 리포트 없이 홈으로 이동한다`() = runTest {
         val trackingManager = FakeTrackingManager()
         val vm = viewModel(trackingManager = trackingManager, scope = backgroundScope)
         val effects = mutableListOf<TrackingContract.Effect>()
@@ -96,7 +96,7 @@ class TrackingViewModelTest {
             vm.effect.collect { effects += it }
         }
         runCurrent()
-        trackingManager.setState(TrackingContract.State(isTracking = true, sessionId = "s1", elapsedMillis = 10 * 60_000L))
+        trackingManager.setState(TrackingContract.State(isTracking = true, sessionId = "s1", elapsedMillis = 59_999L))
         runCurrent()
 
         vm.sendIntent(TrackingContract.Intent.FinishTracking)

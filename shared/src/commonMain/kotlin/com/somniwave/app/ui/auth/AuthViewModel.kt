@@ -1,6 +1,8 @@
 
 package com.somniwave.app.ui.auth
 
+import com.somniwave.app.util.SleepSessionUtil.sleepScore
+import com.somniwave.app.util.SleepSessionUtil.longestPerDay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.Dispatchers
 import com.somniwave.app.resources.auth_withdrawn_body_7days
@@ -398,13 +400,7 @@ class AuthViewModel(
             } else Unit
         }
         is AuthContract.Intent.OnboardingShown -> refreshReviewerLoginFlag()
-        is AuthContract.Intent.ReviewerLoginTriggered -> _state.update {
-            if (it.isReviewerLoginEnabled && !it.isAuthenticated) {
-                it.copy(isReviewerLoginDialogVisible = true, reviewerLoginError = null)
-            } else {
-                it
-            }
-        }
+        is AuthContract.Intent.ReviewerLoginTriggered -> openReviewerLoginIfEnabled()
         is AuthContract.Intent.ReviewerLoginDismissed -> _state.update {
             it.copy(isReviewerLoginDialogVisible = false, reviewerLoginError = null, isReviewerLoginLoading = false)
         }
@@ -640,10 +636,10 @@ class AuthViewModel(
                 emptyList()
             }
             val calendarStart = today.minus(DatePeriod(days = CALENDAR_LOOKBACK_DAYS))
-            // 같은 날 기록이 여럿이면 리포트 달력처럼 마지막(최신) 기록의 점수를 쓴다.
-            val scores = sessions.asSequence()
-                .filter { it.date >= calendarStart }
-                .associate { it.date to it.sleepEfficiency }
+            // 같은 날 기록이 여럿이면 리포트 달력처럼 가장 긴 기록의 점수를 쓴다.
+            val scores = sessions.filter { it.date >= calendarStart }
+                .longestPerDay()
+                .associate { it.date to it.sleepScore }
             val recordCount = sessions.asSequence().map { it.date }.distinct().count()
             _state.update {
                 it.copy(
@@ -900,6 +896,20 @@ class AuthViewModel(
         if (_state.value.isAuthenticated) return
         val enabled = fetchReviewerLoginEnabled()
         _state.update { it.copy(isReviewerLoginEnabled = enabled) }
+    }
+
+    /** 탭 감지 시점에 서버 설정을 다시 확인해, 설정 조회 전의 빠른 탭도 놓치지 않는다. */
+    private suspend fun openReviewerLoginIfEnabled() {
+        if (_state.value.isAuthenticated) return
+        val enabled = fetchReviewerLoginEnabled()
+        _state.update { state ->
+            val canOpen = enabled && !state.isAuthenticated
+            state.copy(
+                isReviewerLoginEnabled = enabled,
+                isReviewerLoginDialogVisible = canOpen,
+                reviewerLoginError = if (canOpen) null else state.reviewerLoginError,
+            )
+        }
     }
 
     /**

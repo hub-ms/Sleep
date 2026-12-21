@@ -10,10 +10,10 @@ object MusicContract {
      * 곡을 직접 고르기 전부터 선택돼 있는 기본 곡(무료 자연음). 선택이 비는 상태는 없다.
      * 카탈로그가 로드되면 MusicViewModel 이 같은 이름의 DB 행(즐겨찾기 등 최신 값)으로 바꿔 끼운다.
      * 제목·이미지는 화면이 그리는 시점에 ResourceMapper 로 musicName 에서 읽으므로 여기서는 비워 둔다.
-     * musicName 에 "sleep_" 접두사를 붙이지 않는다 — 플레이어가 files/sleep_<musicName>.ogg 로 경로를 만든다.
+     * musicName 에 "sleep_" 접두사를 붙이지 않는다 — AndroidMusicPlayer가 같은 ID의 번들 OGG를 재생한다.
      */
     val DEFAULT_MUSIC = SeedMusic(
-        musicName = "flowing_brook_stream",
+        musicName = "crackling_fire",
         category = MusicCategory.NATURE,
         duration = 1800L,
         volume = 0.5f,

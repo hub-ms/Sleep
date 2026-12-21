@@ -8,6 +8,8 @@ import com.somniwave.app.resources.paywall_feature_self_comparison_title
 import com.somniwave.app.resources.paywall_feature_ai_advice_title
 import com.somniwave.app.resources.paywall_feature_smart_alarm_title
 import com.somniwave.app.ui.theme.display
+import com.somniwave.app.resources.paywall_timeline_trial_cancel_note
+import com.somniwave.app.resources.paywall_timeline_trial_email_notice
 import com.somniwave.app.resources.paywall_feature_wake_cause_title
 import com.somniwave.app.resources.ic_alarm
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -25,6 +27,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -32,6 +36,7 @@ import androidx.compose.ui.text.withStyle
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.sin
+import kotlinx.coroutines.delay
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.geometry.Size
@@ -61,6 +66,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -70,6 +76,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -81,23 +88,31 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import com.somniwave.app.domain.model.BillingProductDetails
 import com.somniwave.app.ui.component.EarlyBirdBanner
-import com.somniwave.app.resources.early_bird_badge
 import com.somniwave.app.resources.early_bird_guest_desc
 import com.somniwave.app.resources.early_bird_member_desc
 import com.somniwave.app.resources.early_bird_welcome_desc
 import com.somniwave.app.resources.early_bird_welcome_title
+import com.somniwave.app.resources.early_bird_expired_title
+import com.somniwave.app.resources.early_bird_expired_message
 import com.somniwave.app.ui.component.LoadingIndicator
+import com.somniwave.app.ui.component.CustomDialog
+import com.somniwave.app.ui.component.DialogAction
+import com.somniwave.app.ui.component.DialogEmphasis
 import com.somniwave.app.resources.paywall_restore_purchases
 import com.somniwave.app.resources.Res
 import com.somniwave.app.resources.bg_onboarding
@@ -105,22 +120,30 @@ import com.somniwave.app.resources.common_close
 import com.somniwave.app.resources.common_privacy_policy
 import com.somniwave.app.resources.common_terms_of_service
 import com.somniwave.app.resources.ic_close
+import com.somniwave.app.resources.paywall_cta_founder_monthly
 import com.somniwave.app.resources.paywall_cta_start_trial_7day
 import com.somniwave.app.resources.paywall_cta_subscribe
 import com.somniwave.app.resources.paywall_cycle_monthly
 import com.somniwave.app.resources.paywall_cycle_yearly
+import com.somniwave.app.resources.paywall_feature_stage_volume_title
 import com.somniwave.app.resources.paywall_purchasing
 import com.somniwave.app.ui.component.LoadingDialog
 import com.somniwave.app.ui.component.SleepNoticeBar
 import com.somniwave.app.ui.component.HorizontalTimeline
+import com.somniwave.app.ui.component.PillBadge
 import com.somniwave.app.ui.component.VerticalTimelineItem
 import com.somniwave.app.ui.component.SleepSnackbarKind
+import com.somniwave.app.resources.paywall_guest_checkout_link
+import com.somniwave.app.resources.paywall_guest_checkout_note
+import com.somniwave.app.resources.paywall_guest_checkout_info_title
+import com.somniwave.app.resources.paywall_guest_checkout_info_message
 import com.somniwave.app.resources.paywall_header_title
 import com.somniwave.app.resources.paywall_plan_monthly
 import com.somniwave.app.resources.paywall_plan_yearly
 import com.somniwave.app.resources.paywall_price_suffix_monthly
 import com.somniwave.app.resources.paywall_price_suffix_yearly
 import com.somniwave.app.resources.paywall_recommendation
+import com.somniwave.app.resources.paywall_savings_percent
 import com.somniwave.app.resources.paywall_savings_unit
 import com.somniwave.app.resources.paywall_timeline_cancel
 import com.somniwave.app.resources.paywall_timeline_charge_today
@@ -136,7 +159,6 @@ import com.somniwave.app.ui.theme.IconSize
 import com.somniwave.app.ui.theme.SleepTheme
 import com.somniwave.app.ui.theme.SleepTheme.primary
 import com.somniwave.app.ui.theme.body
-import com.somniwave.app.ui.theme.body
 import com.somniwave.app.ui.theme.caption
 import com.somniwave.app.ui.theme.title
 import com.somniwave.app.util.BillingPeriod
@@ -145,6 +167,12 @@ import org.jetbrains.compose.resources.StringResource
 import org.jetbrains.compose.resources.painterResource
 import org.jetbrains.compose.resources.stringResource
 import com.somniwave.app.ui.theme.SleepTheme.warning
+import com.somniwave.app.resources.paywall_cta_founder_yearly
+import com.somniwave.app.resources.paywall_cta_regular_trial_yearly
+import com.somniwave.app.resources.paywall_cta_regular_yearly
+import com.somniwave.app.resources.paywall_cta_founder_monthly_trial_eligible
+import com.somniwave.app.resources.paywall_cta_regular_monthly
+import com.somniwave.app.resources.paywall_cta_trial_yearly
 
 /**
  * 플랜 이름은 **결제 주기**로 고른다.
@@ -210,18 +238,50 @@ fun PaywallContent(
     onNavigateToPrivacy: () -> Unit,
     onBackClick: () -> Unit,
     onRestoreClicked: () -> Unit = {},
+    onDismissEarlyBirdExpired: () -> Unit = {},
     /** 가입 직후 띄운 페이월인지. 파운더스 배너가 환영 문구로 바뀐다. */
     fromSignUp: Boolean = false,
 ) {
     val selectedProduct = state.products.find { it.planId == state.selectedPlanId }
+    var showGuestPaymentHelpDialog by remember { mutableStateOf(false) }
     // 연간이 월간 대비 몇 % 싼지. 두 주기가 모두 내려왔을 때만 계산된다.
     val savingsPercent = rememberYearlySavingsPercent(state.products)
 
     Box(modifier = Modifier.fillMaxSize().background(SleepTheme.background)) {
-        PaywallBackground()
+        Box(modifier = Modifier.fillMaxSize()) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(SleepTheme.background)
+            )
+        }
         // 결제 진행 중 안내 — 버튼 안 스피너 대신, 조작할 버튼이 없는 대화상자로 보여 준다.
         if (state.isPurchasing) {
             LoadingDialog(message = stringResource(Res.string.paywall_purchasing))
+        }
+        if (state.earlyBirdExpired) {
+            CustomDialog(
+                onDismissRequest = onDismissEarlyBirdExpired,
+                title = stringResource(Res.string.early_bird_expired_title),
+                message = stringResource(Res.string.early_bird_expired_message),
+                confirm = DialogAction(
+                    text = stringResource(Res.string.common_close),
+                    onClick = onDismissEarlyBirdExpired,
+                    emphasis = DialogEmphasis.Filled,
+                ),
+            )
+        }
+        if (showGuestPaymentHelpDialog) {
+            CustomDialog(
+                onDismissRequest = { showGuestPaymentHelpDialog = false },
+                title = stringResource(Res.string.paywall_guest_checkout_info_title),
+                message = stringResource(Res.string.paywall_guest_checkout_info_message),
+                confirm = DialogAction(
+                    text = stringResource(Res.string.common_close),
+                    onClick = { showGuestPaymentHelpDialog = false },
+                    emphasis = DialogEmphasis.Filled,
+                ),
+            )
         }
 
         Column(
@@ -231,7 +291,7 @@ fun PaywallContent(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .padding(8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Box(modifier = Modifier.fillMaxWidth()) {
                 Text(
@@ -262,7 +322,8 @@ fun PaywallContent(
             ) {
                 // 파운더스 특별가 안내는 혜택 목록보다 위. 서버 창(가입 후 1년) 안일 때만 보인다.
                 // 가입 직후 처음 뜨는 페이월이면 환영 문구로 바꾼다. 남은 시간은 보여주지 않는다.
-                if (state.earlyBird != null) {
+                // 게스트·소셜 회원 모두 대상, 지금 구독 중이면 숨긴다(마이페이지와 같은 조건).
+                if (state.earlyBird != null && !state.isPremium) {
                     EarlyBirdBanner(
                         title = stringResource(
                             if (fromSignUp) Res.string.early_bird_welcome_title else Res.string.early_bird_title
@@ -278,7 +339,7 @@ fun PaywallContent(
                 }
                 PlanComparison()
                 if (state.products.isEmpty() && state.isLoading) {
-                    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         repeat(2) {
                             Surface(
                                 modifier = Modifier.fillMaxWidth().height(72.dp),
@@ -288,23 +349,30 @@ fun PaywallContent(
                         }
                     }
                 } else {
-                    // 🎨 UI/UX 개편: "플랜 카드를 세로 스택으로" — 가로로 나란히 두면 카드
-                    // 하나의 폭이 좁아져 가격·추천 라벨이 붙어 보였다. 세로로 쌓아 각 카드가
-                    // 전체 폭을 쓰게 한다.
+                    val yearlyProduct = state.products.firstOrNull { it.billingPeriodIso8601.equals("P1Y", true) }
                     val monthlyProduct = state.products.firstOrNull { it.billingPeriodIso8601.equals("P1M", true) }
-                    Column(
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        state.products.forEach { product ->
-                            val isYearly = product.billingPeriodIso8601.equals("P1Y", ignoreCase = true)
+                        yearlyProduct?.let { product ->
                             PlanCard(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.weight(1f),
                                 product = product,
                                 isSelected = product.planId == state.selectedPlanId,
-                                savingsPercent = savingsPercent.takeIf { isYearly },
+                                savingsPercent = savingsPercent,
                                 founders = state.earlyBird != null,
-                                onClick = { onSelectPlan(product.planId) }
+                                onClick = { onSelectPlan(product.planId) },
+                            )
+                        }
+                        monthlyProduct?.let { product ->
+                            PlanCard(
+                                modifier = Modifier.weight(1f),
+                                product = product,
+                                isSelected = product.planId == state.selectedPlanId,
+                                savingsPercent = null,
+                                founders = state.earlyBird != null,
+                                onClick = { onSelectPlan(product.planId) },
                             )
                         }
                     }
@@ -318,7 +386,7 @@ fun PaywallContent(
             // 에러도 다른 화면 스낵바와 같은 모양(경고색 2dp 테두리 + 옅은 안쪽)으로 보여 준다.
             state.errorMessage?.let { message ->
                 SleepNoticeBar(
-                    message = message,
+                    message = com.somniwave.app.ui.component.friendlyUserMessage(message),
                     kind = SleepSnackbarKind.Error,
                     actionLabel = stringResource(Res.string.common_close),
                     onAction = onDismissError,
@@ -342,19 +410,43 @@ fun PaywallContent(
                     // 연간을 고른 사람에게만 체험 문구를 띄운다. 다만 `hasTrial` 조건은 그대로
                     // 둔다 - Play 가 체험 offer 를 주지 않는 경우(이미 써버린 재구독자 등)에
                     // "7일 무료체험"을 띄우면 거짓 약속이 된다. 체험이 없는 연간은 평소 문구다.
-                    val hasTrial = selectedProduct
-                        ?.let { BillingPeriod.toLocalizedLabel(it.freeTrialPeriodIso8601) } != null
-                    val isYearlySelected =
-                        selectedProduct?.billingPeriodIso8601.equals("P1Y", ignoreCase = true)
+                    val hasTrial = selectedProduct?.freeTrialPeriodIso8601?.isNotBlank() == true
+                    val isYearlySelected = selectedProduct?.billingPeriodIso8601.equals("P1Y", ignoreCase = true)
+                    val isFounder = state.earlyBird != null
+                    val cta = when {
+                        isYearlySelected && hasTrial && isFounder -> Res.string.paywall_cta_trial_yearly
+                        isYearlySelected && hasTrial -> Res.string.paywall_cta_regular_trial_yearly
+                        isYearlySelected && isFounder -> Res.string.paywall_cta_founder_yearly
+                        isYearlySelected -> Res.string.paywall_cta_regular_yearly
+                        isFounder && hasTrial -> Res.string.paywall_cta_founder_monthly_trial_eligible
+                        isFounder -> Res.string.paywall_cta_founder_monthly
+                        else -> Res.string.paywall_cta_regular_monthly
+                    }
                     Text(
-                        text = when {
-                            isYearlySelected && hasTrial ->
-                                stringResource(Res.string.paywall_cta_start_trial_7day)
-
-                            else -> stringResource(Res.string.paywall_cta_subscribe)
-                        },
+                        text = stringResource(cta),
                         style = MaterialTheme.typography.title,
                         color = SleepTheme.onPrimary,
+                    )
+                }
+            }
+            if (state.isGuest) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = stringResource(Res.string.paywall_guest_checkout_note),
+                        style = MaterialTheme.typography.caption,
+                        color = SleepTheme.textSecondary,
+                        textAlign = TextAlign.Center,
+                    )
+                    Text(
+                        text = stringResource(Res.string.paywall_guest_checkout_link),
+                        style = MaterialTheme.typography.caption,
+                        color = primary,
+                        textDecoration = TextDecoration.Underline,
+                        modifier = Modifier.clickable { showGuestPaymentHelpDialog = true }.padding(4.dp),
                     )
                 }
             }
@@ -363,7 +455,7 @@ fun PaywallContent(
             // 있어야 하므로(Play 정책) 남긴다.
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -411,29 +503,6 @@ fun PaywallContent(
  * (OnboardingBackground 와 같은 Crop 패턴). 사진 위에 흰 글씨를 얹으면 밝은 영역에서
  * 읽히지 않으므로, CurrentMusicCard 가 쓰는 세로 그라디언트 스크림을 함께 깐다.
  */
-@Composable
-private fun PaywallBackground() {
-    Box(modifier = Modifier.fillMaxSize()) {
-        Image(
-            painter = painterResource(Res.drawable.bg_onboarding),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize(),
-        )
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .background(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            SleepTheme.background.copy(alpha = 0.55f),
-                            SleepTheme.background.copy(alpha = 0.85f),
-                        )
-                    )
-                )
-        )
-    }
-}
 
 /**
  * 연간이 월간보다 몇 % 싼지 계산한다. 두 주기가 모두 내려왔을 때만 값이 나온다.
@@ -477,72 +546,54 @@ private fun PlanCard(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
+                .wrapContentHeight()
                 .selectable(selected = isSelected, onClick = onClick, role = Role.RadioButton)
                 .border(2.dp, borderColor, RoundedCornerShape(16.dp)),
             shape = RoundedCornerShape(16.dp),
-            color = Color.Transparent
+            color = if (isSelected) primary.copy(alpha = 0.4f) else Color.Transparent
         ) {
-            // 세로로 쌓인 카드 한 장: 왼쪽에 플랜 이름(+ 연간 할인율), 오른쪽에 가격.
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 18.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
+                    .padding(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
                     Text(
                         text = planLabel(product.billingPeriodIso8601),
                         style = MaterialTheme.typography.body,
                         color = SleepTheme.textPrimary,
                     )
-                    // 파운더스 특별가 창 안이면 월간 대비 할인율 대신 "파운더스 특별가" 배지를 보여준다.
-                    if (founders) {
-                        Text(
-                            text = stringResource(Res.string.early_bird_badge),
-                            style = MaterialTheme.typography.body,
-                            color = primary,
-                        )
-                    } else if (savingsPercent != null) {
-                        // 할인율은 뱃지 대신 카드 안에 둔다: 숫자는 title·primary, 단위는 body.
-                        Row(verticalAlignment = Alignment.Bottom) {
-                            Text(
-                                text = savingsPercent.toString(),
-                                style = MaterialTheme.typography.title,
-                                color = primary,
-                            )
-                            Text(
-                                text = stringResource(Res.string.paywall_savings_unit),
-                                style = MaterialTheme.typography.body,
-                                color = primary,
-                                modifier = Modifier.padding(start = 2.dp, bottom = 2.dp),
-                            )
-                        }
-                    }
-                }
-                val (amount, currencyUnit) = splitWonPrice(product.formattedPrice, product.currencyCode)
-                Column(horizontalAlignment = Alignment.End) {
-                    // 파운더스: 정가(나중에 오를 가격)에 취소선을 긋고, 지금 결제되는 base plan 가격을 크게 보여준다.
                     if (regularPrice != null) {
+                        Spacer(modifier = Modifier.weight(1f))
                         Text(
                             text = regularPrice,
                             style = MaterialTheme.typography.caption.copy(textDecoration = TextDecoration.LineThrough),
                             color = SleepTheme.textSecondary,
+                            maxLines = 1,
                         )
                     }
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text(
-                            text = amount,
-                            style = MaterialTheme.typography.title,
-                            color = SleepTheme.textPrimary,
-                        )
-                        Text(
-                            text = currencyUnit + pricePeriodSuffix(product.billingPeriodIso8601),
-                            style = MaterialTheme.typography.body,
-                            color = SleepTheme.textSecondary,
-                            modifier = Modifier.padding(start = 2.dp, bottom = 2.dp)
-                        )
-                    }
+                }
+                val (amount, currencyUnit) = splitWonPrice(product.formattedPrice, product.currencyCode)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.Bottom,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        text = amount,
+                        style = MaterialTheme.typography.title,
+                        color = SleepTheme.textPrimary,
+                    )
+                    Text(
+                        text = currencyUnit + pricePeriodSuffix(product.billingPeriodIso8601),
+                        style = MaterialTheme.typography.body,
+                        color = SleepTheme.textSecondary,
+                    )
                 }
             }
         }
@@ -554,17 +605,14 @@ private fun PlanCard(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Surface(
-                    shape = RoundedCornerShape(50),
-                    color = primary,
-                ) {
-                    Text(
-                        text = stringResource(Res.string.paywall_recommendation),
-                        style = MaterialTheme.typography.caption,
-                        color = SleepTheme.onPrimary,
-                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                if (savingsPercent != null) {
+                    PillBadge(
+                        text = stringResource(Res.string.paywall_savings_percent, savingsPercent),
                     )
                 }
+                PillBadge(
+                    text = stringResource(Res.string.paywall_recommendation),
+                )
             }
         }
     }
@@ -582,43 +630,76 @@ private val premiumFeatures = listOf(
     PremiumFeature(Res.drawable.ic_message, Res.string.paywall_feature_ai_advice_title),
     PremiumFeature(Res.drawable.ic_alarm, Res.string.paywall_feature_smart_alarm_title),
     PremiumFeature(Res.drawable.ic_graph, Res.string.paywall_feature_self_comparison_title),
+    PremiumFeature(Res.drawable.ic_volume_high, Res.string.paywall_feature_stage_volume_title),
 )
 
-/** 페이월 상단: 애니메이션 없이 깨끗한 세로 레이아웃의 기능 아이콘 + 설명 목록. */
+/** 페이월 상단 혜택 캐러셀. 3초마다 다음 혜택으로 가로 이동한다. */
 @Composable
 private fun PlanComparison() {
-    Column(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
-        premiumFeatures.forEach { feature ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(14.dp)
+    val pagerState = rememberPagerState(pageCount = { premiumFeatures.size })
+    LaunchedEffect(pagerState) {
+        while (true) {
+            delay(3_000)
+            pagerState.animateScrollToPage((pagerState.currentPage + 1) % premiumFeatures.size)
+        }
+    }
+    HorizontalPager(
+        state = pagerState,
+        modifier = Modifier.fillMaxWidth().height(66.dp),
+        pageSpacing = 8.dp,
+        contentPadding = PaddingValues(horizontal = 4.dp),
+    ) { page ->
+        val feature = premiumFeatures[page]
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(SleepTheme.surface, RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(40.dp)
+                    .background(SleepTheme.primaryContainer, CircleShape),
+                contentAlignment = Alignment.Center,
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(SleepTheme.primaryContainer, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        painter = painterResource(feature.icon),
-                        contentDescription = null,
-                        tint = primary,
-                        modifier = Modifier.size(IconSize.Default)
-                    )
-                }
-                Text(
-                    text = stringResource(feature.title),
-                    style = MaterialTheme.typography.body,
-                    color = SleepTheme.textPrimary,
+                Icon(
+                    painter = painterResource(feature.icon),
+                    contentDescription = null,
+                    tint = primary,
+                    modifier = Modifier.size(IconSize.Default),
                 )
             }
+            Text(
+                text = stringResource(feature.title).replace("\n", " "),
+                style = MaterialTheme.typography.body,
+                color = SleepTheme.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+        horizontalArrangement = Arrangement.Center,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        repeat(premiumFeatures.size) { page ->
+            Box(
+                modifier = Modifier
+                    .padding(horizontal = 3.dp)
+                    .width(if (pagerState.currentPage == page) 18.dp else 6.dp)
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(if (pagerState.currentPage == page) primary else SleepTheme.textTertiary.copy(alpha = 0.55f))
+            )
         }
     }
 }
+
+private fun formatNumberWithCommas(value: Long): String =
+    value.toString().reversed().chunked(3).joinToString(",").reversed()
 
 /**
  * 무료체험·알림·결제가 **며칠에** 어떻게 진행되는지 보여주는 타임라인. 연간·월간 공통.
@@ -626,7 +707,6 @@ private fun PlanComparison() {
  * 단계 라벨은 "N일 차" 대신 실제 날짜(오늘 기준 [SubscriptionSchedule])다. 각 단계 아래 설명 줄은
  * 예전에 만들어 놓고 그리지 않던 값이라 이번에 함께 그린다. 맨 아래에 구독 취소·청약철회 안내를 둔다.
  */
-@OptIn(ExperimentalTime::class)
 @Composable
 private fun SubscriptionTimeline(product: BillingProductDetails) {
     // 체험 기간·할인 조건은 Play 오퍼 데이터에서 만든다(하드코딩하면 Console 설정을 바꿀 때 화면이 틀린다).
@@ -662,14 +742,14 @@ private fun SubscriptionTimeline(product: BillingProductDetails) {
             stringResource(
                 Res.string.paywall_timeline_step3_desc_intro,
                 introSpanLabel,
-                product.introPriceFormatted,
-                product.formattedPrice,
+                formatPriceAsWonText(product.introPriceFormatted, product.currencyCode),
+                formatPriceAsWonText(product.formattedPrice, product.currencyCode),
                 cycleLabel,
             )
 
         else -> stringResource(
             Res.string.paywall_timeline_step3_desc_plain,
-            product.formattedPrice,
+            formatPriceAsWonText(product.formattedPrice, product.currencyCode),
             cycleLabel,
         )
     }
@@ -700,13 +780,17 @@ private fun SubscriptionTimeline(product: BillingProductDetails) {
             add(
                 stringResource(
                     Res.string.paywall_timeline_charge_today,
-                    product.formattedPrice,
+                    formatPriceAsWonText(product.formattedPrice, product.currencyCode),
                     cycleLabel,
                 )
             )
         }
         add(stringResource(Res.string.paywall_timeline_play_billing_notice))
         add(stringResource(Res.string.paywall_timeline_cancel))
+        if (hasTrial) {
+            add(stringResource(Res.string.paywall_timeline_trial_email_notice, trialLabel.orEmpty()))
+            add(stringResource(Res.string.paywall_timeline_trial_cancel_note))
+        }
         add(stringResource(Res.string.paywall_timeline_withdrawal))
     }
 
@@ -721,7 +805,7 @@ private fun SubscriptionTimeline(product: BillingProductDetails) {
         ) {
             Text(
                 text = stringResource(Res.string.paywall_timeline_title),
-                style = MaterialTheme.typography.body,
+                style = MaterialTheme.typography.title,
                 color = SleepTheme.textPrimary,
             )
             // 가로 타임라인. 원형 노드는 primary 로 통일.
@@ -734,7 +818,7 @@ private fun SubscriptionTimeline(product: BillingProductDetails) {
                     )
                 },
             )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 notices.forEach { TimelineNotice(it) }
             }
         }
@@ -754,7 +838,7 @@ private fun TimelineNotice(text: String) {
 /** "12월 6일". */
 @Composable
 private fun monthDayLabel(date: LocalDate): String =
-    stringResource(Res.string.paywall_timeline_date_label, date.month.number, date.day)
+    "${date.year}.${date.month.number.toString().padStart(2, '0')}.${date.day.toString().padStart(2, '0')}"
 
 /** 타임라인 한 단계(시점 라벨, 제목). */
 private data class TimelineStepData(

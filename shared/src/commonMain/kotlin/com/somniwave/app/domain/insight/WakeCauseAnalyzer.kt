@@ -9,6 +9,7 @@ import com.somniwave.app.util.NoiseAwakeningCorrelator
 import kotlinx.datetime.LocalDateTime
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toInstant
+import kotlin.math.roundToInt
 
 /**
  * "깨운 원인 타임라인": 잠든 뒤 깬 순간마다 그 직전에 무엇이 있었는지 한 줄로 묶는다.
@@ -19,7 +20,7 @@ import kotlinx.datetime.toInstant
  *   - [Cause.LIGHT]: 깨기 직전 5분 안에 밝기가 그 밤 중앙값의 3배 이상이고 10 lux 이상으로 뛰었다.
  *   - [Cause.MOVEMENT]: 깨기 직전 3분 안에 움직임이 그 밤 중앙값의 2배 이상이었다(뒤척임과 함께 깸).
  *   - [Cause.NATURAL]: 바로 앞 단계가 REM 이었다(수면 주기 끝에서 자연스럽게 깸).
- *   우선순위는 소음 > 빛 > 뒤척임 > 자연 각성이고, 한 번 깬 데 원인은 하나만 붙인다.
+ *   원인 판정은 소음 > 빛 > 뒤척임 > 자연 각성 순서로 하되, 화면에는 실제 확보된 보조 신호도 함께 표시한다.
  * - 그 밖의 각성은 "뚜렷한 원인이 잡히지 않음". 신호가 없는 세션(복원 등)은 예전처럼 소음·미상만 판정한다.
  */
 object WakeCauseAnalyzer {
@@ -41,8 +42,11 @@ object WakeCauseAnalyzer {
         val noiseDb: Int? = null,
         /** 근거: 깨기 전 기준을 넘은 큰 소리 횟수(NOISE). */
         val noiseSpikeCount: Int? = null,
-        /** 근거: 평소(밤 중앙값) 대비 밝기·움직임 배수(LIGHT·MOVEMENT). 평소 값이 0에 가까우면 null. */
+        /** 기존 판정 원인에 관계없이 각성 직전 구간에서 관찰된 보조 신호를 함께 표시한다. */
         val changeRatio: Int? = null,
+        val movementRatio: Int? = null,
+        val lightRatio: Int? = null,
+        val breathRate: Int? = null,
     )
 
     data class Timeline(
@@ -107,6 +111,18 @@ object WakeCauseAnalyzer {
                     Cause.MOVEMENT -> ratio(window(signals, startMs, MOVEMENT_LOOKBACK_MS).mapNotNull { it.activity }.maxOrNull(), activityMedian)
                     else -> null
                 },
+                movementRatio = ratio(
+                    window(signals, startMs, MOVEMENT_LOOKBACK_MS).mapNotNull { it.activity }.maxOrNull(),
+                    activityMedian,
+                ),
+                lightRatio = ratio(
+                    window(signals, startMs, LIGHT_LOOKBACK_MS).mapNotNull { it.lux }.maxOrNull(),
+                    luxMedian,
+                ),
+                breathRate = window(signals, startMs, 10 * 60_000L)
+                    .mapNotNull { it.breathRate }
+                    .takeIf { it.isNotEmpty() }
+                    ?.average()?.roundToInt(),
             )
         }
         return Timeline(events)

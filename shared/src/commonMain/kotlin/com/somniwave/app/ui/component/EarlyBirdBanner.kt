@@ -24,6 +24,7 @@ import com.somniwave.app.ui.theme.SleepTheme
 import com.somniwave.app.ui.theme.SleepTheme.primary
 import com.somniwave.app.ui.theme.body
 import com.somniwave.app.ui.theme.caption
+import com.somniwave.app.ui.theme.title
 import org.jetbrains.compose.resources.painterResource
 
 /**
@@ -43,13 +44,13 @@ fun EarlyBirdBanner(
             .fillMaxWidth()
             .let { if (onClick != null) it.clickable(onClick = onClick) else it },
         shape = RoundedCornerShape(16.dp),
-        color = SleepTheme.primaryContainer,
-        border = BorderStroke(2.dp, primary.copy(alpha = 0.5f)),
+        color = primary.copy(0.4f),
+        border = BorderStroke(2.dp, primary),
     ) {
         Row(
             modifier = Modifier.padding(12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Icon(
                 painter = painterResource(Res.drawable.ic_diamond),
@@ -57,16 +58,16 @@ fun EarlyBirdBanner(
                 tint = primary,
                 modifier = Modifier.size(IconSize.Default),
             )
-            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.body,
+                    style = MaterialTheme.typography.title,
                     color = SleepTheme.onPrimaryContainer,
                 )
                 if (description != null) {
                     Text(
                         text = description,
-                        style = MaterialTheme.typography.caption,
+                        style = MaterialTheme.typography.body,
                         color = SleepTheme.textSecondary,
                     )
                 }

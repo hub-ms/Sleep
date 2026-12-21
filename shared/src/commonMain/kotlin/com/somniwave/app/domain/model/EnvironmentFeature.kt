@@ -10,10 +10,15 @@ data class EnvironmentFeature(
     val stats: Statistics,
     val flag: Flag
 ) {
-    /** 그 시점의 소음(dB). 세션에 저장되는 환경 기록의 단위다. */
+    /**
+     * 그 30초 구간의 소음(dB). 세션에 저장되는 환경 기록의 단위다.
+     * - [noise]: 구간 LAeq(에너지 평균). 그래프·평균 소음에 쓴다
+     * - [peak]: 구간 안 1초 Leq 최댓값. 깬 원인의 소음 스파이크 판정에 쓴다(예전 기록은 null → [noise])
+     */
     @Serializable
     data class Snapshot(
         val noise: Float,
+        val peak: Float? = null,
     )
 
     // 2. 가공된 통계 데이터 (기존 Stats 객체들 모음)

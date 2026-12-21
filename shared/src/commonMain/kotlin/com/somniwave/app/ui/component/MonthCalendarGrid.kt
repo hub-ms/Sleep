@@ -1,6 +1,8 @@
 package com.somniwave.app.ui.component
 
 import androidx.compose.foundation.background
+import kotlinx.datetime.todayIn
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -19,6 +21,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.font.FontWeight
 import com.somniwave.app.resources.Res
 import com.somniwave.app.resources.report_weekday_fri
 import com.somniwave.app.resources.report_weekday_mon
@@ -32,10 +35,13 @@ import com.somniwave.app.ui.theme.SleepTheme.primary
 import com.somniwave.app.ui.theme.body
 import kotlinx.datetime.DateTimeUnit
 import kotlinx.datetime.LocalDate
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.todayIn
 import kotlinx.datetime.isoDayNumber
 import kotlinx.datetime.minus
 import kotlinx.datetime.plus
 import org.jetbrains.compose.resources.stringResource
+import kotlin.to
 
 /**
  * 월간 달력 격자 — ReportScreen.kt의 `Calendar`/`CalendarDayCell`에서 "날짜 칸 그리기"
@@ -126,11 +132,7 @@ fun MonthCalendarGrid(
     }
 }
 
-/**
- * 날짜 칸 하나. 오늘과 선택된 날짜 모두 primary로 채운 원으로 표시한다(오늘이면서
- * 선택된 날은 자연히 같은 색으로 보인다). 기록이 없는 날은 숫자를 흐리게, 점수 점은
- * 투명하게 둔다.
- */
+/** 날짜 칸 하나. 선택한 날짜는 굵게 표시하고, 오늘은 채우지 않은 2dp 고리로 강조한다. */
 @Composable
 fun MonthCalendarDayCell(
     date: LocalDate,
@@ -141,6 +143,10 @@ fun MonthCalendarDayCell(
     modifier: Modifier = Modifier,
     compact: Boolean = false,
 ) {
+    val today = kotlin.time.Clock.System.todayIn(TimeZone.currentSystemDefault())
+    val isToday = date == today
+    val isSelectedNonToday = isSelected && !isToday
+    val isInCurrentMonth = date.year == today.year && date.month == today.month
     Box(
         modifier = if (hasData) modifier.clickable(onClick = onClick) else modifier,
         contentAlignment = Alignment.Center
@@ -154,7 +160,8 @@ fun MonthCalendarDayCell(
                     .size(if (compact) 26.dp else 28.dp)
                     .then(
                         when {
-                            isSelected -> Modifier.background(primary, CircleShape)
+                            isToday -> Modifier.border(2.dp, primary, CircleShape)
+                            isSelectedNonToday -> Modifier.background(primary, CircleShape)
                             else -> Modifier
                         }
                     ),
@@ -162,18 +169,21 @@ fun MonthCalendarDayCell(
             ) {
                 Text(
                     text = date.day.toString(),
-                    style = MaterialTheme.typography.body,
-                    color = if (isSelected) SleepTheme.onPrimary else SleepTheme.textSecondary
+                    style = MaterialTheme.typography.body.copy(
+                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
+                    ),
+                    color = when {
+                        isSelectedNonToday -> SleepTheme.onPrimary
+                        isInCurrentMonth -> SleepTheme.textPrimary
+                        else -> SleepTheme.textTertiary
+                    }
                 )
             }
             Box(
                 modifier = Modifier
                     .size(8.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (hasData) SleepTheme.secondary
-                        else Color.Transparent
-                    )
+                    .background(if (hasData) SleepTheme.secondary else Color.Transparent)
             )
         }
     }

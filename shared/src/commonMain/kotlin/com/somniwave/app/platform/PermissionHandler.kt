@@ -11,13 +11,17 @@ interface PermissionHandler {
     /** 권한 하나를 요청한다. 시스템 대화상자가 없는 권한(배터리 최적화·정확한 알람·전체 화면 알림)은 해당 설정 화면으로 보낸다. */
     fun request(type: PermissionType)
 
-    /**
-     * 측정에 필요한 런타임 권한을 시스템 대화상자 한 번으로 모두 요청한다.
-     *
-     * 권한마다 따로 요청하면 대화상자가 연달아 뜨고, 그 사이를 앱이 만든 안내 화면이 메워야
-     * 했다. 배터리 최적화 제외는 시스템 대화상자가 없어 여기 포함되지 않는다.
-     */
-    fun requestTrackingPermissions()
+    /** Android 앱 권한 상세 설정으로 이동한다(마이크 등 필수 권한이 반복 거부된 경우). */
+    fun openAppSettings()
+
+    /** 앱 알림 권한 설정으로 바로 이동한다. */
+    fun openNotificationSettings()
+
+    /** Android 12+의 알람 및 리마인더(정확한 알람) 설정으로 이동한다. */
+    fun openExactAlarmSettings()
+
+    /** 정확한 알람 권한이 현재 허용되어 있는지 확인한다. */
+    fun isExactAlarmAllowed(): Boolean
 }
 /** 화면 수명에 묶인 [PermissionHandler]를 만든다. 요청 결과는 [onResult]로 받는다. */
 @Composable

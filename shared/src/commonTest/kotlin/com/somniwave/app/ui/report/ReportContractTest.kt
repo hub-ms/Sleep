@@ -72,14 +72,14 @@ class ReportContractTest {
     }
 
     @Test
-    fun `averageScore는 평균을 내림(toInt)한다`() {
+    fun `averageScore는 평균을 반올림한다`() {
         val data = reportData(
             dailyScores = mapOf(
                 LocalDate(2026, 1, 1) to 80,
                 LocalDate(2026, 1, 2) to 85,
             )
         )
-        // (80 + 85) / 2 = 82.5 -> toInt()는 내림이므로 82
-        assertEquals(82, data.averageScore)
+        // (80 + 85) / 2 = 82.5 -> 반올림 83 (12-11: 내림이라 평균이 늘 낮게 보였다)
+        assertEquals(83, data.averageScore)
     }
 }

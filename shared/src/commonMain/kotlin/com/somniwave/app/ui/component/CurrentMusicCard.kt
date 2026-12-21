@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -44,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import com.somniwave.app.domain.model.SeedMusic
 import com.somniwave.app.enum_.MusicCategory
 import com.somniwave.app.resources.Res
+import com.somniwave.app.resources.ic_music
 import com.somniwave.app.resources.ic_pause
 import com.somniwave.app.resources.ic_play
 import com.somniwave.app.resources.ic_timer
@@ -52,6 +54,7 @@ import com.somniwave.app.resources.music_play
 import com.somniwave.app.resources.music_timer_auto_stop
 import com.somniwave.app.resources.music_timer_minutes_format
 import com.somniwave.app.resources.music_timer_settings
+import com.somniwave.app.resources.tracking_music_page_title
 import com.somniwave.app.ui.music.MusicContract
 import com.somniwave.app.ui.theme.IconSize
 import com.somniwave.app.ui.theme.SleepTheme
@@ -119,6 +122,8 @@ fun CurrentMusicCard(
     compact: Boolean = false,
     // 측정 화면용 낮은 카드([REDUCED_CARD_HEIGHT]). fixedHeight 보다 우선한다.
     reduced: Boolean = false,
+    /** 측정 화면에서 음악 목록 페이지로 이동하는 작은 아이콘. */
+    onOpenMusicList: (() -> Unit)? = null,
 ) {
     val selectedMusic = musicState.selectedMusic
     var showTimerSheet by remember { mutableStateOf(false) }
@@ -150,6 +155,7 @@ fun CurrentMusicCard(
                 compact = compact,
                 reduced = reduced,
                 musicState = musicState,
+                onOpenMusicList = onOpenMusicList,
             )
         }
     }
@@ -176,6 +182,7 @@ private fun SelectedMusicContent(
     compact: Boolean = false,
     reduced: Boolean = false,
     musicState: MusicContract.State,
+    onOpenMusicList: (() -> Unit)? = null,
 ) {
     val title = stringResource(ResourceMapper.getMusicTitleRes(music.musicName))
     val artworkHeight = when {
@@ -227,14 +234,32 @@ private fun SelectedMusicContent(
                 modifier = Modifier.size(if (reduced || compact) IconSize.Default else IconSize.Large)
             )
         }
-        // 정사각 음악 썸네일과 같은 자리·같은 모양(오른쪽 위, primary, 즐겨찾기면 blur 채운 아이콘).
-        FavoriteBookmarkButton(
-            isFavorite = music.isFavorite,
-            onClick = { onToggleFavorite(music) },
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(8.dp),
-        )
+        Row(
+            modifier = Modifier.align(Alignment.TopEnd).padding(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            onOpenMusicList?.let { openList ->
+                IconButton(
+                    onClick = openList,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .background(SleepTheme.background.copy(alpha = 0.55f), CircleShape),
+                ) {
+                    Icon(
+                        painter = painterResource(Res.drawable.ic_music),
+                        contentDescription = stringResource(Res.string.tracking_music_page_title),
+                        tint = SleepTheme.iconPrimary,
+                        modifier = Modifier.size(IconSize.Default),
+                    )
+                }
+            }
+            // 정사각 음악 썸네일과 같은 자리·같은 모양(오른쪽 위, primary, 즐겨찾기면 blur 채운 아이콘).
+            FavoriteBookmarkButton(
+                isFavorite = music.isFavorite,
+                onClick = { onToggleFavorite(music) },
+            )
+        }
     }
     Box(modifier = Modifier.fillMaxWidth()) {
         Image(
@@ -269,7 +294,7 @@ private fun SelectedMusicContent(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Text(
                 text = title,
@@ -282,6 +307,7 @@ private fun SelectedMusicContent(
             )
             Row(
                 modifier = Modifier
+                    .widthIn(max = 112.dp)
                     .clip(RoundedCornerShape(50))
                     .clickable(onClick = onOpenTimerSettings)
                     .padding(vertical = 4.dp, horizontal = 2.dp),
@@ -308,6 +334,8 @@ private fun SelectedMusicContent(
                 color = SleepTheme.textSecondary,
                 style = MaterialTheme.typography.caption,
                 maxLines = 1,
+                modifier = Modifier.width(58.dp),
+                textAlign = TextAlign.End,
             )
         }
     }
@@ -342,7 +370,10 @@ internal fun MusicTimerSheetContent(
             text = stringResource(Res.string.music_timer_settings),
             style = MaterialTheme.typography.title,
             color = SleepTheme.textPrimary,
-            modifier = Modifier.padding(bottom = 16.dp),
+            textAlign = TextAlign.Center,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp),
         )
 
         val selectedTimerOption = if (musicState.isAutoStopEnabled) {

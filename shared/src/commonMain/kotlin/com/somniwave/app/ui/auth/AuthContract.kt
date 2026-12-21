@@ -101,7 +101,7 @@ object AuthContract {
         object GuestLoginClicked: Intent()
         /** 온보딩(소개·로그인 화면)이 열렸다. 심사관 로그인을 열지 서버에 묻는다. */
         data object OnboardingShown : Intent()
-        /** 온보딩 화면을 빠르게 3번 탭했다. 심사관 로그인이 열려 있을 때만 팝업을 띄운다. */
+        /** 온보딩 화면을 빠르게 3번 탭했다. 서버 설정을 다시 확인한 뒤 팝업을 띄운다. */
         data object ReviewerLoginTriggered : Intent()
         data object ReviewerLoginDismissed : Intent()
         data class ReviewerLoginSubmitted(val email: String, val password: String) : Intent()

@@ -7,6 +7,7 @@ import com.somniwave.app.domain.insight.WakeCauseAnalyzer
 import com.somniwave.app.ui.common.AppScopedScreenModel
 import com.somniwave.app.domain.model.SleepSession
 import com.somniwave.app.domain.model.User
+import com.somniwave.app.util.NoiseLevel
 import com.somniwave.app.util.SleepAdviceAnalyzer
 import com.somniwave.app.resources.Res
 import com.somniwave.app.resources.advice_recent_summary
@@ -26,6 +27,10 @@ import com.somniwave.app.ui.auth.AuthContract
 import com.somniwave.app.util.IdGenerator.generateSessionId
 import com.somniwave.app.util.PreferencesKeys
 import com.somniwave.app.util.SleepSessionUtil.toReportData
+import kotlin.math.roundToInt
+import com.somniwave.app.util.SleepSessionUtil.sleepScore
+import com.somniwave.app.util.SleepSessionUtil.asleepMinutes
+import com.somniwave.app.util.SleepSessionUtil.longestPerDay
 import com.russhwolf.settings.ObservableSettings
 import io.github.aakira.napier.Napier
 import kotlinx.coroutines.channels.Channel
@@ -45,6 +50,7 @@ import kotlinx.datetime.plus
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.ExperimentalTime
 import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.Instant
 import kotlinx.datetime.atTime
 import kotlinx.datetime.toInstant
 import kotlinx.datetime.todayIn
@@ -71,7 +77,7 @@ class ReportViewModel(
      * 수면 프로필 가중치로 변환한다. 설문을 건너뛴 사용자는 답이 없어 neutral(기본값)이 된다.
      */
     private val demoProfileBias: DemoProfileBias by lazy {
-        val answers = listOf("sleep_concern", "sleep_goal", "desired_change").associateWith { key ->
+        val answers = listOf("sleep_concern", "sleep_goal", "desired_change", "pre_sleep_behavior").associateWith { key ->
             settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey(key))
                 ?.split(",")
                 ?.filter { it.isNotBlank() }
@@ -85,12 +91,18 @@ class ReportViewModel(
         ReportContract.State(
             reportData = DemoReportFactory.createPreviewData(0L, initialDate),
             weeklyChartData = DemoReportFactory.createPreviewData(0L, initialDate),
-            sleepGoalMinutes = SleepDebtCalculator.targetMinutesFromSurvey(
-                settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey("sleep_goal"))
-                    ?.split(",")?.firstOrNull { it.isNotBlank() }
+            sleepGoalMinutes = settings.getStringOrNull(PreferencesKeys.Onboarding.TARGET_SLEEP_MINUTES)
+                ?.toIntOrNull()?.takeIf { it in 240..720 }
+                ?: SleepDebtCalculator.targetMinutesFromSurvey(
+                    settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey("sleep_goal"))
+                        ?.split(",")?.firstOrNull { it.isNotBlank() }
+                ),
+            surveyConcerns = (
+                settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey("sleep_concern"))
+                    ?.split(",")?.filter { it.isNotBlank() }.orEmpty() +
+                settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey("pre_sleep_behavior"))
+                    ?.split(",")?.filter { it.isNotBlank() }.orEmpty()
             ),
-            surveyConcerns = settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey("sleep_concern"))
-                ?.split(",")?.filter { it.isNotBlank() }.orEmpty(),
             surveyDesiredChange = settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey("desired_change"))
                 ?.split(",")?.firstOrNull { it.isNotBlank() },
         )
@@ -103,6 +115,8 @@ class ReportViewModel(
         get() = _authState.value.user
 
     private val _intentChannel = Channel<ReportContract.Intent>(Channel.BUFFERED)
+
+    private var reportLoadRevision: Long = 0L
 
     /** Intent 처리 루프를 걸고, 현재 사용자 정보를 읽은 뒤 최신 세션으로 초기 데이터를 불러온다. */
     init {
@@ -151,9 +165,18 @@ class ReportViewModel(
     // LaunchedEffect(Unit)은 이 Screen의 Content()가 컴포지션에 새로 들어올 때마다(= 화면에 다시
     // 진입할 때마다) 실행되므로, 수면 측정을 마치고 리포트 화면으로 넘어오는 순간 항상 최신 세션을
     // 다시 조회하게 되어 즉시 반영됩니다.
+    private fun currentSleepGoalMinutes(): Int =
+        settings.getStringOrNull(PreferencesKeys.Onboarding.TARGET_SLEEP_MINUTES)
+            ?.toIntOrNull()?.takeIf { it in 240..720 }
+            ?: SleepDebtCalculator.targetMinutesFromSurvey(
+                settings.getStringOrNull(PreferencesKeys.Onboarding.surveyAnswerKey("sleep_goal"))
+                    ?.split(",")?.firstOrNull { it.isNotBlank() }
+            )
+
     fun refreshToLatestSession() {
         refreshPremiumStatus()
         modelScope.launch {
+            _state.update { it.copy(sleepGoalMinutes = currentSleepGoalMinutes()) }
             val latestSession = sleepSessionRepository.getLatestSession()
             // 이 조회 결과의 null 여부가 곧 "한 번이라도 측정한 적이 있는가"다. 예전에는 날짜만 쓰고
             // 버렸는데, 리포트가 데모 데이터인지 알리려면 이 사실이 화면까지 가야 한다.
@@ -247,17 +270,38 @@ class ReportViewModel(
                 _state.update { it.copy(showDeleteDialog = true, pendingDeleteSessionId = intent.sessionId) }
             }
             is ReportContract.Intent.ConfirmDelete -> {
-                sleepSessionRepository.deleteSession(sessionId = intent.sessionId)
-                // 마지막 기록을 지웠다면 다시 데모 데이터 안내를 띄워야 한다.
+                // 삭제 버튼은 날짜별 리포트에서 노출되므로 같은 날짜에 세션이 여러 개 있으면
+                // 선택된 대표 세션 하나가 아니라 해당 날짜의 모든 세션을 삭제한다.
+                val deletedDate = _state.value.date
+                val sessionsOnDate = sleepSessionRepository.getSessionByDateRange(
+                    fromEpochMs = deletedDate,
+                    toEpochMs = deletedDate,
+                )
+                val sessionIds = (sessionsOnDate.map { it.sessionId } + intent.sessionId).distinct()
+                sessionIds.forEach { sessionId ->
+                    sleepSessionRepository.deleteSession(sessionId = sessionId)
+                }
+
+                // 삭제한 날짜보다 이전인 기록 중 가장 가까운 날짜로 리포트를 이동한다.
+                // 이전 기록이 하나도 없으면 삭제한 날짜를 다시 로드해 빈 날짜/미리보기 상태를 표시한다.
+                val previousSession = if (deletedDate > LocalDate(1900, 1, 1)) {
+                    sleepSessionRepository.getSessionByDateRange(
+                        fromEpochMs = LocalDate(1900, 1, 1),
+                        toEpochMs = deletedDate.minus(1, DateTimeUnit.DAY),
+                    ).maxByOrNull { it.date }
+                } else {
+                    null
+                }
+
                 val stillHasSession = sleepSessionRepository.getLatestSession() != null
                 _state.update {
                     it.copy(
                         showDeleteDialog = false,
                         pendingDeleteSessionId = null,
-                        hasAnySession = stillHasSession
+                        hasAnySession = stillHasSession,
                     )
                 }
-                loadData(_state.value.date)
+                loadData(previousSession?.date ?: deletedDate)
             }
             is ReportContract.Intent.DismissDeleteDialog -> {
                 _state.update { it.copy(showDeleteDialog = false, pendingDeleteSessionId = null) }
@@ -307,29 +351,34 @@ class ReportViewModel(
      * 데모 데이터를 보여준다.
      */
     private fun loadData(date: LocalDate) {
-        loadInsights(date)
-        loadRecentAverage(date)
-        loadMonthlyPatternContext(date)
+        val revision = ++reportLoadRevision
+        loadInsights(date, revision)
+        loadRecentAverage(date, revision)
+        loadMonthlyPatternContext(date, revision)
         modelScope.launch {
             _state.update { it.copy(date = date) }
 
             val (monthSessionsMap, sessionDates) = getMonthSessionsAndDates(date)
+            if (revision != reportLoadRevision) return@launch
 
             if (monthSessionsMap.isEmpty()) {
                 QaLog.log(QaEvent.REPORT_LOAD, "step" to "load", "date" to date, "monthSessions" to 0, "state" to "preview_demo")
-                loadPreviewReport(date)
+                if (revision == reportLoadRevision) loadPreviewReport(date)
                 return@launch
             }
 
             val prevDate = date.minus(1, DateTimeUnit.DAY)
-            val prevSession = sleepSessionRepository.getSessionByDate(prevDate)
+            val prevSession = longestSessionOn(prevDate)
+            if (revision != reportLoadRevision) return@launch
             val prevDayData = prevSession?.toReportData()
 
             val monday = date.minus((date.dayOfWeek.isoDayNumber - 1).toLong(), DateTimeUnit.DAY)
             val prevMonday = monday.minus(7, DateTimeUnit.DAY)
 
             val (currentWeekData, curSessions) = loadPeriodReportData(monday, 7)
+            if (revision != reportLoadRevision) return@launch
             val (prevWeekData, prevSessions) = loadPeriodReportData(prevMonday, 7)
+            if (revision != reportLoadRevision) return@launch
 
             val finalCurrentWeekData = if (curSessions.isEmpty()) null else currentWeekData
             val finalPrevWeekData = if (prevSessions.isEmpty()) null else prevWeekData
@@ -343,14 +392,16 @@ class ReportViewModel(
             val daysInPrevMonth = firstDayOfMonth.minus(1, DateTimeUnit.DAY).day
 
             val (currentMonthData, curMonthSessions) = loadPeriodReportData(firstDayOfMonth, daysInMonth)
+            if (revision != reportLoadRevision) return@launch
             val (prevMonthData, prevMonthSessions) = loadPeriodReportData(firstDayOfPrevMonth, daysInPrevMonth)
+            if (revision != reportLoadRevision) return@launch
 
             val finalCurrentMonthData = if (curMonthSessions.isEmpty()) null else currentMonthData
             val finalPrevMonthData = if (prevMonthSessions.isEmpty()) null else prevMonthData
 
             val session = monthSessionsMap[date]
             val dayData = session?.toReportData()
-            val monthScores = monthSessionsMap.mapValues { (_, s) -> s.sleepEfficiency }
+            val monthScores = monthSessionsMap.mapValues { (_, s) -> s.sleepScore }
             QaLog.log(
                 QaEvent.REPORT_LOAD, "step" to "load", "date" to date,
                 "state" to if (session == null) "no_session_for_day" else "day_report",
@@ -384,10 +435,14 @@ class ReportViewModel(
                 )
                 val totalMin = session.duration.awakeMinutes + session.duration.lightMinutes +
                         session.duration.deepMinutes + session.duration.remMinutes
-                val wakeTime = bedTime
-                    .toInstant(TimeZone.currentSystemDefault())
+                val tz = TimeZone.currentSystemDefault()
+                val calculatedWakeTime = bedTime
+                    .toInstant(tz)
                     .plus(totalMin.toLong(), DateTimeUnit.MINUTE)
-                    .toLocalDateTime(TimeZone.currentSystemDefault())
+                    .toLocalDateTime(tz)
+                val wakeTime = session.smartWake?.firedAtMillis
+                    ?.let { Instant.fromEpochMilliseconds(it).toLocalDateTime(tz) }
+                    ?: calculatedWakeTime
                 val sleepMinutes = session.duration.lightMinutes + session.duration.deepMinutes + session.duration.remMinutes
 
 
@@ -395,10 +450,11 @@ class ReportViewModel(
                     it.copy(
                         date = date,
                         reportData = session.toReportData().copy(
+                            wakeTime = wakeTime,
                             dailyBedTimes = mapOf(date to bedTime),
                             dailyWakeTimes = mapOf(date to wakeTime),
                             dailySleepMinutes = mapOf(date to sleepMinutes),
-                            dailyScores = monthScores + mapOf(date to session.sleepEfficiency),
+                            dailyScores = monthScores + mapOf(date to session.sleepScore),
                             dailySleepLatencyMinutes = mapOf(date to session.duration.sleepLatencyMinutes),
                             dailyAvgNoises = mapOf(date to session.environment.stats.noise.avg),
                         ),
@@ -502,14 +558,25 @@ class ReportViewModel(
     ): WakeCauseAnalyzer.Timeline =
         WakeCauseAnalyzer.analyze(night)
 
-    /** 캘린더 표시 범위(해당 월 전후 포함)의 세션들을 날짜별 맵과 "세션이 있는 날짜" 집합으로 가져온다. */
+    /** 그날 세션 중 잠든 시간이 가장 긴 것(하루에 여러 번 측정했을 때 리포트 대표 세션). 범위 조회는 양 끝 포함. */
+    private suspend fun longestSessionOn(date: LocalDate): SleepSession? =
+        sleepSessionRepository.getSessionByDateRange(date, date).longestPerDay().firstOrNull { it.date == date }
+
+    /**
+     * 캘린더 표시 범위(선택한 달과 앞·뒤 한 달)의 세션들을 날짜별 맵과 "세션이 있는 날짜" 집합으로 가져온다.
+     *
+     * 이전에는 선택한 달의 1일에서 15일만 빼서 조회했다. 그래서 예를 들어 2월 리포트를 보고 있을 때
+     * 1월 1~16일 기록은 sessionDates에 포함되지 않았고, 이전 달 화살표가 비활성화되거나 해당 날짜가
+     * 선택 불가능한 것처럼 보였다. 인접 월 전체를 조회해 월 이동과 달력 날짜 선택이 일치하도록 한다.
+     */
     private suspend fun getMonthSessionsAndDates(date: LocalDate): Pair<Map<LocalDate, SleepSession>, Set<LocalDate>> {
-        val firstDay = LocalDate(date.year, date.month, 1).minus(15, DateTimeUnit.DAY)
-        val lastDay = LocalDate(date.year, date.month, 1).plus(2, DateTimeUnit.MONTH)
+        val monthStart = LocalDate(date.year, date.month, 1)
+        val firstDay = monthStart.minus(1, DateTimeUnit.MONTH)
+        val lastDay = monthStart.plus(2, DateTimeUnit.MONTH).minus(1, DateTimeUnit.DAY)
 
         val sessions = sleepSessionRepository.getSessionByDateRange(firstDay, lastDay)
 
-        val sessionsMap = sessions.associateBy { it.date }
+        val sessionsMap = sessions.longestPerDay().associateBy { it.date }
         val sessionDates = sessionsMap.keys
 
         return Pair(sessionsMap, sessionDates)
@@ -521,10 +588,11 @@ class ReportViewModel(
      * 집계를 새로 짜지 않고 주간 카드가 이미 쓰는 loadPeriodReportData 를 그대로 재사용한다.
      * 같은 계산을 두 벌 두면 한쪽만 고쳐져 값이 어긋나기 쉽다.
      */
-    private fun loadRecentAverage(date: LocalDate) {
+    private fun loadRecentAverage(date: LocalDate, revision: Long) {
         modelScope.launch {
             val start = date.minus(RECENT_AVERAGE_DAYS, DateTimeUnit.DAY)
             val (average, sessions) = loadPeriodReportData(start, RECENT_AVERAGE_DAYS)
+            if (revision != reportLoadRevision) return@launch
             _state.update {
                 it.copy(
                     recentAverage = if (sessions.isEmpty()) null else average,
@@ -538,10 +606,11 @@ class ReportViewModel(
      * 요일 패턴(평일/주말, 특정 요일) 판정에 쓸 더 긴 기간 집계를 채운다.
      * [loadRecentAverage]의 7일 창은 요일별 표본이 너무 적어 패턴을 잡기 어렵다.
      */
-    private fun loadMonthlyPatternContext(date: LocalDate) {
+    private fun loadMonthlyPatternContext(date: LocalDate, revision: Long) {
         modelScope.launch {
             val start = date.minus(MONTHLY_PATTERN_DAYS, DateTimeUnit.DAY)
             val (context, sessions) = loadPeriodReportData(start, MONTHLY_PATTERN_DAYS)
+            if (revision != reportLoadRevision) return@launch
             _state.update {
                 it.copy(monthlyPatternContext = if (sessions.isEmpty()) null else context)
             }
@@ -553,12 +622,13 @@ class ReportViewModel(
      * - 깨운 원인 타임라인: 고른 날 세션의 각성과 그 직전 소음.
      * 실패해도 리포트 본문에는 영향을 주지 않는다(인사이트 카드만 비어 보인다).
      */
-    private fun loadInsights(date: LocalDate) {
+    private fun loadInsights(date: LocalDate, revision: Long) {
         modelScope.launch {
             runCatching {
-                val timeline = sleepSessionRepository.getSessionByDate(date)?.let { session ->
-                    WakeCauseAnalyzer.analyze(session.toReportData())
-                }
+                val session = longestSessionOn(date)
+                if (revision != reportLoadRevision) return@launch
+                val timeline = session?.let { WakeCauseAnalyzer.analyze(it.toReportData()) }
+                if (revision != reportLoadRevision) return@launch
 
                 _state.update { it.copy(wakeTimeline = timeline) }
             }.onFailure { Napier.w("인사이트 계산 실패: ${it.message}") }
@@ -585,9 +655,9 @@ class ReportViewModel(
             val yesterdayFindings = currentState.prevDayReportData?.let { SleepAdviceAnalyzer.analyze(it) }
             // 최근 평균은 여기서 다시 읽는다. state 의 값은 loadRecentAverage 가 따로 채워서, 조언이 먼저 돌면
             // 표본 0으로 보고 "첫 기록" 안내를 잘못 띄울 수 있다(첫 주 비교 문구가 이 값에 달려 있다).
-            // 조회 범위는 양 끝을 포함하므로 totalDays 를 하나 줄여 오늘 밤을 뺀다(어제까지 7박).
+            // 시작일부터 RECENT_AVERAGE_DAYS 일 = 어제까지 7박(오늘 밤은 빠진다).
             val (recentAverage, recentSessions) = loadPeriodReportData(
-                currentState.date.minus(RECENT_AVERAGE_DAYS, DateTimeUnit.DAY), RECENT_AVERAGE_DAYS - 1,
+                currentState.date.minus(RECENT_AVERAGE_DAYS, DateTimeUnit.DAY), RECENT_AVERAGE_DAYS,
             )
             val findings = SleepAdviceAnalyzer.analyze(
                 data = data,
@@ -636,8 +706,11 @@ class ReportViewModel(
         startDate: LocalDate,
         totalDays: Int
     ): Pair<ReportContract.ReportData, List<SleepSession>> {
-        val endDate = startDate.plus(totalDays, DateTimeUnit.DAY)
-        val sessions = sleepSessionRepository.getSessionByDateRange(startDate, endDate)
+        // 조회 범위는 양 끝을 포함하므로 마지막 날은 startDate + (totalDays - 1)이다(예전엔 하루가 더 들어가
+        // 주간 집계에 다음 주 월요일이 섞였다).
+        val endDate = startDate.plus(totalDays - 1, DateTimeUnit.DAY)
+        // 하루에 세션이 여럿이면 가장 긴 세션만 쓴다. 평균은 세션이 있었던 날 수로 나눈다.
+        val sessions = sleepSessionRepository.getSessionByDateRange(startDate, endDate).longestPerDay()
         val targetDays = (0 until totalDays).map { startDate.plus(it, DateTimeUnit.DAY) }
 
         if (sessions.isEmpty()) {
@@ -723,7 +796,7 @@ class ReportViewModel(
                 sessionId = generateSessionId(user = userContext),
                 bedTime = avgBedTime,
                 wakeTime = avgWakeTime,
-                sleepScore = sessions.map { it.sleepEfficiency }.average().toInt(),
+                sleepScore = sessions.map { it.sleepScore }.average().roundToInt(),
                 sleepLatencyMinutes = sessions.map { it.duration.sleepLatencyMinutes }.average(),
 
                 environmentHistory = sessions.flatMap { it.environment.history },
@@ -737,16 +810,18 @@ class ReportViewModel(
 
                 wakeCount = sessions.sumOf { it.wakeCount },
 
-                avgNoise = sessions.map { it.environment.stats.noise.avg }.average().toFloat(),
+                avgNoise = NoiseLevel.leq(
+                    sessions.flatMap { session -> session.environment.history.map { it.noise }.filter { it > 0f } }
+                ) ?: sessions.map { it.environment.stats.noise.avg }.filter { it > 0f }.average().toFloat().takeIf { it.isFinite() } ?: 0f,
                 isNoiseDanger = sessions.any { it.environment.flags.isNoiseDanger },
 
                 dailyBedTimes = dailyBedTimesMap,
                 dailyWakeTimes = dailyWakeTimesMap,
                 dailySleepMinutes = targetDays.mapNotNull { date ->
-                    sessions.find { it.date == date }?.let { date to (it.duration.lightMinutes + it.duration.deepMinutes + it.duration.remMinutes) }
+                    sessions.find { it.date == date }?.let { date to it.asleepMinutes }
                 }.toMap(),
                 dailyScores = targetDays.mapNotNull { date ->
-                    sessions.find { it.date == date }?.let { date to it.sleepEfficiency }
+                    sessions.find { it.date == date }?.let { date to it.sleepScore }
                 }.toMap(),
                 dailySleepLatencyMinutes = targetDays.mapNotNull { date ->
                     sessions.find { it.date == date }?.let { date to it.duration.sleepLatencyMinutes }
@@ -755,7 +830,10 @@ class ReportViewModel(
                     sessions.find { it.date == date }?.let { date to it.wakeCount }
                 }.toMap(),
                 dailyAvgNoises = targetDays.mapNotNull { date ->
-                    sessions.find { it.date == date }?.let { date to it.environment.stats.noise.avg }
+                    sessions.find { it.date == date }?.let { session ->
+                        date to (NoiseLevel.leq(session.environment.history.map { it.noise }.filter { it > 0f })
+                            ?: session.environment.stats.noise.avg)
+                    }
                 }.toMap(),
                 dailyDeepMinutes = targetDays.mapNotNull { date ->
                     sessions.find { it.date == date }?.let { date to it.duration.deepMinutes }

@@ -7,7 +7,7 @@ package com.somniwave.app.util
  * 다른 사용자 평점이 아니라 본인의 실측 데이터·답변에서 추천이 나온다는 게 차별점이다.
  *
  * 🐛 버그 수정: 예전 매핑은 "rain", "wave" 같은 옛 음원 이름을 쓰고 있었는데 카탈로그가
- * "window_rain", "rolling_ocean_waves" 같은 이름으로 바뀌면서 하나도 맞지 않아, 홈의
+ * "interior_rain_window", "ocean_waves_punta_allen" 같은 이름으로 바뀌면서 하나도 맞지 않아, 홈의
  * "오늘의 추천" 섹션이 늘 비어 있었다. 실제 카탈로그(DatabaseHolder.seedMusic) 이름으로 맞추고,
  * 테스트가 카탈로그 이름 목록과 대조해 같은 일이 다시 생기지 않게 한다.
  *
@@ -20,31 +20,28 @@ package com.somniwave.app.util
 object MusicRecommendationRules {
     private val recommendations: Map<SleepAdviceAnalyzer.FindingCode, List<String>> = mapOf(
         SleepAdviceAnalyzer.FindingCode.NOISY_ENVIRONMENT to
-            listOf("tent_rain_camping", "rolling_ocean_waves", "winter_night_wind", "window_rain"),
+            listOf("interior_rain_window", "ocean_waves_punta_allen", "winter_window_wind", "tent_rain"),
         SleepAdviceAnalyzer.FindingCode.NOISE_CAUSED_AWAKENING to
-            listOf("tent_rain_camping", "rolling_ocean_waves", "winter_night_wind", "thunder_and_rain"),
+            listOf("interior_rain_window", "ocean_waves_punta_allen", "winter_window_wind", "forest_drop_rain"),
         SleepAdviceAnalyzer.FindingCode.FREQUENT_AWAKENING to
-            listOf("tent_rain_camping", "crackling_campfire", "flowing_brook_stream", "cat_purring_soft"),
+            listOf("crackling_fire", "tent_rain", "kervijen_creek", "cat_purring_grooming"),
         SleepAdviceAnalyzer.FindingCode.LONG_SLEEP_LATENCY to
-            listOf("harp_piano_waltz", "bach_aria_melody", "satie_gymnopedie_no1", "brahms_lullaby"),
+            listOf("sleeper_train_cabin", "bach_goldberg_aria", "satie_gymnopedie_no1", "swan_saint_saens"),
         SleepAdviceAnalyzer.FindingCode.LATENCY_WORSENING_TREND to
-            listOf("harp_piano_waltz", "bach_aria_melody", "gentle_harp_melody"),
+            listOf("sleeper_train_cabin", "bach_goldberg_aria", "satie_gymnopedie_no1"),
         SleepAdviceAnalyzer.FindingCode.WEEKDAY_PATTERN_LATENCY to
-            listOf("bach_aria_melody", "harp_piano_waltz", "satie_gymnopedie_no1"),
+            listOf("air_purifier_hum", "bach_goldberg_aria", "satie_gymnopedie_no1"),
         SleepAdviceAnalyzer.FindingCode.LOW_SLEEP_EFFICIENCY to
-            listOf("flowing_brook_stream", "harp_piano_waltz", "dawn_lake_water"),
+            listOf("ocean_waves_punta_allen", "kervijen_creek", "lake_shore_ambience"),
         SleepAdviceAnalyzer.FindingCode.EFFICIENCY_BELOW_PERSONAL_BASELINE to
-            listOf("flowing_brook_stream", "harp_piano_waltz", "dawn_lake_water"),
+            listOf("ocean_waves_punta_allen", "kervijen_creek", "lake_shore_ambience"),
         SleepAdviceAnalyzer.FindingCode.SHORT_TOTAL_SLEEP to
-            listOf("sleeper_train_cabin", "harp_piano_waltz", "brahms_lullaby"),
+            listOf("sleeper_train_cabin", "bach_goldberg_aria", "beethoven_moonlight_sonata"),
         SleepAdviceAnalyzer.FindingCode.LOW_DEEP_SLEEP to
-            listOf("rolling_ocean_waves", "cosmic_space_ambient", "synth_piano_ambient"),
-        // 고칠 점이 없는 밤도 "추천 없음"으로 비워두지 않는다 — 지금의 습관을 그대로
-        // 유지하도록 가볍게 곁들이는 트랙.
+            listOf("ocean_waves_punta_allen", "underwater_bubbles", "beethoven_moonlight_sonata"),
         SleepAdviceAnalyzer.FindingCode.GOOD_NIGHT to
-            listOf("sleeper_train_cabin", "rolling_ocean_waves", "bamboo_forest_drizzle"),
-        // INSUFFICIENT_DATA 는 판정 자체가 불가능한 상태라 추천하지 않는다.
-        // WEEKEND_BEDTIME_DRIFT 는 취침 "시각"의 습관 문제라 음원으로 고칠 일이 아니라 추천하지 않는다.
+            listOf("sleeper_train_cabin", "ocean_waves_punta_allen", "amazon_jungle_night"),
+        // INSUFFICIENT_DATA 와 WEEKEND_BEDTIME_DRIFT 는 음원으로 권할 수 없어 매핑하지 않는다.
     )
 
     /**
@@ -52,25 +49,25 @@ object MusicRecommendationRules {
      * 기록이 쌓인 뒤에는 판정 기반 추천 뒤에 붙어 "평소 고민"을 함께 반영한다.
      */
     private val surveyRecommendations: Map<String, List<String>> = mapOf(
-        // sleep_concern
-        "sleep_latency" to listOf("harp_piano_waltz", "bach_aria_melody", "satie_gymnopedie_no1"),
-        "frequent_waking" to listOf("tent_rain_camping", "flowing_brook_stream", "window_rain"),
-        "tired_on_waking" to listOf("rolling_ocean_waves", "cosmic_space_ambient"),
-        // 작은 소리에 잘 깨는 사람에게는 주변 소음을 덮어 주는 고른 소리(빗소리·물소리)를 권한다.
-        "noise_sensitive" to listOf("window_rain", "flowing_brook_stream", "tent_rain_camping"),
-        // 예전 보기 key(설문 문구 개편 전 저장된 답). "뒤척여요"라는 뜻이었다.
-        "snoring" to listOf("winter_night_wind", "rolling_ocean_waves"),
-        // desired_change
-        "deeper_sleep" to listOf("rolling_ocean_waves", "synth_piano_ambient"),
-        "refreshed_waking" to listOf("sleeper_train_cabin", "dawn_lake_water"),
-        "faster_sleep_onset" to listOf("harp_piano_waltz", "brahms_lullaby"),
-        "regular_rhythm" to listOf("bach_aria_melody", "brahms_lullaby"),
-        // 예전 보기 key(설문 문구 개편 전 저장된 답).
-        "reduce_snoring" to listOf("winter_night_wind", "crackling_campfire"),
+        "sleep_latency" to listOf("sleeper_train_cabin", "bach_goldberg_aria", "satie_gymnopedie_no1"),
+        "frequent_waking" to listOf("crackling_fire", "kervijen_creek", "interior_rain_window"),
+        "tired_on_waking" to listOf("ocean_waves_punta_allen", "underwater_bubbles"),
+        "noise_sensitive" to listOf("interior_rain_window", "kervijen_creek", "tent_rain"),
+        "snoring" to listOf("winter_window_wind", "ocean_waves_punta_allen"),
+        "deeper_sleep" to listOf("ocean_waves_punta_allen", "beethoven_moonlight_sonata"),
+        "refreshed_waking" to listOf("sleeper_train_cabin", "lake_shore_ambience"),
+        "faster_sleep_onset" to listOf("air_purifier_hum", "bach_goldberg_aria"),
+        "regular_rhythm" to listOf("sleeper_train_cabin", "bach_goldberg_aria"),
+        "phone_before_sleep" to listOf("ocean_waves_punta_allen", "tent_rain"),
+        "read_before_sleep" to listOf("sleeper_train_cabin", "satie_gymnopedie_no1"),
+        "music_before_sleep" to listOf("air_purifier_hum", "lake_shore_ambience"),
+        "work_before_sleep" to listOf("bach_goldberg_aria", "satie_gymnopedie_no1"),
+        "relax_before_sleep" to listOf("ocean_waves_punta_allen", "kervijen_creek"),
+        "reduce_snoring" to listOf("winter_window_wind", "crackling_fire"),
     )
 
     /** 설문 답이 없을 때(설문 건너뜀 + 기록 없음)의 기본 추천. 모두 무료 트랙. */
-    private val defaultRecommendations = listOf("tent_rain_camping", "harp_piano_waltz", "rolling_ocean_waves")
+    private val defaultRecommendations = listOf("interior_rain_window", "ocean_waves_punta_allen", "sleeper_train_cabin")
 
     /** 오늘의 판정 코드들로부터 추천 musicName 목록을 만든다. 심각도 순으로 들어온 순서를 유지한다. */
     fun musicNamesFor(findingCodes: List<SleepAdviceAnalyzer.FindingCode>): List<String> =

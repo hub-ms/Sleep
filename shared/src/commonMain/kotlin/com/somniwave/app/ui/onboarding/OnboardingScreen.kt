@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -38,6 +39,7 @@ import com.somniwave.app.resources.common_background_image_description
 import com.somniwave.app.resources.common_privacy_policy
 import com.somniwave.app.resources.common_terms_of_service
 import com.somniwave.app.resources.logo_moon
+import com.somniwave.app.resources.logo_wave
 import com.somniwave.app.resources.onboarding_cta_last
 import com.somniwave.app.resources.onboarding_skip
 import com.somniwave.app.resources.onboarding_welcome_title
@@ -75,21 +77,6 @@ fun OnboardingContent(
     Box(modifier = Modifier.fillMaxSize()) {
         OnboardingBackground()
         OnboardingPageContent()
-        TextButton(
-            modifier = Modifier
-                .systemBarsPadding()
-                .align(Alignment.TopEnd),
-            onClick = {
-                onSkip()
-            }
-        ) {
-            Text(
-                modifier = Modifier.padding(8.dp),
-                text = stringResource(Res.string.onboarding_skip),
-                style = MaterialTheme.typography.body,
-                color = SleepTheme.textSecondary,
-            )
-        }
         Column(
             modifier = Modifier
                 .systemBarsPadding()
@@ -97,7 +84,7 @@ fun OnboardingContent(
                 .fillMaxWidth()
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
 
@@ -129,14 +116,25 @@ private fun OnboardingPageContent() {
         // 🎨 UI/UX 개편: "웰컴 페이지에 앱 로고 아이콘 추가" — 스플래시와 같은 달/파동
         // 모티프(logo_moon)를 재사용해 스플래시→온보딩 전환에서 같은 브랜드 마크가
         // 이어지게 한다. 별도 캐릭터 일러스트는 추가하지 않기로 했다 — logo_moon이 최종 디자인.
-        Image(
-            painter = painterResource(Res.drawable.logo_moon),
-            contentDescription = null,
+        Box(
             modifier = Modifier
                 .padding(bottom = 16.dp)
-                .height(72.dp),
-            contentScale = ContentScale.Fit
-        )
+                .size(160.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Image(
+                painter = painterResource(Res.drawable.logo_moon),
+                contentDescription = null,
+                modifier = Modifier.size(160.dp),
+                contentScale = ContentScale.Fit,
+            )
+            Image(
+                painter = painterResource(Res.drawable.logo_wave),
+                contentDescription = null,
+                modifier = Modifier.size(160.dp),
+                contentScale = ContentScale.Fit,
+            )
+        }
         Text(
             text = stringResource(Res.string.onboarding_welcome_title),
             style = MaterialTheme.typography.title,
@@ -187,7 +185,7 @@ fun AuthActions(
             .fillMaxWidth()
             .padding(horizontal = 24.dp)
             .padding(bottom = 28.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.Bottom),
+        verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.Bottom),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         LoginButton(

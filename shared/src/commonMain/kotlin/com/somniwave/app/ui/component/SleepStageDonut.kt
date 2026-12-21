@@ -27,10 +27,14 @@ import com.somniwave.app.ui.report.stageNameRes
 import com.somniwave.app.ui.theme.SleepTheme
 import com.somniwave.app.ui.theme.body
 import com.somniwave.app.ui.theme.caption
+import com.somniwave.app.ui.theme.display
 import com.somniwave.app.ui.theme.getColorForStage
 import com.somniwave.app.util.DateTimeUtil.formatSleepDurationFromMillis
 import org.jetbrains.compose.resources.stringResource
 import kotlin.math.floor
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.PI
 import kotlin.math.roundToLong
 
 private const val DONUT_GAP_DEGREES = 2f
@@ -68,6 +72,7 @@ fun rememberStageBreakdown(
                 color = stageColors.getColorForStage(stageTypes[index]),
                 duration = millisByStage[index],
                 percent = percents[index],
+                stage = type,
             )
         }
     }
@@ -106,6 +111,8 @@ fun SleepStageDonut(
     breakdown: List<LegendItem>,
     centerMillis: Long,
     modifier: Modifier = Modifier,
+    selectedStage: SleepStageType = SleepStageType.AWAKE,
+    selectedStageDurationMillis: Long = 0L,
 ) {
     if (breakdown.isEmpty()) return
 
@@ -115,42 +122,42 @@ fun SleepStageDonut(
 
     Box(
         modifier = modifier.size(180.dp),
-        contentAlignment = Alignment.Center
+        contentAlignment = Alignment.Center,
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val stroke = SleepDonutStrokeWidth.toPx()
-            // drawArc 의 선은 경계선을 중심으로 그려지므로, 선 두께의 절반만큼 안쪽으로 들여야
-            // 링이 캔버스 밖으로 잘리지 않는다.
             val arcSize = Size(size.width - stroke, size.height - stroke)
-            val arcTopLeft = Offset(stroke / 2f, stroke / 2f)
+            val baseTopLeft = Offset(stroke / 2f, stroke / 2f)
             val gap = if (slices.size > 1) DONUT_GAP_DEGREES else 0f
 
             var startAngle = -90f
             slices.forEach { slice ->
                 val sweep = slice.duration.toFloat() / ringTotal * 360f
+                val middleRadians = PI * (startAngle + sweep / 2f).toDouble() / 180.0
+                val explode = if (slice.stage == selectedStage) 4.dp.toPx() else 0f
+                val dx = (cos(middleRadians) * explode).toFloat()
+                val dy = (sin(middleRadians) * explode).toFloat()
                 drawArc(
                     color = slice.color,
                     startAngle = startAngle + gap / 2f,
                     sweepAngle = (sweep - gap).coerceAtLeast(0.5f),
                     useCenter = false,
-                    topLeft = arcTopLeft,
+                    topLeft = Offset(baseTopLeft.x + dx, baseTopLeft.y + dy),
                     size = arcSize,
-                    style = Stroke(width = stroke)
+                    style = Stroke(width = stroke),
                 )
                 startAngle += sweep
             }
         }
 
-        // 가운데 글자가 링 안쪽에 바짝 붙어 있었다. 여백을 주고, 그만큼 잃은 글자 공간을
-        // diameter 를 132 -> 140dp 로 올려 보전한다.
         Column(
             modifier = Modifier.padding(8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Text(
                 text = stringResource(Res.string.report_total_sleep),
-                style = MaterialTheme.typography.caption,
-                color = SleepTheme.textSecondary
+                style = MaterialTheme.typography.body,
+                color = SleepTheme.textSecondary,
             )
             UnitText(
                 text = formatSleepDurationFromMillis(
@@ -158,6 +165,8 @@ fun SleepStageDonut(
                     hourUnit = stringResource(Res.string.report_unit_hour),
                     minuteUnit = stringResource(Res.string.report_unit_minute),
                 ),
+                numberStyle = MaterialTheme.typography.display,
+                unitStyle = MaterialTheme.typography.body,
             )
         }
     }

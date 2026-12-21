@@ -54,5 +54,9 @@ private fun Intent?.levelPercent(): Int? {
     return (level * 100 / scale).coerceIn(0, 100)
 }
 
+/** 측정 서비스의 저배터리 판정([AndroidTrackingManager])이 sticky ACTION_BATTERY_CHANGED 에 쓰는 같은 해석. */
+internal fun Intent?.batteryLevelPercent(): Int? = levelPercent()
+internal fun Intent?.isBatteryPluggedIn(): Boolean = isPluggedIn()
+
 private fun Intent?.toBatteryStatus(): BatteryStatus =
     BatteryStatus(isCharging = isPluggedIn(), levelPercent = levelPercent())

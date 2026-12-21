@@ -4,6 +4,5 @@ package com.somniwave.app.enum_
 enum class PermissionType {
     AUDIO,
     NOTIFICATION,
-    /** 기상 알람을 OS AlarmManager로 정확히 예약하기 위한 권한(Android 12+). */
     EXACT_ALARM,
 }

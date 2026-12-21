@@ -34,4 +34,10 @@ interface TrackingManager {
      * 🐛 예전에는 알람 토글이 설정만 저장해서, 측정 중 "알람 꺼짐"으로 보여도 아침에 그대로 울렸다.
      */
     fun setWakeAlarmEnabled(enabled: Boolean, hour: Int, minute: Int)
+
+    /** 측정 중 스마트 알람 활성화/범위 변경을 현재 서비스에 즉시 반영한다. */
+    fun setSmartAlarm(enabled: Boolean, rangeMinutes: Int) {}
+
+    /** 알람 대기 모드(측정은 끝나고 알람만 남은 상태)의 알람을 끄고 대기를 끝낸다. 대기 중이 아니면 아무 일도 없다. */
+    fun stopStandbyAlarm() {}
 }

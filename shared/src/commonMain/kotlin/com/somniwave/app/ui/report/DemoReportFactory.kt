@@ -1,5 +1,7 @@
 package com.somniwave.app.ui.report
 
+import com.somniwave.app.domain.model.SleepSession
+import com.somniwave.app.data.sleep.SleepStatisticsCalculator
 import kotlin.math.roundToInt
 import kotlinx.datetime.minus
 import kotlinx.datetime.DateTimeUnit
@@ -478,9 +480,8 @@ object DemoReportFactory {
     private const val DEMO_SPIKE_LEAD_SLOTS = 4
 
     /**
-     * 예시 리포트 점수(30~98). 각 항목을 0~1 로 맞춘 뒤 가중합한다.
-     * 침대 대비 잠든 비율 40%, 잠들기까지 20%(10분 이하 만점, 50분 이상 0), 깊은 잠 비율 20%(20% 이상 만점),
-     * 깬 횟수 20%(1번 이하 만점, 7번 이상 0). [jitter] 는 같은 지표라도 날마다 조금씩 다르게 보이게 하는 값.
+     * 예시 리포트 점수(30~98). 실제 리포트와 같은 식([SleepStatisticsCalculator.sleepScore])을 쓴다.
+     * [jitter] 는 같은 지표라도 날마다 조금씩 다르게 보이게 하는 값.
      */
     internal fun demoScore(
         sleepMinutes: Double,
@@ -490,13 +491,15 @@ object DemoReportFactory {
         wakeCount: Int,
         jitter: Int = 0,
     ): Int {
-        fun clamp01(v: Double) = v.coerceIn(0.0, 1.0)
-        val efficiency = if (inBedMinutes > 0) sleepMinutes / inBedMinutes else 0.0
-        val efficiencyPart = clamp01((efficiency - 0.70) / 0.25)
-        val latencyPart = clamp01(1.0 - (latencyMinutes - 10.0) / 40.0)
-        val deepPart = clamp01(if (sleepMinutes > 0) (deepMinutes / sleepMinutes) / 0.20 else 0.0)
-        val wakePart = clamp01(1.0 - (wakeCount - 1) / 6.0)
-        val raw = 100 * (0.4 * efficiencyPart + 0.2 * latencyPart + 0.2 * deepPart + 0.2 * wakePart)
-        return (raw.roundToInt() + jitter).coerceIn(30, 98)
+        val rest = (sleepMinutes - deepMinutes).coerceAtLeast(0.0)
+        val duration = SleepSession.Duration(
+            awakeMinutes = (inBedMinutes - sleepMinutes - latencyMinutes).coerceAtLeast(0.0),
+            lightMinutes = rest * 0.7,
+            deepMinutes = deepMinutes,
+            remMinutes = rest * 0.3,
+            targetMinutes = SleepStatisticsCalculator.DEFAULT_TARGET_MINUTES,
+            sleepLatencyMinutes = latencyMinutes,
+        )
+        return (SleepStatisticsCalculator.sleepScore(duration, wakeCount) + jitter).coerceIn(30, 98)
     }
 }

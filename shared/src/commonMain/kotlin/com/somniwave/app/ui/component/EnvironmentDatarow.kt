@@ -43,7 +43,7 @@ import com.somniwave.app.ui.report.LABEL_WIDTH
 import com.somniwave.app.ui.report.Y_AXIS_PADDING
 import com.somniwave.app.ui.theme.SleepTheme
 import com.somniwave.app.ui.theme.SleepTheme.primary
-import com.somniwave.app.util.ChartUtil.chunkedAverageOrNull
+import com.somniwave.app.util.ChartUtil.chunkedLeqOrNull
 import com.somniwave.app.util.ChartUtil.trimAndInterpolateGaps
 import com.somniwave.app.util.ChartUtil
 
@@ -68,7 +68,7 @@ fun EnvironmentCategory.toStatus(values: EnvironmentValues): EnvironmentStatus =
     )
 }
 
-/** 밤사이 소음 곡선 그래프(10분 평균, 빈 구간 보간). */
+/** 밤사이 소음 곡선 그래프(10분 Leq, 빈 구간 보간). */
 @Composable
 fun EnvironmentChart(
     category: EnvironmentCategory,
@@ -83,13 +83,13 @@ fun EnvironmentChart(
     /** 주면 [ChartUtil.NOISE_RISK_DB] 위 구간을 이 색으로, 아래는 [color] 로 그라데이션해 그린다. */
     riskColor: Color? = null,
 ) {
-    // 30초 표본을 그대로 그리면 점이 너무 촘촘해 밤새 그래프가 뭉개진다. 10분 평균으로 묶는다.
+    // 1분 Leq 표본을 10개씩 묶어 10분 간격으로 표시한다. 원시 표본을 과도하게 단순화하지 않으면서 실제 밤사이 변화를 유지한다.
     // 0(측정값 없음)을 단순히 걸러내던 예전 방식은 센서 공백만큼 x축을 조용히 압축해
     // 시간 축이 실제와 어긋났다. 지금은 끝단 결측만 잘라내고 중간은 보간한다.
     val buckets = remember(category, values.history) {
         when (category) {
             EnvironmentCategory.NOISE -> values.history.map { it.noise }
-        }.chunkedAverageOrNull()
+        }.chunkedLeqOrNull()
     }
     val dataPoints = remember(buckets) { buckets.trimAndInterpolateGaps() }
     // 강조 시각 → 그래프 가로 위치(0~1). 앞쪽에서 잘린 빈 묶음 수만큼 보정한다.
@@ -103,7 +103,7 @@ fun EnvironmentChart(
             )
         }
     }
-    val highlightColor = SleepTheme.warning
+    val highlightColor = SleepTheme.secondary
     val highlightRingColor = SleepTheme.textPrimary
 
     val environmentGraphYLabels = remember(category, dataPoints) {

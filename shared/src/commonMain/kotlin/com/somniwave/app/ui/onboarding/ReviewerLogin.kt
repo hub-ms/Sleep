@@ -78,8 +78,8 @@ class TapCounter(
 }
 
 /**
- * 화면 어디든 빠르게 3번 탭하면 [onTriggered] 를 부른다. 터치를 소비하지 않고 Initial 단계에서 엿보기만 해서
- * 그 아래 버튼·링크는 그대로 눌린다. [enabled] 가 false 면 아무것도 하지 않는다.
+ * 화면의 비상호작용 영역을 빠르게 3번 탭하면 [onTriggered] 를 부른다.
+ * 하위 버튼·링크·입력란이 소비한 탭은 세지 않는다. 사용 가능 여부는 ViewModel이 서버에 확인한다.
  */
 fun Modifier.reviewerTripleTap(enabled: Boolean, onTriggered: () -> Unit): Modifier =
     if (!enabled) {
@@ -89,7 +89,19 @@ fun Modifier.reviewerTripleTap(enabled: Boolean, onTriggered: () -> Unit): Modif
             val counter = TapCounter()
             awaitEachGesture {
                 val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
-                if (counter.onTap(down.uptimeMillis)) onTriggered()
+                var consumedByChild = down.isConsumed
+                var stillPressed = true
+                while (stillPressed) {
+                    val event = awaitPointerEvent(PointerEventPass.Final)
+                    val change = event.changes.firstOrNull { it.id == down.id }
+                    if (change == null) {
+                        stillPressed = false
+                    } else {
+                        if (change.isConsumed) consumedByChild = true
+                        stillPressed = change.pressed
+                    }
+                }
+                if (!consumedByChild && counter.onTap(down.uptimeMillis)) onTriggered()
             }
         }
     }
@@ -97,7 +109,7 @@ fun Modifier.reviewerTripleTap(enabled: Boolean, onTriggered: () -> Unit): Modif
 /**
  * 온보딩 화면을 감싸 심사관 로그인(3번 탭 → 이메일·비밀번호 팝업)을 붙인다.
  *
- * 서버 플래그([AuthContract.State.isReviewerLoginEnabled])가 꺼져 있으면 탭을 세지도 않고 팝업도 없다.
+ * 로그인하지 않은 사용자만 탭을 감지하며, 서버 플래그가 켜져 있을 때만 팝업을 연다.
  * 이메일·비밀번호는 앱에 들어 있지 않다. 심사관이 Play Console 안내를 보고 입력하고, 서버가 Firebase 로 확인한다.
  */
 @Composable
@@ -109,7 +121,7 @@ fun ReviewerLoginHost(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .reviewerTripleTap(enabled = authState.isReviewerLoginEnabled) {
+            .reviewerTripleTap(enabled = !authState.isAuthenticated) {
                 onIntent(AuthContract.Intent.ReviewerLoginTriggered)
             },
     ) {

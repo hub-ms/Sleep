@@ -74,15 +74,17 @@ class MainActivity : AppCompatActivity() {
             SleepAppTheme {
 
                 val startScreen = remember {
-                    if (uiState.isAlarmTriggered) {
-                        // 기상 알람이 이미 울리고 있는 상태로 떠난 경우(백업 경로 포함) —
-                        // 측정 화면이 아니라 알람을 끌 수 있는 기상 화면으로 바로 보낸다.
-                        WakeUpScreen
-                    } else if (uiState.isTracking) {
+                    if (uiState.isTracking) {
+                        // 알람이 이미 트리거됐어도 측정 중이면 측정 화면을 유지한다.
+                        // 사용자가 원을 길게 눌러 확장 애니메이션을 완료한 뒤 기상 화면으로 이동한다.
+
                         TrackingScreen(
                             durationMillis = uiState.durationMillis,
                             sessionId = uiState.sessionId ?: ""
                         )
+                    } else if (uiState.isAlarmTriggered) {
+                        // 측정은 이미 끝나고 알람만 대기하던 상태에서 복구된 경우.
+                        WakeUpScreen
                     } else {
                         // 온보딩이 아니라 스플래시로 시작한다. 로그인 상태가 정해지기 전에
                         // 온보딩을 먼저 띄우면 이미 로그인한 사용자에게 그 화면이 한 번
@@ -104,6 +106,13 @@ class MainActivity : AppCompatActivity() {
                             "name" to navigator.lastItem::class.simpleName,
                             "depth" to navigator.size,
                         )
+                    }
+                    // 알람 대기 모드(측정은 끝나고 알람만 남음)는 길게 누를 측정 화면이 없으므로
+                    // 알람이 울리면 여기서 기상 화면을 복구한다. 측정 중 알람은 사용자가 길게 눌러 이동한다.
+                    LaunchedEffect(uiState.isAlarmTriggered, uiState.isAlarmStandby) {
+                        if (uiState.isAlarmTriggered && uiState.isAlarmStandby && navigator.lastItem != WakeUpScreen) {
+                            navigator.push(WakeUpScreen)
+                        }
                     }
                     CurrentScreen()
                 }

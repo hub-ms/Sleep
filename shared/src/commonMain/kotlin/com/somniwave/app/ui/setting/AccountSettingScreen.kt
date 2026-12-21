@@ -102,6 +102,7 @@ import androidx.compose.material3.MaterialTheme
 import com.somniwave.app.ui.component.SleepSnackbarHost
 import com.somniwave.app.ui.component.showError
 import com.somniwave.app.ui.component.showInfo
+import com.somniwave.app.ui.component.friendlyUserMessage
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -163,6 +164,10 @@ import com.somniwave.app.resources.account_withdraw_confirm_title
 import com.somniwave.app.resources.account_withdraw_content_action
 import com.somniwave.app.resources.account_withdraw_continue
 import com.somniwave.app.resources.account_withdraw_final
+import com.somniwave.app.resources.account_withdraw_final_confirm_title
+import com.somniwave.app.resources.account_withdraw_final_confirm_message
+import com.somniwave.app.resources.account_withdraw_final_confirm_action
+import com.somniwave.app.resources.account_withdraw_success_toast
 import com.somniwave.app.resources.account_withdraw_warning_message
 import com.somniwave.app.resources.account_withdraw_privacy_action
 import com.somniwave.app.resources.account_withdraw_solution_inconvenient
@@ -187,10 +192,16 @@ import com.somniwave.app.resources.auth_provider_kakao
 import com.somniwave.app.resources.common_close
 import com.somniwave.app.resources.ic_google
 import com.somniwave.app.resources.ic_kakao
+import com.somniwave.app.resources.ic_link
 import com.somniwave.app.resources.ic_paper
+import com.somniwave.app.resources.ic_unlink
 import com.somniwave.app.ui.auth.AuthContract
+import com.somniwave.app.ui.auth.WithdrawStep
 import com.somniwave.app.ui.component.ScreenTopBar
+import com.somniwave.app.ui.component.AuthMethod
+import com.somniwave.app.ui.component.LoginButton
 import com.somniwave.app.ui.component.LargeSelectableCardHeight
+import com.somniwave.app.ui.component.PillBadge
 import com.somniwave.app.ui.component.SelectableCard
 import com.somniwave.app.ui.theme.SleepTheme.background
 import com.somniwave.app.ui.theme.SleepTheme.primary
@@ -210,6 +221,7 @@ fun AccountSettingContent(
     onLogoutClick: () -> Unit,
     onWithdrawClick: () -> Unit,
     onSocialConnect: (AuthProvider) -> Unit,
+    onSocialLogin: (AuthProvider) -> Unit = onSocialConnect,
     onSocialDisConnect: (AuthProvider) -> Unit,
     onLastAuthMethodBlockDismiss: () -> Unit,
     /** 확인 다이얼로그에서 해제를 눌렀다. [onSocialDisConnect] 는 해제 버튼(확인 다이얼로그 열기)이다. */
@@ -258,7 +270,8 @@ fun AccountSettingContent(
                     .fillMaxSize()
                     .windowInsetsPadding(WindowInsets.systemBars)
                     .background(background)
-                    .padding(8.dp),
+                    .padding(8.dp)
+                    .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -279,7 +292,15 @@ fun AccountSettingContent(
                             layout(constraints.maxWidth, placeable.height) { placeable.place(-inset, -inset) }
                         },
                 )
-                // 측정 기록 달력.
+                // 게스트도 계정 관리 화면에서 기존 로그인 혜택과 로컬 기록 백업 안내를 확인한다.
+                if (isGuest) {
+                    SettingCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            GuestLoginBenefits(localSleepRecordCount = authState.localSleepRecordCount)
+                        }
+                    }
+                }
+                // 측정 기록 달력은 로그인 사용자에게만 표시한다.
                 if (!isGuest) {
                     SettingCard(modifier = Modifier.fillMaxWidth()) {
                         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
@@ -289,20 +310,45 @@ fun AccountSettingContent(
                 }
 
             SettingCard {
-                // isSocial 은 AuthProvider 에 이미 있는 헬퍼.
-                Column(
-                    modifier = Modifier.padding(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    AuthProvider.entries.forEach { provider ->
-                        AccountConnectItem(
-                            provider = provider,
-                            isConnected = provider in authState.connectedProviders,
-                            canDisconnect = !isLastAuthMethod,
-                            onConnect = onSocialConnect,
-                            onDisconnect = onSocialDisConnect,
-                            onLastAuthMethodAttempt = { showLastAuthMethodDialog = true },
+                if (isGuest) {
+                    // 게스트는 기존 소셜 계정 연결(회원 전용) 대신 로그인 혜택 화면과 동일한
+                    // 카카오·Google 로그인 버튼으로 로컬 기록을 계정에 연결한다.
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        LoginButton(
+                            method = AuthMethod.Member(AuthProvider.KAKAO),
+                            enabled = !authState.isLoading,
+                            showRecentBadge = authState.lastUsedProvider == AuthProvider.KAKAO,
+                            onClick = { onSocialLogin(AuthProvider.KAKAO) },
                         )
+                        LoginButton(
+                            method = AuthMethod.Member(AuthProvider.GOOGLE),
+                            enabled = !authState.isLoading,
+                            showRecentBadge = authState.lastUsedProvider == AuthProvider.GOOGLE,
+                            onClick = { onSocialLogin(AuthProvider.GOOGLE) },
+                        )
+                        if (authState.isLoading) {
+                            LoadingIndicator(size = 24.dp)
+                        }
+                    }
+                } else {
+                    // 회원은 기존 연결·해제 UI를 유지한다.
+                    Column(
+                        modifier = Modifier.padding(4.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        AuthProvider.entries.forEach { provider ->
+                            AccountConnectItem(
+                                provider = provider,
+                                isConnected = provider in authState.connectedProviders,
+                                canDisconnect = !isLastAuthMethod,
+                                onConnect = onSocialConnect,
+                                onDisconnect = onSocialDisConnect,
+                                onLastAuthMethodAttempt = { showLastAuthMethodDialog = true },
+                            )
+                        }
                     }
                 }
             }
@@ -315,43 +361,46 @@ fun AccountSettingContent(
                 )
                 // 이메일·회원번호 복사는 마이페이지로 옮겼다(게스트도 회원번호를 볼 수 있게).
             }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 24.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
-            ) {
-                Button(
+            // 게스트에는 로그아웃·회원탈퇴 개념이 없으므로 관련 액션과 확인 다이얼로그 진입점을 숨긴다.
+            if (!isGuest) {
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(60.dp),
-                    shape = RoundedCornerShape(50.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = primary,
-                        contentColor = SleepTheme.onPrimary
-                    ),
-                    onClick = { showLogoutDialog = true },
+                        .padding(bottom = 24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        text = stringResource(Res.string.account_logout),
-                        style = MaterialTheme.typography.title,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-                TextButton(
-                    onClick = onWithdrawClick,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        stringResource(Res.string.account_withdraw),
-                        color = SleepTheme.error,
-                        style = MaterialTheme.typography.body
-                    )
+                    Button(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(60.dp),
+                        shape = RoundedCornerShape(50.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = primary,
+                            contentColor = SleepTheme.onPrimary
+                        ),
+                        onClick = { showLogoutDialog = true },
+                    ) {
+                        Text(
+                            text = stringResource(Res.string.account_logout),
+                            style = MaterialTheme.typography.title,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                    TextButton(
+                        onClick = onWithdrawClick,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            stringResource(Res.string.account_withdraw),
+                            color = SleepTheme.error,
+                            style = MaterialTheme.typography.body
+                        )
+                    }
                 }
             }
         }
 
-        if (showLogoutDialog) {
+        if (showLogoutDialog && !isGuest) {
             CustomDialog(
                 onDismissRequest = { showLogoutDialog = false },
                 title = stringResource(Res.string.account_logout_confirm_title),
@@ -389,7 +438,7 @@ fun AccountSettingContent(
             CustomDialog(
                 onDismissRequest = dismissDialog,
                 title = stringResource(Res.string.account_disconnect_blocked_title),
-                message = blockMessage
+                message = blockMessage?.let(::friendlyUserMessage)
                     ?: stringResource(Res.string.account_disconnect_blocked_message),
                 confirm = DialogAction(
                     text = stringResource(Res.string.account_connect_other_method),
@@ -424,7 +473,7 @@ fun AccountSettingContent(
             CustomDialog(
                 onDismissRequest = onResetDataErrorDismissed,
                 title = stringResource(Res.string.auth_reset_data_failed_title),
-                message = reason,
+                message = friendlyUserMessage(reason),
                 confirm = DialogAction(
                     text = stringResource(Res.string.common_retry),
                     onClick = onResetDataConfirmed,
@@ -484,7 +533,7 @@ fun AccountSettingContent(
         authState.withdrawnAccountMessage?.let { message ->
             WithdrawnAccountDialog(
                 type = authState.withdrawnAccountType,
-                message = message,
+                message = friendlyUserMessage(message),
                 onDismiss = onWithdrawnAccountDismiss,
                 onRestore = onWithdrawnAccountRestore,
                 onStartNew = onWithdrawnAccountStartNew,
@@ -517,13 +566,13 @@ fun AccountConnectItem(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(8.dp),
+            .padding(horizontal = 8.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             // 예전에는 배경과 아이콘이 똑같이 24dp 라 거터가 0이었다. 카카오의 노란 바탕이
             // 아이콘에 딱 붙어 사각형 스티커처럼 보였다. 타일을 키우고 안쪽에 패딩을 준다.
@@ -544,45 +593,25 @@ fun AccountConnectItem(
         }
 
         if (isConnected) {
-            // 마지막 수단일 때도 누를 수 있어야 한다. 예전에는 enabled=false 로 막아서
-            // 눌러도 아무 일이 없었고, 사용자는 "버그"로 받아들였다. 이제 눌리고,
-            // 왜 안 되는지와 무엇을 하면 되는지를 팝업으로 알려준다.
-            Button(
-                modifier = Modifier
-                    .border(2.dp, error, RoundedCornerShape(16.dp))
-                    .height(32.dp),
+            PillBadge(
+                text = stringResource(Res.string.account_disconnect),
+                icon = painterResource(Res.drawable.ic_unlink),
                 onClick = {
                     if (canDisconnect) onDisconnect(provider) else onLastAuthMethodAttempt()
                 },
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = error.copy(0.4f),
-                )
-            ) {
-                Text(
-                    text = stringResource(Res.string.account_disconnect),
-                    style = MaterialTheme.typography.caption,
-                    color = SleepTheme.textPrimary
-                )
-            }
+                containerColor = SleepTheme.error.copy(alpha = 0.14f),
+                contentColor = SleepTheme.textPrimary,
+                iconTint = SleepTheme.textPrimary,
+                borderColor = SleepTheme.error,
+            )
         } else {
-            // 채운 primary 는 화면 CTA(로그아웃 등)와 겹쳐 보여, 해제 버튼과 짝을 이루는 테두리형으로 둔다.
-            OutlinedButton(
-                modifier = Modifier.height(32.dp),
+            PillBadge(
+                text = stringResource(Res.string.account_connect),
+                icon = painterResource(Res.drawable.ic_link),
                 onClick = { onConnect(provider) },
-                shape = RoundedCornerShape(16.dp),
-                border = BorderStroke(2.dp, primary),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    containerColor = primary.copy(0.4f),
-                    contentColor = SleepTheme.textPrimary,
-                ),
-            ) {
-                Text(
-                    text = stringResource(Res.string.account_connect),
-                    style = MaterialTheme.typography.caption,
-                    color = SleepTheme.textPrimary,
-                )
-            }
+                contentColor = SleepTheme.textPrimary,
+                iconTint = SleepTheme.textPrimary,
+            )
         }
     }
 }
@@ -870,8 +899,11 @@ fun WithdrawalConfirmDetailContent(
     onWithdrawClick: () -> Unit,
     onMessageShown: () -> Unit = {},
     onBackClick: () -> Unit,
+    onWithdrawComplete: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    val withdrawSuccessMessage = stringResource(Res.string.account_withdraw_success_toast)
+    var showFinalWithdrawalConfirm by remember { mutableStateOf(false) }
 
     // 탈퇴 API가 실패했을 때의 안내. 예전에는 버튼을 누르면 결과와 상관없이 곧바로
     // 다음 화면으로 넘어가 실패가 가려져 있었다.
@@ -879,6 +911,12 @@ fun WithdrawalConfirmDetailContent(
         authState.message?.let {
             if (authState.isMessageInfo) snackbarHostState.showInfo(it) else snackbarHostState.showError(it)
             onMessageShown()
+        }
+    }
+    LaunchedEffect(authState.withdrawStep) {
+        if (authState.withdrawStep == WithdrawStep.DONE) {
+            snackbarHostState.showInfo(withdrawSuccessMessage)
+            onWithdrawComplete()
         }
     }
 
@@ -933,7 +971,7 @@ fun WithdrawalConfirmDetailContent(
                     WithdrawActionRow(
                         confirmLabel = stringResource(Res.string.account_withdraw_final),
                         confirmEnabled = lossConfirmed && !authState.isLoading,
-                        onConfirm = onWithdrawClick,
+                        onConfirm = { showFinalWithdrawalConfirm = true },
                     )
                     if (authState.isLoading) {
                         LoadingDialog(message = stringResource(Res.string.account_withdraw_loading))
@@ -948,6 +986,22 @@ fun WithdrawalConfirmDetailContent(
                 .align(Alignment.BottomCenter)
                 .padding(bottom = 32.dp)
         )
+        if (showFinalWithdrawalConfirm) {
+            CustomDialog(
+                onDismissRequest = { showFinalWithdrawalConfirm = false },
+                title = stringResource(Res.string.account_withdraw_final_confirm_title),
+                message = stringResource(Res.string.account_withdraw_final_confirm_message),
+                confirm = DialogAction(
+                    text = stringResource(Res.string.account_withdraw_final_confirm_action),
+                    onClick = { showFinalWithdrawalConfirm = false; onWithdrawClick() },
+                    isDestructive = true,
+                ),
+                dismiss = DialogAction(
+                    text = stringResource(Res.string.common_cancel),
+                    onClick = { showFinalWithdrawalConfirm = false },
+                ),
+            )
+        }
     }
 }
 
@@ -977,19 +1031,19 @@ private fun WithdrawLossCard(items: List<WithdrawLossItem>, modifier: Modifier =
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             items.forEach { item ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Text(
                         text = "•",
                         style = MaterialTheme.typography.body,
                         color = SleepTheme.textSecondary,
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(
                             text = stringResource(item.title),
                             style = MaterialTheme.typography.body,
@@ -1021,7 +1075,7 @@ private fun WithdrawLossConfirmRow(
             .toggleable(value = checked, role = Role.Checkbox, onValueChange = { onToggle() })
             .padding(horizontal = 8.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Text(
             text = stringResource(Res.string.account_withdraw_loss_confirm),

@@ -18,6 +18,8 @@ object PaywallContract {
         val isGuest: Boolean = false,
         /** 24시간 얼리버드 창. null 이면 배너도 얼리버드 카드도 없다(정가 페이월). */
         val earlyBird: EarlyBirdOffer? = null,
+        /** 얼리버드 1년 기간이 끝난 사용자에게 한 번 표시하는 안내 팝업. */
+        val earlyBirdExpired: Boolean = false,
         val errorMessage: String? = null,
     )
 
@@ -35,6 +37,8 @@ object PaywallContract {
         object RestoreClicked : Intent()
         /** 오류 문구를 닫는다. */
         object DismissError : Intent()
+        /** 얼리버드 기간 종료 안내를 닫는다. */
+        object DismissEarlyBirdExpired : Intent()
     }
 
     /** 페이월의 일회성 결과. */

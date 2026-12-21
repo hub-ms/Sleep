@@ -10,8 +10,6 @@
     <uses-permission android:name="com.android.vending.BILLING" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-    <!-- 기상 알람 백업(WakeAlarmFallbackReceiver)이 측정 서비스 프로세스가 죽어도
-         정확한 시각에 울리도록 한다. -->
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-feature android:name="android.hardware.sensor.accelerometer" android:required="false" />
     <uses-feature android:name="android.hardware.sensor.gyroscope" android:required="false" />
@@ -104,6 +102,9 @@
         </receiver>
         <receiver
             android:name="com.somniwave.app.platform.WakeAlarmFallbackReceiver"
+            android:exported="false" />
+        <receiver
+            android:name="com.somniwave.app.platform.WakeAlarmDismissReceiver"
             android:exported="false" />
 
         <provider

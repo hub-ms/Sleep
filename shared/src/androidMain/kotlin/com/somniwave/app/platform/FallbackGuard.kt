@@ -46,6 +46,101 @@ object FallbackGuard {
     fun isFallbackHandling(context: Context, sessionId: String): Boolean =
         prefs(context).getString(PreferencesKeys.WakeAlarm.FALLBACK_HANDLING_SESSION_ID, null) == sessionId
 
+    /** 백업 알람이 지킬 기상 시각과 세션을 기록한다(체크포인트 리시버가 다시 걸 때 읽는다). */
+    fun setBackupTarget(context: Context, sessionId: String, wakeAtMillis: Long) {
+        prefs(context).edit()
+            .putLong(PreferencesKeys.WakeAlarm.BACKUP_WAKE_AT, wakeAtMillis)
+            .putString(PreferencesKeys.WakeAlarm.BACKUP_SESSION_ID, sessionId)
+            .putBoolean(PreferencesKeys.WakeAlarm.INTERRUPTED_NOTICE_SHOWN, false)
+            .commit()
+    }
+
+    /** 백업 알람이 지키는 기상 시각. 예약이 없으면 null. */
+    fun backupWakeAt(context: Context): Long? =
+        prefs(context).takeIf { it.contains(PreferencesKeys.WakeAlarm.BACKUP_WAKE_AT) }
+            ?.getLong(PreferencesKeys.WakeAlarm.BACKUP_WAKE_AT, 0L)
+
+    fun backupSessionId(context: Context): String? =
+        prefs(context).getString(PreferencesKeys.WakeAlarm.BACKUP_SESSION_ID, null)
+
+    fun clearBackupTarget(context: Context) {
+        prefs(context).edit()
+            .remove(PreferencesKeys.WakeAlarm.BACKUP_WAKE_AT)
+            .remove(PreferencesKeys.WakeAlarm.BACKUP_SESSION_ID)
+            .commit()
+    }
+
+    /** 알람 대기 모드로 들어간다 — 측정은 끝났고 [wakeAtMillis]의 알람만 남았다. */
+    fun enterStandby(context: Context, wakeAtMillis: Long) {
+        prefs(context).edit().putLong(PreferencesKeys.WakeAlarm.STANDBY_WAKE_AT, wakeAtMillis).commit()
+    }
+
+    /** 알람 대기 중이면 그 기상 시각, 아니면 null. */
+    fun standbyWakeAt(context: Context): Long? =
+        prefs(context).takeIf { it.contains(PreferencesKeys.WakeAlarm.STANDBY_WAKE_AT) }
+            ?.getLong(PreferencesKeys.WakeAlarm.STANDBY_WAKE_AT, 0L)
+
+    fun clearStandby(context: Context) {
+        prefs(context).edit().remove(PreferencesKeys.WakeAlarm.STANDBY_WAKE_AT).commit()
+    }
+
+    /** 측정·대기 루프의 생존 신호. 분마다 한 번이라 apply()로 충분하다. */
+    fun recordHeartbeat(context: Context, nowMillis: Long = System.currentTimeMillis()) {
+        prefs(context).edit().putLong(PreferencesKeys.WakeAlarm.HEARTBEAT_AT, nowMillis).apply()
+    }
+
+    fun lastHeartbeat(context: Context): Long =
+        prefs(context).getLong(PreferencesKeys.WakeAlarm.HEARTBEAT_AT, 0L)
+
+    /** 백업 경로(알림 채널 사운드)가 울리기 시작했다. 정상 경로는 이 값을 보고 같이 울리지 않는다. */
+    fun markFallbackRinging(context: Context) {
+        prefs(context).edit().putBoolean(PreferencesKeys.WakeAlarm.FALLBACK_RINGING, true).commit()
+    }
+
+    fun isFallbackRinging(context: Context): Boolean =
+        prefs(context).getBoolean(PreferencesKeys.WakeAlarm.FALLBACK_RINGING, false)
+
+    fun clearFallbackRinging(context: Context) {
+        prefs(context).edit().putBoolean(PreferencesKeys.WakeAlarm.FALLBACK_RINGING, false).commit()
+    }
+
+    /** "측정이 중단됐어요" 안내를 이번 밤 한 번만 띄우기 위한 플래그. 처음 세웠으면 true. */
+    fun markInterruptedNoticeShown(context: Context): Boolean {
+        val p = prefs(context)
+        if (p.getBoolean(PreferencesKeys.WakeAlarm.INTERRUPTED_NOTICE_SHOWN, false)) return false
+        p.edit().putBoolean(PreferencesKeys.WakeAlarm.INTERRUPTED_NOTICE_SHOWN, true).commit()
+        return true
+    }
+
+    /** 백업 경로가 쓸 알람음. 정상 경로가 설정을 읽을 때마다 갱신해 둔다. */
+    fun saveAlarmSound(context: Context, soundId: String, vibrate: Boolean) {
+        prefs(context).edit()
+            .putString(PreferencesKeys.WakeAlarm.SOUND_ID, soundId)
+            .putBoolean(PreferencesKeys.WakeAlarm.SOUND_VIBRATE, vibrate)
+            .apply()
+    }
+
+    fun alarmSoundId(context: Context): String? =
+        prefs(context).getString(PreferencesKeys.WakeAlarm.SOUND_ID, null)
+
+    fun alarmSoundVibrate(context: Context): Boolean =
+        prefs(context).getBoolean(PreferencesKeys.WakeAlarm.SOUND_VIBRATE, false)
+
+    /**
+     * 프로세스가 죽은 채로 알림에서 알람을 끈 경우, 남아 있는 측정 세션 정보를 지운다. 안 지우면 다음
+     * 실행 때 AndroidTrackingManager 가 "기상 시각이 지난 중단 세션"으로 보고 알람을 다시 울린다.
+     * [ActiveSessionStore]와 같은 파일·키다(그쪽은 Koin 이 있어야 쓸 수 있어 여기서 직접 지운다).
+     */
+    fun clearActiveSession(context: Context) {
+        prefs(context).edit()
+            .remove(PreferencesKeys.Session.KEY_SESSION_ID)
+            .remove(PreferencesKeys.Session.KEY_START_TIME)
+            .remove(PreferencesKeys.Session.KEY_DURATION)
+            .remove(PreferencesKeys.Session.KEY_MUSIC_NAME)
+            .remove(PreferencesKeys.Session.KEY_ALARM_ENABLED)
+            .commit()
+    }
+
     /** 콜드스타트 복구(또는 정상 종료)가 끝나면 다음 세션을 위해 지운다. */
     fun clearFallbackHandling(context: Context) {
         prefs(context).edit().remove(PreferencesKeys.WakeAlarm.FALLBACK_HANDLING_SESSION_ID).commit()

@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 기상 알람음(alarm_*)은 빌드 때 composeResources 에서 복사되고, 코드에서는 이름(getIdentifier)으로만
+     찾는다. 리소스 축소(isShrinkResources)가 안 쓰는 리소스로 보고 지우지 않게 고정한다. -->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@raw/alarm_*" />

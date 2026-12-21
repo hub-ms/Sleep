@@ -1,0 +1,85 @@
+{
+ "contract_version": 7,
+ "model_type": "night_feature_gbdt_bcg_rl",
+ "inputs": [
+  {
+   "name": "features",
+   "shape": [
+    1,
+    336
+   ],
+   "dtype": "float32"
+  }
+ ],
+ "outputs": [
+  {
+   "name": "probs",
+   "shape": [
+    1,
+    4
+   ]
+  }
+ ],
+ "class_names": [
+  "Wake",
+  "Light",
+  "Deep",
+  "REM"
+ ],
+ "feature_spec": {
+  "scalar_idx": [
+   0,
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11
+  ],
+  "breath_cols": 6,
+  "hr_cols": 6,
+  "hr_source": "bcg_device (night, pow2 hilbert) + hr_scalars_from_c",
+  "night_robust_z": true,
+  "windows": [
+   11,
+   41,
+   121
+  ],
+  "order": "x=[scalars|breath|hr], base=[x|z], base|trail..|lead.."
+ },
+ "specialist": "REM/Light redistribution inside graph",
+ "tree_depth": 28,
+ "n_train_subjects": 59,
+ "transition_matrix": [
+  [
+   0.886397,
+   0.097435,
+   0.002569,
+   0.0136
+  ],
+  [
+   0.104355,
+   0.774185,
+   0.07357,
+   0.04789
+  ],
+  [
+   0.053625,
+   0.065121,
+   0.870553,
+   0.010701
+  ],
+  [
+   0.047111,
+   0.033595,
+   0.000995,
+   0.918298
+  ]
+ ],
+ "eval_bid_holdout_macro_f1": 0.696
+}

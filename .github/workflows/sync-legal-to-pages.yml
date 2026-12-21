@@ -18,7 +18,7 @@ jobs:
       - name: Checkout Sleep JSON files
         uses: actions/checkout@v4
         with:
-          repository: somnims/Sleep
+          repository: hub-ms/Sleep
           ref: ${{ github.event.client_payload.ref || 'main' }}
           path: app-source
           sparse-checkout: |

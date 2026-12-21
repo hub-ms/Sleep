@@ -96,4 +96,4 @@ app:
     # 로그인할 수 있는 유일한 이메일. 비밀번호는 Firebase Authentication 이 검증한다.
     allowed-email: ${REVIEWER_EMAIL:}
     # Identity Toolkit API 로만 제한한 서버 전용 키(Secret Manager 로 주입).
-    firebase-web-api-key: ${FIREBASE_WEB_API_KEY:}
+    api-key: ${REVIEWER_API_KEY:}

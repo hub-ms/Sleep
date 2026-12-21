@@ -1,85 +1,66 @@
-# ── Gradle & IDE ─────────────────────────────────────
+# ── Gradle, IDE & Build ──────────────────────────────
 .gradle/
 .idea/
 .kotlin/
 **/build/
 local.properties
+*.apk
+*.aab
 
-# ── Secrets & Environment ────────────────────────────
-shared/google-services.json
-androidApp/google-services.json
+# ── Secrets, Config & Reviewer Files ─────────────────
+*google-services.json
 androidApp/sleepapp-*.json
 *.jks
-spring/.env*
+*.keystore
+*.p12
+*.pem
+*.env*
+application.yml
+spring/src/main/resources/*
+leonardo_license/
 
-# ── Python & ML Output / Datasets ────────────────────
+# ── Docs, Scripts, Logs & Data Files ─────────────────
+*.txt
+*.csv
+*.md
+spring/sql/manual_migrations/*reviewer*.sql
+*.py
+*.ps1
+*.sh
+*.log
+*.mp4
+*.html
+*.pdf
+*.docx
+*.ipynb
+*.zip
+*.tar.gz
+
+# ── ML Models & Artifacts ────────────────────────────
 **/__pycache__/
-ml/output/
-ml/dataset-metadata.json
-sleep-dataset.zip
-ml/data/*.tar.gz
-ml/data/weather_simulation/*.json
+ml/
 *.npy
 *.edf
 *.keras
 *.tflite
 !shared/src/commonMain/composeResources/files/sleep_model.tflite
 
-# ML Dataset subfolders (local only)
-ml/data/bidsleep/
-ml/data/sleep_accel/
-ml/data/sleep_edf/
-ml/data/combined/
-ml/data/psg_audio/
-ml/data/mesa/
-ml/data/apsaa/
-ml/data/aihub_selfsleep/
-ml/data/fusion_sync/
-ml/data/accel_domain/
-ml/data/audio_domain/
-ml/data/wisdm/
-ml/data/boas/
-ml/data/challenge2018/
-ml/data/newcastle/
-ml/
-
-# ── OS & Temporary Files ─────────────────────────────
+# ── Local-only & OS Files ────────────────────────────
 desktop.ini
 Thumbs.db
-SHA256SUMS.txt
-*.mp4
-*.html
-*.pdf
-*.ipynb
-
-# ── Build & Release Artifacts ────────────────────────
 resource/
 tensorflow/
-.artifacts/run-skill/
-/portfolio/SleepyTime_포트폴리오.docx
-/sleep_ml.zip
-/sleep_ml_code.zip
-/config/
-/shared/release/
-/androidApp/release/
-
-# ── Spring Resources ─────────────────────────────────
-spring/src/main/resources/*
-!spring/src/main/resources/application.yml
-
-# ── Local-only work dirs (feature freeze 2026-11-30) ─
+preview/
 raw_audio/
-ml/experiments/
 kaggle_*/
-kaggle_*.txt
-kaggle_*.log
-dl_retry.sh
-pdf/
+/pdf/
+/qa/
 .artifacts/
 .junie/
 .claude/plans/
-ml/script.zip
-
-*.apk
-*.md
-*.py
+/config/
+/shared/release/
+/androidApp/release/
+spring/031881f699b9
+spring/Running
+spring/a38aaea1fddc

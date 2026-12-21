@@ -1,30 +1,26 @@
-# Cloud Build 로 이미지를 빌드할 때 쓴다(.dockerignore 와 내용 동일).
-# 저장소가 101GB, 그중 ml/data 가 91GB다. 이게 없으면 빌드 컨텍스트로 통째로 올라간다.
-ml/
-androidApp/src/
-androidApp/release/
-shared/release/
-.gradle/
-.kotlin/
-.idea/
-**/build/
-*.npy
-*.edf
-*.keras
-*.tflite
+# 일단 루트의 모든 파일과 폴더를 제외
+*
+
+# Spring 빌드에 꼭 필요한 파일만 예외(!)로 허용
+!spring/
+!gradle/
+!gradlew
+!gradlew.bat
+!settings.gradle*
+!build.gradle*
+!gradle.properties
+!shared/
+!shared/**
+!androidApp/
+androidApp/*
+!androidApp/build.gradle.kts
+
+# 허용된 spring/ 내부에서 다시 불필요한 파일 제외
+spring/build/
+spring/.gradle/
 spring/.env*
-shared/google-services.json
-androidApp/google-services.json
 spring/src/main/resources/*.json
-
-# Cloud Build 가 .git 내부(히스토리에 남은 대용량 blob 9GB)까지
-# 업로드하지 않도록 명시적으로 막는다.
-.git/
-
-# 비밀값이 든 로컬 파일은 빌드 컨텍스트로 올리지 않는다(12-08 추가).
-local.properties
-**/local.properties
-androidApp/google-services*.json
+shared/build/
+shared/.gradle/
+shared/release/
 shared/google-services*.json
-*.jks
-*.keystore

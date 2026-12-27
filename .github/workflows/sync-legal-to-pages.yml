@@ -1,53 +1,71 @@
-name: Update Legal HTML and JSON
+name: Sync Legal JSON (App <-> Web)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - 'shared/**/terms.json'
+      - 'shared/**/privacy.json'
   repository_dispatch:
-    types: [ legal-json-updated ]
+    types: [legal-json-updated-from-web]
   workflow_dispatch:
 
 permissions:
   contents: write
 
+concurrency:
+  group: legal-sync-app
+  cancel-in-progress: false
+
+env:
+  WEB_REPO: somniwave/somniwave.github.io
+
 jobs:
-  build-and-commit:
+  pull-from-web:
+    if: github.event_name == 'repository_dispatch' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout somniwave.github.io
+      - name: Checkout Sleep
         uses: actions/checkout@v4
 
-      - name: Checkout Sleep JSON files
+      - name: Checkout Web JSON files
         uses: actions/checkout@v4
         with:
-          repository: hub-ms/Sleep
+          repository: ${{ env.WEB_REPO }}
           ref: ${{ github.event.client_payload.ref || 'main' }}
-          path: app-source
+          path: web-source
           sparse-checkout: |
-            shared/src/commonMain/composeResources/files
-          token: ${{ secrets.APP_REPO_READ_TOKEN || github.token }}
+            data
+          token: ${{ secrets.WEB_REPO_DISPATCH_TOKEN }}
 
-      - name: Copy JSON files
+      - name: Copy JSON files into app
         run: |
-          mkdir -p data
-          cp app-source/shared/src/commonMain/composeResources/files/terms.json data/terms.json
-          cp app-source/shared/src/commonMain/composeResources/files/privacy.json data/privacy.json
-          rm -rf app-source
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: '20'
-
-      - name: Generate HTML from JSON
-        run: node scripts/build-legal.mjs
+          TERMS_DEST=$(find . -path "./web-source" -prune -o -name "terms.json" -print | sort | head -n 1)
+          PRIVACY_DEST=$(find . -path "./web-source" -prune -o -name "privacy.json" -print | sort | head -n 1)
+          cp web-source/data/terms.json "${TERMS_DEST:-shared/terms.json}"
+          cp web-source/data/privacy.json "${PRIVACY_DEST:-shared/privacy.json}"
+          rm -rf web-source
 
       - name: Commit and push changes
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@https://github.com"
-          git add data/terms.json data/privacy.json terms.html privacy.html
+          git add -A shared
           if git diff --cached --quiet; then
             echo "No changes to commit"
             exit 0
           fi
-          git commit -m "chore: sync legal JSON and HTML"
+          git commit -m "chore: sync legal JSON from web [skip-sync]"
           git push
+
+  notify-web:
+    if: github.event_name == 'push' && !contains(github.event.head_commit.message, '[skip-sync]')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Dispatch event to Web repo
+        run: |
+          curl -f -X POST \
+            -H "Accept: application/vnd.github+json" \
+            -H "Authorization: Bearer ${{ secrets.WEB_REPO_DISPATCH_TOKEN }}" \
+            https://github.com{{ env.WEB_REPO }}/dispatches \
+            -d '{"event_type":"legal-json-updated-from-app","client_payload":{"ref":"main"}}'
